@@ -11,11 +11,13 @@ import { writeJsonAtomic } from "./safety.js";
 
 export const NOTIFY_CODE_PREFIX = "IGNOS-NOTIFY:";
 export const REPORT_EVERY_MS = 60_000;
+// The notification server run by IGNOS. Override with IGNOS_NOTIFY_URL (e.g. for local testing).
+export const DEFAULT_NOTIFY_URL = "https://notif.ignosstudio.com";
 const TOKEN_HEADER = "X-Ignos-Token";
 
 const isLocalHost = (host) => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".test") || host.endsWith(".localhost");
 
-function cleanUrl(value) {
+export function cleanUrl(value) {
   let url;
   try {
     url = new URL(String(value || "").trim());
@@ -83,11 +85,13 @@ export function publicOwnerNotifyConfig(config) {
  * The report body. `booths` come from the booth registry (Status Booth); `printerStatus`
  * is getDetailedPrinterStatus() of this computer.
  */
-export function buildOwnerReport({ source, booths, printerStatus, now = new Date() }) {
+export function buildOwnerReport({ source, booths, printerStatus, licenseExp = null, now = new Date() }) {
   const alert = printerStatus?.alert || null;
   return {
     version: 1,
     sentAt: now.toISOString(),
+    // Only the expiry, never the key: the server answers with a renewed key when it has one.
+    license: { exp: licenseExp },
     source: { hostname: source.hostname, role: source.role === "hub" ? "hub" : "off", platform: source.platform },
     booths: (booths || []).map((b) => ({
       hostname: b.hostname,
@@ -138,6 +142,33 @@ async function call(config, method, path, body, { fetchImpl = fetch, timeoutMs =
 }
 
 export const sendOwnerReport = ({ config, report, ...opts }) => call(config, "POST", "/api/v1/report", report, opts);
+
+/**
+ * "Sambungkan otomatis": prove the studio with this computer's license key and get a report
+ * token for `branch` (created on the server when new). Returns { url, token, studio, branch, created }.
+ */
+export async function pairWithLicense({ url, licenseKey, branch, fetchImpl = fetch, timeoutMs = 15_000 }) {
+  const base = cleanUrl(url);
+  const name = String(branch || "").trim();
+  if (!name) throw new Error("Isi nama cabang.");
+  if (!licenseKey) throw new Error("Komputer ini belum punya lisensi aktif. Aktifkan lisensi di Admin → Lisensi dulu.");
+  let res;
+  try {
+    res = await fetchImpl(`${base}/api/v1/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ licenseKey, branch: name.slice(0, 60) }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    const reason = err?.name === "TimeoutError" ? "waktu habis" : err?.cause?.code || err?.message || "tidak bisa dihubungi";
+    throw new Error(`Server notifikasi tidak bisa dihubungi (${reason}). Cek internet studio.`);
+  }
+  let data = null;
+  try { data = await res.json(); } catch { /* not JSON */ }
+  if (!res.ok || !data?.success) throw new Error(data?.error || data?.message || `Server notifikasi menjawab HTTP ${res.status}.`);
+  return { url: cleanUrl(data.url || base), token: cleanToken(data.token), studio: data.studio, branch: data.branch, created: !!data.created };
+}
 export const pingOwnerServer = ({ config, ...opts }) => call(config, "GET", "/api/v1/ping", null, opts);
 
 /**

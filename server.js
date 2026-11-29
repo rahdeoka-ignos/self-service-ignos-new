@@ -21,7 +21,8 @@ import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from ".
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
 import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
 import { createBoothRegistry, summarizeBoothSessions, startHeartbeat } from "./backend/boothStatus.js";
-import { readOwnerNotifyConfig, writeOwnerNotifyConfig, buildOwnerNotifyConfig, publicOwnerNotifyConfig, buildOwnerReport, sendOwnerReport, startOwnerReporter } from "./backend/ownerReport.js";
+import { readOwnerNotifyConfig, writeOwnerNotifyConfig, buildOwnerNotifyConfig, publicOwnerNotifyConfig, buildOwnerReport, sendOwnerReport, startOwnerReporter, pairWithLicense, DEFAULT_NOTIFY_URL } from "./backend/ownerReport.js";
+import { verifyLicenseKey as verifyLicenseKeyWith, chooseNewerLicense, installedLicenseExp } from "./backend/license.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
@@ -2221,6 +2222,8 @@ function collectBoothReport() {
     failedPrintsToday: prints.filter((p) => p.status === "failed" && localDate(new Date(p.at)) === today).length,
     printerAlert: hub.role !== "kiosk" ? status?.alert?.title || null : null,
     supplyWarnings: hub.role !== "kiosk" ? status?.supplies?.warnings?.length || 0 : 0,
+    // Lets the hub hand over a renewed license (not stored in the booth registry).
+    licenseExp: currentLicenseExp(),
   };
 }
 
@@ -2229,7 +2232,9 @@ const selfBooth = () => ({ ...collectBoothReport(), online: true, lastSeenAgoSec
 // Hub: receive reports from kiosks (shared hub token, like print jobs).
 app.post("/api/print-hub/heartbeat", requireHubToken, (req, res) => {
   boothRegistry.report(req.body, req.ip);
-  res.json({ success: true });
+  // Pass a renewed license on to kiosks that still have the older one.
+  const license = licenseOfferFor(req.body?.licenseExp);
+  res.json({ success: true, ...(license ? { license } : {}) });
 });
 
 app.get("/api/print-hub/booths", requireHubToken, (req, res) => {
@@ -2266,18 +2271,45 @@ async function collectOwnerReport() {
     source: { hostname: os.hostname(), role, platform: process.platform },
     booths: role === "hub" ? [selfBooth(), ...boothRegistry.list()] : [selfBooth()],
     printerStatus,
+    licenseExp: currentLicenseExp(),
   });
 }
 
 let ownerReporter = null; // started in app.listen
 
+const notifyServerUrl = () => process.env.IGNOS_NOTIFY_URL || DEFAULT_NOTIFY_URL;
+
 app.get("/api/owner-notify", (req, res) => {
   res.json({
     success: true,
     role: currentHubRole(),
+    defaultBranch: activeBranch()?.name || null,
+    defaultUrl: notifyServerUrl(),
+    hasLicense: currentLicenseExp() !== null,
     config: publicOwnerNotifyConfig(readOwnerNotifyConfig(OWNER_NOTIFY_JSON)),
     status: ownerReporter?.state || null,
   });
+});
+
+// "Sambungkan otomatis": this computer's license proves the studio; the server returns a branch token.
+app.post("/api/owner-notify/pair", async (req, res) => {
+  if (currentHubRole() === "kiosk") {
+    return res.status(400).json({ success: false, error: "Komputer Kiosk dilaporkan oleh pusat print. Sambungkan di pusat print." });
+  }
+  try {
+    const paired = await pairWithLicense({
+      url: req.body?.url || notifyServerUrl(),
+      licenseKey: currentLicenseExp() !== null ? readLicenseRecord().licenseKey : null,
+      branch: req.body?.branch,
+    });
+    const config = { version: 1, enabled: true, url: paired.url, token: paired.token };
+    writeOwnerNotifyConfig(OWNER_NOTIFY_JSON, config);
+    console.log(`[owner-report] Tersambung otomatis ke ${paired.url} sebagai ${paired.studio} · ${paired.branch}`);
+    await ownerReporter?.tick();
+    res.json({ success: true, studio: paired.studio, branch: paired.branch, created: paired.created, config: publicOwnerNotifyConfig(config), status: ownerReporter?.state || null });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
 });
 
 // Save a connect code and/or switch reporting on/off, then report once so the admin sees the result.
@@ -2862,37 +2894,32 @@ function writeLicenseRecord(record) {
 }
 
 function verifyLicenseKey(keyStr) {
-  if (!keyStr || typeof keyStr !== "string") {
-    return { valid: false, error: "Kode lisensi kosong." };
-  }
-  const cleanKey = keyStr.trim();
-  const parts = cleanKey.split(".");
-  if (parts.length !== 3 || parts[0] !== "IGNOS-V1") {
-    return { valid: false, error: "Format kode lisensi tidak valid (Wajib format IGNOS-V1)." };
-  }
+  return verifyLicenseKeyWith(keyStr, LICENSE_SECRET);
+}
 
-  const [prefix, b64Payload, signature] = parts;
+/** Expiry (ms) of this computer's valid license, or null. */
+function currentLicenseExp() {
+  return installedLicenseExp(readLicenseRecord(), LICENSE_SECRET);
+}
 
-  // Calculate expected HMAC
-  const expectedSig = crypto
-    .createHmac("sha256", LICENSE_SECRET)
-    .update(b64Payload)
-    .digest("hex");
+/**
+ * Automatic renewal: install a key offered by the notification server or the print hub
+ * when it is valid and ends later than the installed one. Returns true when installed.
+ */
+function adoptOfferedLicense(key, source) {
+  if (!key) return false;
+  const record = chooseNewerLicense({ current: readLicenseRecord(), offeredKey: key, secret: LICENSE_SECRET, source });
+  if (!record) return false;
+  writeLicenseRecord(record);
+  console.log(`[license] Lisensi diperpanjang otomatis dari ${source}: berlaku sampai ${new Date(record.expiresAt).toLocaleDateString("id-ID")}.`);
+  return true;
+}
 
-  if (signature.toLowerCase() !== expectedSig.toLowerCase()) {
-    return { valid: false, error: "Tanda tangan digital tidak cocok atau lisensi telah dimanipulasi." };
-  }
-
-  try {
-    const jsonStr = Buffer.from(b64Payload, "base64url").toString("utf-8");
-    const payload = JSON.parse(jsonStr);
-    if (!payload.client || !payload.exp) {
-      return { valid: false, error: "Struktur isi lisensi tidak lengkap." };
-    }
-    return { valid: true, payload };
-  } catch (err) {
-    return { valid: false, error: "Gagal membaca payload lisensi: " + err.message };
-  }
+/** Hub side: this computer's key for a kiosk whose license ends earlier. */
+function licenseOfferFor(kioskExp) {
+  const mine = currentLicenseExp();
+  if (!mine || mine <= Date.now() || mine <= (Number(kioskExp) || 0) + 1000) return null;
+  return readLicenseRecord().licenseKey;
 }
 
 function calculateLicenseStatus() {
@@ -3266,13 +3293,20 @@ app.listen(5000, () => {
   startHeartbeat({
     getHub: () => { try { return readHubConfig(PRINT_HUB_JSON); } catch { return null; } },
     buildReport: collectBoothReport,
-    send: (hub, report) => sendHeartbeat({ hub, report }),
+    send: async (hub, report) => {
+      const reply = await sendHeartbeat({ hub, report });
+      if (reply?.license) adoptOfferedLicense(reply.license, "pusat print");
+    },
   });
   // Print hub / standalone: report the studio's status to the owner's notification server every minute.
   ownerReporter = startOwnerReporter({
     getConfig: () => readOwnerNotifyConfig(OWNER_NOTIFY_JSON),
     getRole: currentHubRole,
     buildReport: collectOwnerReport,
-    send: (config, report) => sendOwnerReport({ config, report }),
+    send: async (config, report) => {
+      const reply = await sendOwnerReport({ config, report });
+      if (reply?.license?.key) adoptOfferedLicense(reply.license.key, "server notifikasi");
+      return reply;
+    },
   });
 });

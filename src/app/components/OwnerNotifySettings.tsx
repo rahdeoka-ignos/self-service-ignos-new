@@ -1,7 +1,7 @@
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { useEffect, useState } from "react";
-import { BellRing, Plug, PowerOff, RefreshCw } from "lucide-react";
+import { BellRing, Plug, PowerOff, RefreshCw, Wand2 } from "lucide-react";
 
 const API = "http://localhost:5000";
 const CODE_PREFIX = "IGNOS-NOTIFY:";
@@ -9,7 +9,14 @@ const REFRESH_MS = 15_000;
 
 type Config = { enabled: boolean; url: string | null; tokenHint: string | null };
 type Status = { lastAt: string | null; ok: boolean | null; error: string | null; branch: string | null } | null;
-type Payload = { role: "hub" | "kiosk" | "off"; config: Config; status: Status };
+type Payload = {
+  role: "hub" | "kiosk" | "off";
+  config: Config;
+  status: Status;
+  defaultBranch?: string | null;
+  defaultUrl?: string;
+  hasLicense?: boolean;
+};
 
 const card = "bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl";
 const inputClass =
@@ -31,6 +38,8 @@ export function OwnerNotifySettings() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [branch, setBranch] = useState("");
+  const [serverUrl, setServerUrl] = useState("");
 
   const load = async () => {
     try {
@@ -41,6 +50,8 @@ export function OwnerNotifySettings() {
       const body = await res.json();
       if (!res.ok || !body.success) throw new Error(body.error || "Gagal memuat pengaturan laporan.");
       setData(body);
+      setBranch((b) => b || body.defaultBranch || "");
+      setServerUrl((u) => u || body.defaultUrl || "");
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -70,6 +81,29 @@ export function OwnerNotifySettings() {
       else notify.error("Tersimpan, tapi Laporan Gagal", result.status?.error || "Server notifikasi belum menjawab.");
     } catch (err) {
       notify.error("Gagal Menyimpan", err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Uses this computer's license to prove the studio; no code to copy.
+  const pair = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/api/owner-notify/pair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ branch, url: serverUrl }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) throw new Error(result.error || "Gagal menyambungkan.");
+      setData((d) => (d ? { ...d, config: result.config, status: result.status } : d));
+      notify.success(
+        "Tersambung Otomatis",
+        `${result.studio} · cabang ${result.branch}${result.created ? " (cabang baru dibuat di server)" : ""}.`,
+      );
+    } catch (err) {
+      notify.error("Gagal Menyambungkan", err);
     } finally {
       setBusy(false);
     }
@@ -137,7 +171,39 @@ export function OwnerNotifySettings() {
               )}
             </div>
 
+            <div className="rounded-xl border border-[var(--admin-border,#2a2d2f)] p-4 space-y-3">
+              <div>
+                <h3 className="text-[13px] font-semibold text-[var(--admin-text,#f4f4f5)]">
+                  {config?.url ? "Sambungkan ulang otomatis" : "Sambungkan otomatis"}
+                </h3>
+                <p className="text-[11px] text-[var(--admin-muted,#92989d)] leading-[1.6] mt-0.5">
+                  Memakai lisensi komputer ini untuk mengenali studio, lalu cabang dibuat atau dipakai di server notifikasi. Tidak perlu menyalin kode.
+                </p>
+              </div>
+              {data.hasLicense === false ? (
+                <p className="text-[12px] text-[var(--admin-pending,#d7b8d6)]">Komputer ini belum punya lisensi aktif. Aktifkan lisensi di Admin → Lisensi dulu.</p>
+              ) : (
+                <>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <label className="block text-[11px] text-[var(--admin-secondary,#c3c7ca)]">
+                      Nama cabang
+                      <input value={branch} onChange={(e) => setBranch(e.target.value)} maxLength={60} placeholder="Tabanan" className={`${inputClass} mt-1 font-sans`} />
+                    </label>
+                    <label className="block text-[11px] text-[var(--admin-secondary,#c3c7ca)]">
+                      Server notifikasi
+                      <input value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} spellCheck={false} className={`${inputClass} mt-1`} />
+                    </label>
+                  </div>
+                  <button type="button" className={primaryButton} disabled={busy || !branch.trim() || !serverUrl.trim()} onClick={pair}>
+                    {busy ? <RefreshCw size={13} className="animate-spin" /> : <Wand2 size={13} />}
+                    Sambungkan otomatis
+                  </button>
+                </>
+              )}
+            </div>
+
             <div className="space-y-2">
+              <p className="text-[11px] text-[var(--admin-muted,#92989d)]">Atau tempel kode sambung dari halaman Cabang di server notifikasi:</p>
               <textarea
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
