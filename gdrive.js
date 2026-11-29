@@ -1,4 +1,3 @@
-import { google } from "googleapis";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -16,14 +15,22 @@ const CLIENT_SECRET_FILE_PATH = path.join(
 );
 const SERVICE_KEY_FILE_PATH = path.join(DATA_ROOT, "ignos-kiosk-960d579fddd3.json");
 
+// The Drive library is loaded the first time Drive is used, not when the server starts: loading it
+// opens dozens of files, which on a freshly installed kiosk (antivirus scanning every new file)
+// noticeably delays the first start. Only the Drive API is needed, so @googleapis/drive replaces
+// the full googleapis package (≈950 files at startup).
+let driveLib;
+const loadDriveLib = async () => (driveLib ??= await import("@googleapis/drive"));
+
 // Inisialisasi Google Drive Client (Menggunakan OAuth 2.0 user credentials)
-export function getDriveClient() {
+export async function getDriveClient() {
+  const { drive: createDrive, auth: googleAuth } = await loadDriveLib();
   if (fs.existsSync(TOKEN_FILE_PATH) && fs.existsSync(CLIENT_SECRET_FILE_PATH)) {
     const secretData = JSON.parse(fs.readFileSync(CLIENT_SECRET_FILE_PATH, "utf8"));
     const creds = secretData.installed || secretData.web;
     const tokens = JSON.parse(fs.readFileSync(TOKEN_FILE_PATH, "utf8"));
 
-    const oauth2Client = new google.auth.OAuth2(
+    const oauth2Client = new googleAuth.OAuth2(
       creds.client_id,
       creds.client_secret,
       "http://localhost:3123/oauth2callback"
@@ -49,16 +56,16 @@ export function getDriveClient() {
       }
     });
 
-    return google.drive({ version: "v3", auth: oauth2Client });
+    return createDrive({ version: "v3", auth: oauth2Client });
   }
 
   // Fallback to Service Account jika OAuth belum dibuat
   if (fs.existsSync(SERVICE_KEY_FILE_PATH)) {
-    const auth = new google.auth.GoogleAuth({
+    const auth = new googleAuth.GoogleAuth({
       keyFile: SERVICE_KEY_FILE_PATH,
       scopes: ["https://www.googleapis.com/auth/drive"],
     });
-    return google.drive({ version: "v3", auth });
+    return createDrive({ version: "v3", auth });
   }
 
   throw new Error("Kredensial Google Drive (OAuth atau Service Account) tidak ditemukan.");
@@ -68,7 +75,7 @@ export function getDriveClient() {
  * Tes koneksi ke parent folder
  */
 export async function testFolderAccess(folderId = PARENT_FOLDER_ID) {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const res = await drive.files.get({
     fileId: folderId,
     fields: "id, name, mimeType",
@@ -89,7 +96,7 @@ const MONTH_SHORTS = [
 
 /**
  * Cari folder di dalam parentId secara case-insensitive. Jika belum ada, buat baru.
- * @param {import("googleapis").drive_v3.Drive} drive
+ * @param {import("@googleapis/drive").drive_v3.Drive} drive
  * @param {string} folderName - Nama folder yang dicari / dibuat
  * @param {string} parentId - ID folder induk
  * @param {string[]} [alternativeMatches] - Variasi nama lain yang cocok jika ada
@@ -137,7 +144,7 @@ export async function getOrCreateSubfolder(drive, folderName, parentId, alternat
  * @returns {Promise<{ folderId: string, folderName: string, webViewLink: string }>}
  */
 export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = PARENT_FOLDER_ID } = {}) {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
 
   // 0. Each branch (cabang) gets its own tree: Folder Induk → Tabanan → bulan → tanggal → sesi.
   //    Without a branch the old layout is kept: Folder Induk → bulan → tanggal → sesi.
@@ -242,7 +249,7 @@ export async function createCustomerFolder(customerName = "", { branch = null, p
  * @param {string} [fileName] - Nama file di Google Drive (opsional)
  */
 export async function uploadFileToDrive(localFilePath, targetFolderId, fileName) {
-  const drive = getDriveClient();
+  const drive = await getDriveClient();
   const name = fileName || path.basename(localFilePath);
 
   const fileMetadata = {

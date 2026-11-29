@@ -177,11 +177,13 @@ async function startBestPayload() {
     return false;
   }
   for (const payload of candidates) {
+    const startedAt = Date.now();
     startServer(payload);
-    const slow = setTimeout(() => setStatus("Menjalankan server kiosk…\nStart pertama setelah dipasang, diimpor, atau diperbarui bisa butuh 1–2 menit."), 15_000);
+    const slow = setTimeout(() => setStatus("Menjalankan server kiosk…\nStart pertama setelah dipasang atau diperbarui butuh sedikit lebih lama, mohon tunggu."), 15_000);
     const result = await waitForServer();
     clearTimeout(slow);
     if (result === "healthy") {
+      note(`server ${payload.version} siap dalam ${((Date.now() - startedAt) / 1000).toFixed(1)} detik`);
       if (pendingVersion && updater?.compareVersions(payload.version, pendingVersion) >= 0) pendingVersion = null;
       try { updater?.cleanupVersions(VERSIONS_DIR, payload.version); } catch {}
       return true;

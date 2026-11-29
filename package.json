@@ -3,7 +3,7 @@
   "productName": "Pocip Kiosk",
   "description": "Pocip self-service photo booth kiosk",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "main": "electron/main.cjs",
   "pocip": {
@@ -24,9 +24,9 @@
     "update:keygen": "node scripts/update-keygen.mjs"
   },
   "dependencies": {
+    "@googleapis/drive": "^27.1.0",
     "cors": "^2.8.6",
     "express": "^5.2.1",
-    "googleapis": "^188.0.0",
     "multer": "^2.1.1",
     "pdf-to-printer": "^5.8.1",
     "sharp": "^0.34.5",

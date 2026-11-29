@@ -31,8 +31,10 @@ kalau aplikasi tertutup di tengah jalan, impor dilanjutkan otomatis saat dibuka 
 baru dijalankan setelah impor selesai). File yang sudah ada di folder data tidak pernah ditimpa.
 **Ctrl+Shift+D** menjalankan impor lagi kapan saja untuk melengkapi file yang belum tersalin.
 
-Start pertama setelah dipasang, diimpor, atau diperbarui bisa butuh 1–2 menit (komputer sedang
-memindai file baru); aplikasi menunggu selama server masih berjalan, sampai 5 menit.
+Start pertama setelah dipasang atau diperbarui lebih lambat: Windows Defender memindai setiap file
+JavaScript yang baru saat pertama kali dibuka. Karena itu server hanya memuat ±200 file saat start
+(pustaka Google Drive dimuat saat pertama dipakai). Aplikasi menunggu selama server masih berjalan,
+sampai 5 menit; lama start tercatat di log ("server … siap dalam … detik").
 
 ## Pintasan untuk staf
 

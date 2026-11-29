@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Lock, ShieldAlert, KeyRound, ExternalLink, RefreshCw, AlertTriangle, ArrowRight } from "lucide-react";
 import { useLicense } from "../../context/LicenseContext";
 import { useNavigate } from "react-router";
@@ -11,10 +11,25 @@ export function KioskLockoutGuard() {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const navigate = useNavigate();
+  const shown = !(loading && !license) && isLocked;
+
+  // The kiosk page underneath is often taller than the screen; while the lock covers it, stop
+  // that page from scrolling so no scrollbar shows beside the lock screen.
+  useEffect(() => {
+    if (!shown) return;
+    const html = document.documentElement;
+    const body = document.body;
+    const previous = [html.style.overflow, body.style.overflow];
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = previous[0];
+      body.style.overflow = previous[1];
+    };
+  }, [shown]);
 
   // If loading and no cached license, or if active and valid, don't show lockout
-  if (loading && !license) return null;
-  if (!isLocked) return null;
+  if (!shown) return null;
 
   const handleActivate = async () => {
     if (!inputKey.trim()) {
@@ -43,9 +58,9 @@ export function KioskLockoutGuard() {
   const isTampered = license?.isClockTampered;
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-[#0f0f11]/98 backdrop-blur-xl text-white flex flex-col items-center justify-center p-6 select-none font-['Manrope',sans-serif]">
-      {/* Central Card */}
-      <div className="max-w-xl w-full bg-[#18181b] border border-white/10 rounded-2xl p-8 sm:p-10 shadow-2xl text-center space-y-6">
+    <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#0f0f11]/98 backdrop-blur-xl text-white flex flex-col items-center p-6 select-none font-['Manrope',sans-serif]">
+      {/* Central Card (my-auto centres it, and on a very short screen it scrolls inside the lock instead of being cut off) */}
+      <div className="my-auto max-w-xl w-full bg-[#18181b] border border-white/10 rounded-2xl p-8 sm:p-10 shadow-2xl text-center space-y-6">
         {/* Micro status header */}
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold uppercase tracking-wider">
           <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />

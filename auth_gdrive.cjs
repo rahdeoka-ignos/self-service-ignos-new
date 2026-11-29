@@ -1,4 +1,4 @@
-const { google } = require("googleapis");
+const { auth: googleAuth } = require("@googleapis/drive");
 const http = require("http");
 const url = require("url");
 const fs = require("fs");
@@ -66,7 +66,7 @@ if (!credentials) {
 const PORT = 3123;
 const REDIRECT_URI = `http://localhost:${PORT}/oauth2callback`;
 
-const oauth2Client = new google.auth.OAuth2(
+const oauth2Client = new googleAuth.OAuth2(
   credentials.client_id,
   credentials.client_secret,
   REDIRECT_URI
