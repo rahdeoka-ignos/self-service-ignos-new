@@ -1,5 +1,5 @@
-// Kiosk license: IGNOS-V1.<base64url JSON payload>.<hex HMAC-SHA256 of the payload part>.
-// Verified offline with IGNOS_LICENSE_SECRET. Keys are issued (and renewed) from the
+// Kiosk license: POCIP-V1.<base64url JSON payload>.<hex HMAC-SHA256 of the payload part>.
+// Verified offline with POCIP_LICENSE_SECRET. Keys are issued (and renewed) from the
 // notification server's superadmin panel, which uses the same format and secret.
 import crypto from "crypto";
 
@@ -8,8 +8,8 @@ export function verifyLicenseKey(keyStr, secret) {
     return { valid: false, error: "Kode lisensi kosong." };
   }
   const parts = keyStr.trim().split(".");
-  if (parts.length !== 3 || parts[0] !== "IGNOS-V1") {
-    return { valid: false, error: "Format kode lisensi tidak valid (Wajib format IGNOS-V1)." };
+  if (parts.length !== 3 || parts[0] !== "POCIP-V1") {
+    return { valid: false, error: "Format kode lisensi tidak valid (Wajib format POCIP-V1)." };
   }
   const [, b64Payload, signature] = parts;
   const expected = crypto.createHmac("sha256", secret).update(b64Payload).digest("hex");

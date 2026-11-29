@@ -279,7 +279,7 @@ export function AdminLicensePage() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-[var(--admin-text,#f4f4f5)] uppercase tracking-wider">
-                  Kode Lisensi (Format IGNOS-V1)
+                  Kode Lisensi (Format POCIP-V1)
                 </label>
                 <button
                   type="button"
@@ -294,7 +294,7 @@ export function AdminLicensePage() {
               <textarea
                 value={inputKey}
                 onChange={(e) => setInputKey(e.target.value)}
-                placeholder="Contoh: IGNOS-V1.eyJjbGllbnQiOiJMdW1lbiBTdHVkaW8iLCJwbGFuIjoiMSBCdWxhbiJ9.756c8e62abdc..."
+                placeholder="Contoh: POCIP-V1.eyJjbGllbnQiOiJMdW1lbiBTdHVkaW8iLCJwbGFuIjoiMSBCdWxhbiJ9.756c8e62abdc..."
                 rows={5}
                 className="w-full p-3.5 bg-[var(--admin-canvas,#111114)] border border-[var(--admin-border,#2a2d2f)] rounded-lg font-mono text-xs text-[var(--admin-text,#f4f4f5)] placeholder:text-[var(--admin-muted,#92989d)] focus:bg-[var(--admin-canvas,#111114)] focus:outline-none focus:ring-2 focus:ring-[var(--admin-focus,#c0d0e7)] focus:border-transparent transition-all resize-none"
               />

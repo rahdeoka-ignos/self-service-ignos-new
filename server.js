@@ -2865,11 +2865,11 @@ app.post("/api/branding/logo", uploadBrandingLogo.single("logo"), (req, res) => 
 // ─────────────────────────────────────────────────────────────
 
 // ─────────────────────────────────────────────────────────────
-// IGNOS RENTAL LICENSE SYSTEM (B2B Offline Cryptographic Verification)
+// POCIP RENTAL LICENSE SYSTEM (B2B Offline Cryptographic Verification)
 // ─────────────────────────────────────────────────────────────
 const LICENSE_FILE = path.join(__dirname, "data/license.json");
-const LICENSE_SECRET = process.env.IGNOS_LICENSE_SECRET || "IGNOS_STUDIO_RENTAL_SECRET_2026";
-const VENDOR_SUPPORT_PHONE = process.env.IGNOS_VENDOR_PHONE || "6281234567890";
+const LICENSE_SECRET = process.env.POCIP_LICENSE_SECRET || "pocip-02c1e6926bed3cb654f279816905a04b519539aeb2d54cea";
+const VENDOR_SUPPORT_PHONE = process.env.POCIP_VENDOR_PHONE || process.env.IGNOS_VENDOR_PHONE || "6281234567890";
 
 function readLicenseRecord() {
   try {

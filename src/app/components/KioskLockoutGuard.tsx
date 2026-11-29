@@ -137,7 +137,7 @@ export function KioskLockoutGuard() {
                 Aktivasi Lisensi Sewa
               </h3>
               <p className="text-xs text-neutral-400 mt-1">
-                Masukkan kode lisensi IGNOS-V1 yang Anda dapatkan dari vendor software.
+                Masukkan kode lisensi POCIP-V1 yang Anda dapatkan dari vendor software.
               </p>
             </div>
 
@@ -149,7 +149,7 @@ export function KioskLockoutGuard() {
                   setErrorMessage("");
                 }}
                 rows={4}
-                placeholder="IGNOS-V1.eyJjbGllbnQiOiJ..."
+                placeholder="POCIP-V1.eyJjbGllbnQiOiJ..."
                 className="w-full p-3 bg-black/40 border border-white/20 rounded-xl font-mono text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-white transition-colors resize-none"
               />
 
