@@ -25,7 +25,7 @@ import {
 import { radiusMap, borderWMap, fontMap, getShadowMap, isValidTheme } from "../../utils/kioskTheme";
 
 export function AdminKioskThemePage() {
-  usePageTitle("Tema & Alur Kiosk — Ignos");
+  usePageTitle("Tema & Alur Kiosk");
 
   const { theme: activeTheme, saveTheme, resetTheme, saving, loading } = useKioskTheme();
   const [theme, setTheme] = useState(activeTheme);
@@ -973,7 +973,7 @@ export function AdminKioskThemePage() {
                   <div className="text-center text-[12px] opacity-40 font-mono">
                     {theme.freeEventMode
                       ? "• MODE SEWA WEDDING / EVENT AKTIF •"
-                      : "IGNOS PHOTOBOOTH SYSTEM"}
+                      : "POCIP PHOTOBOOTH SYSTEM"}
                   </div>
                   </>)}
                 </div>

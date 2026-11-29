@@ -24,7 +24,7 @@ const primaryButton =
   "inline-flex items-center gap-1.5 px-4 py-2 bg-[#c0d0e7] text-[#111b23] hover:bg-[#d2def0] rounded-full text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-50";
 
 export function AdminBranchesPage() {
-  usePageTitle("Cabang — Ignos");
+  usePageTitle("Cabang");
   const { branding, refreshEffectiveBranding } = useBranding();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);

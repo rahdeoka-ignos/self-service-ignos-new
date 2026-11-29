@@ -116,7 +116,7 @@ function BoothCard({ booth, isThis }: { booth: Booth; isThis: boolean }) {
 }
 
 export function AdminBoothStatusPage() {
-  usePageTitle("Status Booth — Ignos");
+  usePageTitle("Status Booth");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(false);
 

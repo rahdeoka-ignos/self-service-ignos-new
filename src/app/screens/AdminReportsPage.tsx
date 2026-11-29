@@ -40,7 +40,7 @@ const PRESETS: { id: Exclude<Preset, "custom">; label: string }[] = [
 ];
 
 export function AdminReportsPage() {
-  usePageTitle("Laporan & Ekspor — Ignos");
+  usePageTitle("Laporan & Ekspor");
   const [preset, setPreset] = useState<Preset>("month");
   const [[from, to], setRange] = useState<[string, string]>(() => presetRange("month"));
   const [report, setReport] = useState<ReportResponse | null>(null);

@@ -14,7 +14,7 @@ import type {
 const API = "http://localhost:5000";
 
 export function AdminTemplatePage() {
-  usePageTitle("Kelola Template Foto — Ignos");
+  usePageTitle("Kelola Template Foto");
   const navigate = useNavigate();
 
   const [data, setData] = useState<TemplatesData | null>(null);

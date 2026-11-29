@@ -40,7 +40,7 @@ Mohon segera disimpan dikarenakan link akan expired dalam waktu 7 hari
 Terima kasih kak, ditunggu kedatangannya yang selanjutnya🙏😊`;
 
 export function AdminMessagePage() {
-  usePageTitle("Pesan Softcopy — Ignos");
+  usePageTitle("Pesan Softcopy");
   const navigate = useNavigate();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();

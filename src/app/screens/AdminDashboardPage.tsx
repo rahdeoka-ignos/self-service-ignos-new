@@ -58,7 +58,7 @@ function getInitials(name: string): string {
 }
 
 export function AdminDashboardPage() {
-  usePageTitle("Dashboard Operasional — Ignos");
+  usePageTitle("Dashboard Operasional");
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();
 

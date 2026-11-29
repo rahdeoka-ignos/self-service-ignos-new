@@ -93,7 +93,7 @@ function Thumb({ entry, size = 56 }: { entry: Entry; size?: number }) {
 }
 
 export function AdminPrintHistoryPage() {
-  usePageTitle("Riwayat Cetak — Ignos");
+  usePageTitle("Riwayat Cetak");
   const [tab, setTab] = useState<Status | "all">("all");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [counts, setCounts] = useState<Counts>({ all: 0, submitted: 0, failed: 0, skipped: 0 });

@@ -111,7 +111,7 @@ export function AdminTemplateEditorPage() {
   const isEdit = Boolean(id);
   const navigate = useNavigate();
 
-  usePageTitle(isEdit ? `Edit Template: ${id} — Ignos` : "Tambah Template Baru — Ignos");
+  usePageTitle(isEdit ? `Edit Template: ${id}` : "Tambah Template Baru");
 
   const [modalConfig, setModalConfig] = useState<{
     isOpen: boolean;

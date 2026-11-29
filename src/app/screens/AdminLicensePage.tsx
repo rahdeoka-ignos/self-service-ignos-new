@@ -17,7 +17,7 @@ import { useLicense } from "../../context/LicenseContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
 
 export function AdminLicensePage() {
-  usePageTitle("Lisensi Sewa & Langganan — Ignos");
+  usePageTitle("Lisensi Sewa & Langganan");
 
   const { license, loading, refreshLicense, activateLicense, isLocked, isWarning } = useLicense();
   const [inputKey, setInputKey] = useState("");
@@ -346,7 +346,7 @@ export function AdminLicensePage() {
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-[var(--admin-muted,#92989d)]">Penyedia Layanan:</span>
                   <span className="font-semibold text-[var(--admin-text,#f4f4f5)]">
-                    {license?.supportContact?.name || "Vendor Ignos Studio"}
+                    {license?.supportContact?.name || "Pocip"}
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-xs">

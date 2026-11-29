@@ -5,7 +5,9 @@ import { AdminConfirmModal } from "./AdminConfirmModal";
 import { Check, Copy, Eye, EyeOff, Monitor, Plug, Printer, RefreshCw, Server } from "lucide-react";
 
 const API = "http://localhost:5000";
-const CODE_PREFIX = "IGNOS-HUB:";
+const CODE_PREFIX = "POCIP-HUB:";
+// Codes copied before the Pocip rename still connect.
+const ACCEPTED_PREFIXES = [CODE_PREFIX, "IGNOS-HUB:"];
 
 type Role = "off" | "hub" | "kiosk";
 type HubConfig = { role: Role; token?: string; url?: string; name?: string };
@@ -17,9 +19,10 @@ const encodeConnectCode = (url: string, token: string) =>
 
 function decodeConnectCode(code: string): { url: string; token: string } | null {
   const raw = code.trim();
-  if (!raw.toUpperCase().startsWith(CODE_PREFIX)) return null;
+  const prefix = ACCEPTED_PREFIXES.find((p) => raw.toUpperCase().startsWith(p));
+  if (!prefix) return null;
   try {
-    const b64 = raw.slice(CODE_PREFIX.length).replace(/\s+/g, "");
+    const b64 = raw.slice(prefix.length).replace(/\s+/g, "");
     const data = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)));
     return typeof data.u === "string" && typeof data.t === "string" ? { url: data.u, token: data.t } : null;
   } catch {
@@ -279,7 +282,7 @@ export function PrintHubSettings({ onSaved }: { onSaved?: () => void }) {
             <input
               value={code}
               onChange={(e) => applyCode(e.target.value)}
-              placeholder="IGNOS-HUB:..."
+              placeholder="POCIP-HUB:..."
               className={`${inputClass} font-mono`}
             />
             {code && (

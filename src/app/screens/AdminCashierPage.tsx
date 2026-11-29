@@ -53,7 +53,7 @@ interface CustomItem {
 }
 
 export function AdminCashierPage() {
-  usePageTitle("Kasir & E-Receipt Digital — Ignos");
+  usePageTitle("Kasir & E-Receipt Digital");
   const { pricing } = usePricing();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();

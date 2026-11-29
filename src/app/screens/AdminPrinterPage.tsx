@@ -72,7 +72,7 @@ const defaultForm = (): FormState => ({
 const formatMm = (n: number) => String(n).replace(".", ",");
 
 export function AdminPrinterPage() {
-  usePageTitle("Printer & Kertas — Ignos");
+  usePageTitle("Printer & Kertas");
 
   const [data, setData] = useState<PrintersData | null>(null);
   const [systemPrinters, setSystemPrinters] = useState<SystemPrinter[]>([]);
@@ -455,7 +455,7 @@ export function AdminPrinterPage() {
           </div>
 
           <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-5 space-y-3">
-            <span className="text-[12px] font-medium text-[var(--admin-muted,#92989d)]">Profil Auto-Print Ignos</span>
+            <span className="text-[12px] font-medium text-[var(--admin-muted,#92989d)]">Profil Auto-Print Pocip</span>
             <div>
               <div className="text-[28px] font-semibold text-[var(--admin-text,#f4f4f5)] font-mono tracking-tight">
                 {profiles.length}

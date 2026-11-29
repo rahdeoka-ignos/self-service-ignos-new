@@ -23,7 +23,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import type { StudioBrandingConfig } from "../../types/branding";
 
 export function AdminBrandingPage() {
-  usePageTitle("Identitas Studio & Branding — Ignos");
+  usePageTitle("Identitas Studio & Branding");
 
   const {
     branding,

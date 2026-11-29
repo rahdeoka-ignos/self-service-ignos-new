@@ -2,9 +2,9 @@ import { useEffect } from "react";
 
 export function usePageTitle(title?: string) {
   useEffect(() => {
-    document.title = title ? `${title} — Ignos Studio` : "Ignos Studio";
+    document.title = title ? `${title} — Pocip` : "Pocip";
     return () => {
-      document.title = "Ignos Studio";
+      document.title = "Pocip";
     };
   }, [title]);
 }
