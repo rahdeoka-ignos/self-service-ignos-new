@@ -26,6 +26,14 @@ Aplikasi menawarkan **Impor dari folder lama…**: pilih folder kiosk lama (misa
 printer/pusat print, dan login Google Drive disalin. Folder lama tidak diubah. Tutup kiosk lama
 (`run.bat` / `node server.js`) sebelum membuka aplikasi: keduanya memakai port 5000.
 
+Layar menampilkan jumlah file dan ukuran yang sudah tersalin. Arsip foto bisa membuat impor lama;
+kalau aplikasi tertutup di tengah jalan, impor dilanjutkan otomatis saat dibuka lagi (server kiosk
+baru dijalankan setelah impor selesai). File yang sudah ada di folder data tidak pernah ditimpa.
+**Ctrl+Shift+D** menjalankan impor lagi kapan saja untuk melengkapi file yang belum tersalin.
+
+Start pertama setelah dipasang, diimpor, atau diperbarui bisa butuh 1–2 menit (komputer sedang
+memindai file baru); aplikasi menunggu selama server masih berjalan, sampai 5 menit.
+
 ## Pintasan untuk staf
 
 | Tombol | Fungsi |
@@ -34,6 +42,7 @@ printer/pusat print, dan login Google Drive disalin. Folder lama tidak diubah. T
 | Ctrl+Shift+K | layar penuh ↔ jendela biasa (disimpan per komputer) |
 | Ctrl+Shift+R | muat ulang |
 | Ctrl+Shift+U | cek update sekarang dan langsung pakai |
+| Ctrl+Shift+D | impor lagi dari folder kiosk lama (hanya file yang belum ada) |
 | Ctrl+Shift+I | alat debug |
 
 Di Mac, Cmd menggantikan Ctrl.

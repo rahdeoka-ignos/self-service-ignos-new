@@ -1,6 +1,7 @@
 import { apiFetch as fetch } from "../../utils/api";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { printerWarnings } from "../../utils/printerWarnings.js";
 import {
   LayoutTemplate,
   MessageSquare,
@@ -197,7 +198,10 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         const data = await res.json();
         if (isMounted) {
           setPrinterAlert(data.hasError && data.alert ? data.alert : null);
-          setSupplyWarnings(Array.isArray(data.supplies?.warnings) ? data.supplies.warnings : []);
+          setSupplyWarnings([
+            ...printerWarnings(data),
+            ...(Array.isArray(data.supplies?.warnings) ? data.supplies.warnings : []),
+          ]);
         }
       } catch {}
     };

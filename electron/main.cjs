@@ -9,9 +9,19 @@ const fs = require("node:fs");
 const net = require("node:net");
 const http = require("node:http");
 const path = require("node:path");
-const { importLegacyData, isEmptyDataDir, MARKER_FILE } = require("./dataImport.cjs");
-const updater = require("./updater.cjs");
-const { PUBLIC_KEY } = require("./updateKey.cjs");
+const { importLegacyData, isEmptyDataDir, formatBytes, MARKER_FILE } = require("./dataImport.cjs");
+// Updates are optional: if this part of the app is damaged, the kiosk still runs the payload
+// from the installer, just without updates.
+let updater = null;
+let PUBLIC_KEY = null;
+let updaterError = null;
+try {
+  updater = require("./updater.cjs");
+  ({ PUBLIC_KEY } = require("./updateKey.cjs"));
+} catch (err) {
+  updater = null;
+  updaterError = err;
+}
 
 const PORT = 5000;
 const ORIGIN = `http://localhost:${PORT}`;
@@ -23,6 +33,7 @@ const LOG_DIR = path.join(USER_DIR, "logs");
 const SETTINGS_FILE = path.join(USER_DIR, "desktop.json");
 const MAX_RESTARTS = 5; // within RESTART_WINDOW_MS, then give up and show the error
 const RESTART_WINDOW_MS = 10 * 60_000;
+const STARTUP_TIMEOUT_MS = 5 * 60_000; // waited only while the server process is alive
 const UPDATE_BASE_URL = process.env.POCIP_UPDATE_URL || "https://pocip.ignosstudio.com/updates";
 const UPDATES_ON = app.isPackaged || Boolean(process.env.POCIP_UPDATE_URL);
 const UPDATE_EVERY_MS = 6 * 60 * 60_000;
@@ -103,14 +114,21 @@ function healthy() {
   });
 }
 
-async function waitUntilHealthy(timeoutMs = 60_000) {
+/**
+ * Wait for the server just started to answer. A first start right after installing, importing or
+ * updating can take a minute or more (the computer is busy scanning thousands of new files), so
+ * this waits as long as the process is alive, up to STARTUP_TIMEOUT_MS.
+ * @returns {Promise<"healthy"|"exited"|"timeout">}
+ */
+async function waitForServer(timeoutMs = STARTUP_TIMEOUT_MS) {
+  const child = server;
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
-    if (!server) return false; // exited while starting
-    if (await healthy()) return true;
+    if (!server || server !== child) return "exited";
+    if (await healthy()) return "healthy";
     await new Promise((r) => setTimeout(r, 300));
   }
-  return false;
+  return "timeout";
 }
 
 function startServer(payload) {
@@ -151,23 +169,30 @@ async function stopServer() {
 async function startBestPayload() {
   let candidates;
   try {
-    candidates = updater.payloadCandidates({ bundledDir: BUNDLED_DIR, versionsDir: VERSIONS_DIR });
+    candidates = updater
+      ? updater.payloadCandidates({ bundledDir: BUNDLED_DIR, versionsDir: VERSIONS_DIR })
+      : [bundledPayload()];
   } catch (err) {
     showError(err.message);
     return false;
   }
   for (const payload of candidates) {
     startServer(payload);
-    if (await waitUntilHealthy()) {
-      if (pendingVersion && updater.compareVersions(payload.version, pendingVersion) >= 0) pendingVersion = null;
-      try { updater.cleanupVersions(VERSIONS_DIR, payload.version); } catch {}
+    const slow = setTimeout(() => setStatus("Menjalankan server kiosk…\nStart pertama setelah dipasang, diimpor, atau diperbarui bisa butuh 1–2 menit."), 15_000);
+    const result = await waitForServer();
+    clearTimeout(slow);
+    if (result === "healthy") {
+      if (pendingVersion && updater?.compareVersions(payload.version, pendingVersion) >= 0) pendingVersion = null;
+      try { updater?.cleanupVersions(VERSIONS_DIR, payload.version); } catch {}
       return true;
     }
-    note(`versi ${payload.version} tidak menyala`);
+    // Only a server that stops while starting, or never answers, is a broken version; slow is fine.
+    const reason = result === "exited" ? "server berhenti saat menyala" : `server tidak merespons dalam ${STARTUP_TIMEOUT_MS / 60_000} menit`;
+    note(`versi ${payload.version}: ${reason}`);
     await stopServer();
-    if (!payload.bundled) updater.markBad(payload.dir, "server tidak menyala");
+    if (!payload.bundled) updater?.markBad(payload.dir, reason);
   }
-  showError("Server kiosk tidak merespons dalam 60 detik.");
+  showError("Server kiosk tidak bisa dijalankan.");
   return false;
 }
 
@@ -178,7 +203,7 @@ async function restartServer() {
     if (current && !current.bundled) {
       // An update that keeps crashing: drop it and go back to the previous version.
       note(`versi ${current.version} berhenti berulang kali, kembali ke versi sebelumnya`);
-      updater.markBad(current.dir, "berhenti berulang kali");
+      updater?.markBad(current.dir, "berhenti berulang kali");
       restarts = [];
       if (await startBestPayload()) win?.loadURL(`${ORIGIN}/`);
       return;
@@ -189,13 +214,19 @@ async function restartServer() {
   await new Promise((r) => setTimeout(r, 2000));
   if (quitting || server) return;
   startServer(current);
-  if (await waitUntilHealthy()) win?.loadURL(`${ORIGIN}/`);
+  if ((await waitForServer()) === "healthy") win?.loadURL(`${ORIGIN}/`);
+}
+
+/** The payload shipped in the installer, read without the updater module. */
+function bundledPayload() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(BUNDLED_DIR, "package.json"), "utf8"));
+  return { dir: BUNDLED_DIR, version: pkg.version, bundled: true };
 }
 
 // --- Updates ---------------------------------------------------------------------------------
 
 async function checkUpdates() {
-  if (!UPDATES_ON || !current) return;
+  if (!UPDATES_ON || !current || !updater) return;
   try {
     const result = await updater.checkForUpdate({
       baseUrl: UPDATE_BASE_URL,
@@ -235,10 +266,104 @@ function scheduleUpdates() {
 }
 
 // --- First start on this computer ---------------------------------------------------------
+//
+// The marker file in the data folder records how the first start was settled. While an import is
+// running it says { importing: true, importFrom }, so an import that was cut off (app closed,
+// power loss) is finished on the next start, before the kiosk server ever runs on half the data.
+
+function readMarker() {
+  try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, MARKER_FILE), "utf8")); } catch { return null; }
+}
+
+function writeMarker(marker) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(DATA_DIR, MARKER_FILE), JSON.stringify(marker, null, 2));
+}
+
+async function askImportFolder() {
+  const picked = await dialog.showOpenDialog(win, { title: "Pilih folder kiosk lama", properties: ["openDirectory"] });
+  return picked.canceled ? null : picked.filePaths[0] || null;
+}
+
+/** Copy from the old folder with progress. @returns {Promise<boolean>} true when complete */
+async function runImport(from, marker) {
+  writeMarker({ ...marker, importing: true, importFrom: from });
+  note(`import from ${from}`);
+  try {
+    const result = await importLegacyData(from, DATA_DIR, {
+      onProgress: ({ files, totalFiles, bytes, totalBytes }) => setStatus(
+        `Mengimpor data dari folder lama…\n${files.toLocaleString("id-ID")} dari ${totalFiles.toLocaleString("id-ID")} file `
+        + `(${formatBytes(bytes)} dari ${formatBytes(totalBytes)})\n\n`
+        + "Kalau aplikasi tertutup, impor dilanjutkan saat dibuka lagi.",
+      ),
+    });
+    note(`import done: ${result.copied} copied, ${result.skipped} already there, ${formatBytes(result.totalBytes)} (${result.entries.join(", ")})`);
+    writeMarker({ ...marker, importing: false, importFrom: undefined, importedFrom: from, importedAt: new Date().toISOString() });
+    return true;
+  } catch (err) {
+    note(`import failed: ${err.stack || err.message}`);
+    const { response } = await dialog.showMessageBox(win, {
+      type: "error",
+      title: "Impor gagal",
+      message: "Data tidak bisa diimpor.",
+      detail: err.message,
+      buttons: ["Coba lagi", "Pilih folder lain…", "Lanjutkan tanpa sisa data"],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 0) return runImport(from, marker);
+    if (response === 1) {
+      const other = await askImportFolder();
+      if (other) return runImport(other, marker);
+    }
+    writeMarker({ ...marker, importing: false, importFrom: undefined, importedFrom: from, incomplete: true });
+    return false;
+  }
+}
+
+/**
+ * Ctrl+Shift+D: copy anything still missing from an old kiosk folder (e.g. an import that was cut
+ * off by an older version of this app). Never overwrites, so it is safe on a running kiosk.
+ */
+async function reimport() {
+  const from = await askImportFolder();
+  if (!from) return;
+  await win?.loadFile(path.join(__dirname, "loading.html"));
+  setStatus("Menghentikan server untuk impor…");
+  await stopServer();
+  await runImport(from, readMarker() || { createdAt: new Date().toISOString() });
+  restarts = [];
+  setStatus("Menjalankan server kiosk…");
+  if (await startBestPayload()) await win?.loadURL(`${ORIGIN}/`);
+}
 
 async function firstRun() {
-  if (fs.existsSync(path.join(DATA_DIR, MARKER_FILE))) return;
+  const existing = readMarker();
+  if (existing && !existing.importing) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
+
+  if (existing?.importing) {
+    // Finish an import that was cut off last time.
+    const from = existing.importFrom;
+    if (from && fs.existsSync(from)) {
+      await runImport(from, existing);
+      return;
+    }
+    const { response } = await dialog.showMessageBox(win, {
+      type: "warning",
+      title: "Pocip Kiosk",
+      message: "Impor data sebelumnya belum selesai.",
+      detail: `Folder lama tidak ditemukan lagi:\n${from || "(tidak tercatat)"}`,
+      buttons: ["Pilih folder lama…", "Lanjutkan tanpa sisa data"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    const other = response === 0 ? await askImportFolder() : null;
+    if (other) await runImport(other, existing);
+    else writeMarker({ ...existing, importing: false, incomplete: true });
+    return;
+  }
+
   const marker = { createdAt: new Date().toISOString(), importedFrom: null };
   if (isEmptyDataDir(DATA_DIR)) {
     const { response } = await dialog.showMessageBox(win, {
@@ -252,23 +377,14 @@ async function firstRun() {
       cancelId: 1,
     });
     if (response === 0) {
-      const picked = await dialog.showOpenDialog(win, { title: "Pilih folder kiosk lama", properties: ["openDirectory"] });
-      const from = picked.filePaths[0];
-      if (!picked.canceled && from) {
-        setStatus("Mengimpor data dari folder lama…\nFoto dan arsip bisa memakan beberapa menit.");
-        try {
-          const copied = await importLegacyData(from, DATA_DIR);
-          marker.importedFrom = from;
-          note(`imported from ${from}: ${copied.join(", ")}`);
-        } catch (err) {
-          await dialog.showMessageBox(win, { type: "error", title: "Impor gagal", message: "Data tidak bisa diimpor.", detail: err.message });
-          note(`import failed: ${err.stack || err.message}`);
-          return firstRun(); // ask again
-        }
+      const from = await askImportFolder();
+      if (from) {
+        await runImport(from, marker);
+        return;
       }
     }
   }
-  fs.writeFileSync(path.join(DATA_DIR, MARKER_FILE), JSON.stringify(marker, null, 2));
+  writeMarker(marker);
 }
 
 // --- Window ----------------------------------------------------------------------------------
@@ -304,6 +420,7 @@ function createWindow(settings) {
     if (key === "r") { event.preventDefault(); win.webContents.reloadIgnoringCache(); }
     if (key === "i") { event.preventDefault(); win.webContents.toggleDevTools(); }
     if (key === "u") { event.preventDefault(); checkUpdates().then(applyUpdate); }
+    if (key === "d") { event.preventDefault(); reimport(); }
     if (key === "k") {
       event.preventDefault();
       const next = { ...readSettings(), windowed: win.isKiosk() };
@@ -335,6 +452,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    if (updaterError) note(`update dimatikan, modul updater rusak: ${updaterError.message}`);
     const settings = readSettings();
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.openAtLogin !== false });
     powerSaveBlocker.start("prevent-display-sleep");

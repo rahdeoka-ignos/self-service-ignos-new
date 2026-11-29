@@ -14,7 +14,8 @@ const http = require("node:http");
 const https = require("node:https");
 const { Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const tar = require("tar");
+// tar is loaded only when an update is installed, so a missing package never stops the app.
+const loadTar = () => require("tar");
 
 /** Bump when the shell ↔ payload contract changes; payloads declare the shell they need. */
 const SHELL_API = 1;
@@ -216,7 +217,7 @@ async function checkForUpdate({ baseUrl, versionsDir, currentVersion, publicKeyP
     if (got.size !== manifest.size || got.sha256 !== manifest.sha256) throw new Error("isi unduhan tidak cocok dengan manifest");
     const out = path.join(tmp, "payload");
     fs.mkdirSync(out);
-    await tar.x({ file: archive, cwd: out, strict: true });
+    await loadTar().x({ file: archive, cwd: out, strict: true });
     const info = payloadInfo(out);
     if (!info || info.version !== manifest.version) throw new Error("isi paket tidak sesuai versi manifest");
     fs.writeFileSync(path.join(out, READY), JSON.stringify({ at: new Date().toISOString(), sha256: manifest.sha256 }));
