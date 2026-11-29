@@ -182,8 +182,9 @@ test("receipt without a thermal printer profile is kept silently; photo products
   const source = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
   let handler;
   const printed = [];
+  const logged = [];
   const ctx = {
-    IS_WINDOWS: true, PRINT_HUB_JSON: "unused", readHubConfig: () => ({ role: "off" }),
+    IS_WINDOWS: true, PRINT_HUB_JSON: "unused", recordPrint: (e) => logged.push(e), readHubConfig: () => ({ role: "off" }),
     hasInset: () => false, applyPrintInset: async () => { throw new Error("unused"); }, removeQuietly() {},
     app: { post(_route, _middleware, fn) { handler = fn; } }, upload: { single() {} },
     findPrinterProfile: () => null, // studio has no printer profiles at all
@@ -203,13 +204,16 @@ test("receipt without a thermal printer profile is kept silently; photo products
   assert.equal(photo.statusCode, 502);
   assert.match(photo.body.error, /Profil printer untuk 4r belum dikonfigurasi/);
   assert.deepEqual(printed, []);
+  // both land in Riwayat Cetak so staff can see them
+  assert.deepEqual(logged.map((e) => [e.filename, e.productType, e.status]), [["struk.pdf", "struk", "skipped"], ["4r.png", "4r", "failed"]]);
 });
 
 test("print API waits for driver submission and returns failure while retaining saved file", async () => {
   const source = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
   let handler, fail = true;
   const cupsCalls = [];
-  const ctx = { IS_WINDOWS: true, PRINT_HUB_JSON: "unused", readHubConfig: () => ({ role: "off" }), hasInset: () => false, applyPrintInset: async () => { throw new Error("unused"); }, removeQuietly() {}, app: { post(_route, _middleware, fn) { handler = fn; } }, upload: { single() {} }, findPrinterProfile: () => ({ printerName: "Mock", copies: 1 }), print: async () => { if (fail) throw new Error("mock offline"); }, cupsPrint: async (file, opts) => { cupsCalls.push([file, opts.printer, opts.copies]); if (fail) throw new Error("mock offline"); } };
+  const logged = [];
+  const ctx = { IS_WINDOWS: true, PRINT_HUB_JSON: "unused", recordPrint: (e) => logged.push(e), readHubConfig: () => ({ role: "off" }), hasInset: () => false, applyPrintInset: async () => { throw new Error("unused"); }, removeQuietly() {}, app: { post(_route, _middleware, fn) { handler = fn; } }, upload: { single() {} }, findPrinterProfile: () => ({ printerName: "Mock", copies: 1 }), print: async () => { if (fail) throw new Error("mock offline"); }, cupsPrint: async (file, opts) => { cupsCalls.push([file, opts.printer, opts.copies]); if (fail) throw new Error("mock offline"); } };
   vm.runInNewContext(source.slice(source.indexOf("async function autoPrintFile"), source.indexOf("let latestDriveSession")), ctx);
   const request = { file: { path: "fixture.png", filename: "fixture.png" }, query: { printProfile: "4r" } };
   const failure = response();
@@ -236,6 +240,8 @@ test("print API waits for driver submission and returns failure while retaining 
   const missing = response();
   await handler({ query: {} }, missing);
   assert.equal(missing.statusCode, 400);
+  assert.deepEqual(logged.map((e) => e.status), ["failed", "submitted", "submitted", "failed"]);
+  assert.equal(logged[0].error, "mock offline");
 });
 
 test("PIN endpoints reject former master credentials and issue sessions only for the configured PIN", () => {

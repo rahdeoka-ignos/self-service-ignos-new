@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Receipt,
+  History,
   FileSpreadsheet,
   ChevronRight,
   Sun,
@@ -49,6 +50,12 @@ const NAV_WORKSPACE = [
     label: "Kasir & E-Receipt",
     icon: Receipt,
     desc: "Transaksi & nota digital",
+  },
+  {
+    path: "/admin/print-history",
+    label: "Riwayat Cetak",
+    icon: History,
+    desc: "Status cetak & cetak ulang",
   },
   {
     path: "/admin/reports",
@@ -195,6 +202,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const getPageTitle = () => {
     if (location.pathname === "/admin") return "Dashboard";
     if (location.pathname.startsWith("/admin/cashier")) return "Kasir & E-Receipt";
+    if (location.pathname.startsWith("/admin/print-history")) return "Riwayat Cetak";
     if (location.pathname.startsWith("/admin/reports")) return "Laporan & Ekspor";
     if (location.pathname.startsWith("/admin/pricing")) return "Harga & Paket";
     if (location.pathname.startsWith("/admin/templates")) return "Templates";

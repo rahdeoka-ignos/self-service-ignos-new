@@ -18,6 +18,7 @@ import pdfToPrinter from "pdf-to-printer";
 const { print, getPrinters } = pdfToPrinter;
 import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, resolveQueueName } from "./backend/cupsPrinter.js";
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
+import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
@@ -88,6 +89,11 @@ const PRINT_HUB_JOBS_DIR = path.join(__dirname, "storage/print-hub");
 const BRANCHES_JSON = path.join(__dirname, "data/branches.json");
 const BRANCH_JSON = path.join(__dirname, "data/branch.json");
 const activeBranch = () => resolveActiveBranch(BRANCH_JSON, BRANCHES_JSON, readBranding());
+// Print history of this computer (git-ignored), used by Admin → Riwayat Cetak to reprint.
+const printLog = createPrintLog({ file: path.join(__dirname, "data/print-log.json") });
+function recordPrint(entry) {
+  return printLog.record({ ...entry, branch: activeBranch()?.name || null });
+}
 const SESSIONS_DIR = path.join(__dirname, "data");
 const SESSIONS_JSON = path.join(SESSIONS_DIR, "sessions.json");
 
@@ -217,11 +223,14 @@ app.post("/api/save-print", upload.single("file"), async (req, res) => {
   const productType = req.query.printProfile?.toString();
   const copies = req.query.copies === undefined ? undefined : Number(req.query.copies);
   const saved = { file: `http://localhost:5000/photos/${encodeURIComponent(req.file.filename)}`, filename: req.file.filename, saved: true };
+  const logEntry = { filename: req.file.filename, label: req.query.label?.toString(), productType, copies };
   try {
     const printStatus = productType ? await autoPrintFile(req.file.path, productType, copies) : "saved";
+    if (productType) recordPrint({ ...logEntry, status: printStatus });
     res.json({ success: true, ...saved, printStatus });
   } catch (err) {
-    res.status(502).json({ success: false, ...saved, printStatus: "failed", error: `File tersimpan, tetapi pengiriman ke printer gagal: ${err.message}. Periksa antrean printer sebelum mencoba lagi.` });
+    recordPrint({ ...logEntry, status: "failed", error: err.message });
+    res.status(502).json({ success: false, ...saved, printStatus: "failed", error: `File tersimpan, tetapi pengiriman ke printer gagal: ${err.message}. Staf dapat mencetak ulang dari Admin → Riwayat Cetak.` });
   }
 });
 
@@ -2133,6 +2142,56 @@ app.post("/api/print-hub/test", async (req, res) => {
     res.json({ success: true, printers: (status.printers || []).map((p) => ({ name: p.name, status: p.status })), alert: status.alert || null });
   } catch (err) {
     res.json({ success: false, error: err.message });
+  }
+});
+
+// ── Print history & reprint (admin only) ────────────────────────────────
+const printFileDirs = () => ({ photosDir: PHOTOS_DIR, queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR });
+
+app.get("/api/print-log", (req, res) => {
+  const status = PRINT_STATUSES.includes(req.query.status) ? req.query.status : undefined;
+  const files = findPrintFiles(printFileDirs());
+  const all = printLog.list({ limit: 500 });
+  const counts = Object.fromEntries(PRINT_STATUSES.map((s) => [s, all.filter((e) => e.status === s).length]));
+  const entries = printLog.list({ status, limit: req.query.limit }).map((e) => ({ ...e, fileAvailable: files.has(e.filename) }));
+  res.json({ success: true, entries, counts: { all: all.length, ...counts } });
+});
+
+app.get("/api/print-log/:id/thumb", async (req, res) => {
+  const entry = printLog.get(req.params.id);
+  const filePath = entry && findPrintFiles(printFileDirs()).get(entry.filename);
+  if (!filePath) return res.status(404).json({ success: false, error: "File cetak sudah tidak ada." });
+  if (!/\.(png|jpe?g|webp)$/i.test(filePath)) return res.status(415).json({ success: false, error: "Pratinjau hanya untuk gambar." });
+  try {
+    const thumb = await sharp(filePath).resize({ width: 240, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer();
+    res.set("Cache-Control", "private, max-age=600").type("jpeg").send(thumb);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/print-log/:id/reprint", async (req, res) => {
+  const original = printLog.get(req.params.id);
+  if (!original) return res.status(404).json({ success: false, error: "Riwayat cetak tidak ditemukan." });
+  let copies;
+  try {
+    copies = reprintCopies(req.body?.copies, original.copies ?? 1);
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+  const filePath = findPrintFiles(printFileDirs()).get(original.filename);
+  if (!filePath) {
+    return res.status(410).json({ success: false, error: "File cetak sudah dihapus dari komputer ini (melewati masa simpan arsip)." });
+  }
+  const logEntry = { filename: original.filename, label: original.label, productType: original.productType, copies, reprintOf: original.id };
+  try {
+    const printStatus = await autoPrintFile(filePath, original.productType, copies);
+    const entry = recordPrint({ ...logEntry, status: printStatus });
+    printerStatusCacheTime = 0;
+    res.json({ success: true, printStatus, entry });
+  } catch (err) {
+    const entry = recordPrint({ ...logEntry, status: "failed", error: err.message });
+    res.status(502).json({ success: false, printStatus: "failed", error: err.message, entry });
   }
 });
 

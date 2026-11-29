@@ -65,3 +65,5 @@ data/print-hub.json
 storage/print-hub/
 # Branch (cabang) of this computer: Tabanan / Abiansemal, set in Admin
 data/branch.json
+# Print history of this computer (Admin → Riwayat Cetak)
+data/print-log.json
