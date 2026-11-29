@@ -21,6 +21,7 @@ import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from ".
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
 import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
 import { createBoothRegistry, summarizeBoothSessions, startHeartbeat } from "./backend/boothStatus.js";
+import { readOwnerNotifyConfig, writeOwnerNotifyConfig, buildOwnerNotifyConfig, publicOwnerNotifyConfig, buildOwnerReport, sendOwnerReport, startOwnerReporter } from "./backend/ownerReport.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
@@ -85,6 +86,8 @@ const TEMPLATES_JSON = path.join(TEMPLATES_DIR, "templates.json");
 const PRINTERS_JSON = path.join(__dirname, "public/printers.json");
 // Kept out of public/ because it holds the shared hub token.
 const PRINT_HUB_JSON = path.join(__dirname, "data/print-hub.json");
+// Laporan ke Owner: notification server URL + this branch's token (per machine, git-ignored).
+const OWNER_NOTIFY_JSON = path.join(__dirname, "data/owner-notify.json");
 const PRINT_HUB_JOBS_DIR = path.join(__dirname, "storage/print-hub");
 // Branches (cabang): the shared list (tracked, like pricing.json) and the
 // branch of THIS computer (git-ignored, like print-hub.json).
@@ -2250,6 +2253,47 @@ app.get("/api/booths", async (req, res) => {
   res.json({ ...base, booths: [selfBooth()] });
 });
 
+// ── Laporan ke Owner (online notifications: Telegram / email) ──────────────
+function currentHubRole() {
+  try { return readHubConfig(PRINT_HUB_JSON).role; } catch { return "off"; }
+}
+
+async function collectOwnerReport() {
+  const role = currentHubRole();
+  let printerStatus = null;
+  try { printerStatus = await getDetailedPrinterStatus(); } catch { /* printers unreadable: report booths anyway */ }
+  return buildOwnerReport({
+    source: { hostname: os.hostname(), role, platform: process.platform },
+    booths: role === "hub" ? [selfBooth(), ...boothRegistry.list()] : [selfBooth()],
+    printerStatus,
+  });
+}
+
+let ownerReporter = null; // started in app.listen
+
+app.get("/api/owner-notify", (req, res) => {
+  res.json({
+    success: true,
+    role: currentHubRole(),
+    config: publicOwnerNotifyConfig(readOwnerNotifyConfig(OWNER_NOTIFY_JSON)),
+    status: ownerReporter?.state || null,
+  });
+});
+
+// Save a connect code and/or switch reporting on/off, then report once so the admin sees the result.
+app.put("/api/owner-notify", async (req, res) => {
+  let config;
+  try {
+    config = buildOwnerNotifyConfig(req.body, readOwnerNotifyConfig(OWNER_NOTIFY_JSON));
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+  writeOwnerNotifyConfig(OWNER_NOTIFY_JSON, config);
+  console.log(`[owner-report] Laporan ke owner ${config.enabled ? `aktif → ${config.url}` : "dimatikan"}`);
+  if (config.enabled && currentHubRole() !== "kiosk") await ownerReporter?.tick();
+  res.json({ success: true, config: publicOwnerNotifyConfig(config), status: ownerReporter?.state || null });
+});
+
 // ── Paper stock (admin only; set on the machine that prints) ────────────────
 app.put("/api/paper-stock/:profileId", (req, res) => {
   const profile = (readPrinters().profiles || []).find((p) => p.id === req.params.profileId);
@@ -3223,5 +3267,12 @@ app.listen(5000, () => {
     getHub: () => { try { return readHubConfig(PRINT_HUB_JSON); } catch { return null; } },
     buildReport: collectBoothReport,
     send: (hub, report) => sendHeartbeat({ hub, report }),
+  });
+  // Print hub / standalone: report the studio's status to the owner's notification server every minute.
+  ownerReporter = startOwnerReporter({
+    getConfig: () => readOwnerNotifyConfig(OWNER_NOTIFY_JSON),
+    getRole: currentHubRole,
+    buildReport: collectOwnerReport,
+    send: (config, report) => sendOwnerReport({ config, report }),
   });
 });

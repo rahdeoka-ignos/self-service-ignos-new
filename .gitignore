@@ -69,3 +69,5 @@ data/branch.json
 data/print-log.json
 # Paper stock counted on this computer (Admin → Printer)
 data/paper-stock.json
+# Owner notification server URL + branch token (Admin → Status Booth → Laporan ke Owner)
+data/owner-notify.json

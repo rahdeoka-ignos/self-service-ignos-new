@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { usePageTitle } from "../../hooks/usePageTitle";
+import { OwnerNotifySettings } from "../components/OwnerNotifySettings";
 
 const API = "http://localhost:5000";
 const REFRESH_MS = 10_000;
@@ -200,6 +201,8 @@ export function AdminBoothStatusPage() {
             <BoothCard key={b.hostname} booth={b} isThis={b.hostname === data?.thisHostname} />
           ))}
         </div>
+
+        <OwnerNotifySettings />
       </div>
     </AdminLayout>
   );
