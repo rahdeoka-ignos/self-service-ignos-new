@@ -39,6 +39,7 @@ import { createCustomerFolder, uploadMultipleFiles, testFolderAccess, PARENT_FOL
 import { createQueueUploader } from "./backend/uploadQueue.js";
 import { createAdminSessions } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
+import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
 
 const app = express();
@@ -46,6 +47,8 @@ const adminSessions = createAdminSessions();
 const allowedOrigins = new Set([
   "http://localhost:5173", "http://127.0.0.1:5173",
   "http://localhost:4173", "http://127.0.0.1:4173",
+  // The built UI served by this server itself (desktop app): same-origin POSTs still send Origin.
+  "http://localhost:5000", "http://127.0.0.1:5000",
   ...(process.env.IGNOS_ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean),
 ]);
 app.use((req, res, next) => {
@@ -70,38 +73,41 @@ app.use("/api", (req, res, next) => {
 // fix __dirname di ES module
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+// Code lives in the app folder; this machine's data (settings, sessions, photos, templates) in
+// DATA_ROOT, which is the same folder unless POCIP_DATA_DIR points elsewhere (desktop app).
+seedDataRoot();
 
-const PHOTOS_DIR = path.join(__dirname, "public/photos");
-const THUMBS_DIR = path.join(__dirname, "public/thumbnails");
-const UPLOAD_QUEUE_DIR = path.join(__dirname, "storage/upload_queue");
-const ARCHIVE_DIR = path.join(__dirname, "storage/archive");
-const CAMERA_CACHE_DIR = path.join(__dirname, "storage/camera_cache");
+const PHOTOS_DIR = path.join(DATA_ROOT, "public/photos");
+const THUMBS_DIR = path.join(DATA_ROOT, "public/thumbnails");
+const UPLOAD_QUEUE_DIR = path.join(DATA_ROOT, "storage/upload_queue");
+const ARCHIVE_DIR = path.join(DATA_ROOT, "storage/archive");
+const CAMERA_CACHE_DIR = path.join(DATA_ROOT, "storage/camera_cache");
 
 // public/photos is git-ignored (customer photos), so a fresh clone must create it.
 if (!fs.existsSync(PHOTOS_DIR)) fs.mkdirSync(PHOTOS_DIR, { recursive: true });
 if (!fs.existsSync(UPLOAD_QUEUE_DIR)) fs.mkdirSync(UPLOAD_QUEUE_DIR, { recursive: true });
 if (!fs.existsSync(ARCHIVE_DIR)) fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
 if (!fs.existsSync(CAMERA_CACHE_DIR)) fs.mkdirSync(CAMERA_CACHE_DIR, { recursive: true });
-const TEMPLATES_DIR = path.join(__dirname, "public/templates");
+const TEMPLATES_DIR = path.join(DATA_ROOT, "public/templates");
 const TEMPLATES_JSON = path.join(TEMPLATES_DIR, "templates.json");
-const PRINTERS_JSON = path.join(__dirname, "public/printers.json");
+const PRINTERS_JSON = path.join(DATA_ROOT, "public/printers.json");
 // Kept out of public/ because it holds the shared hub token.
-const PRINT_HUB_JSON = path.join(__dirname, "data/print-hub.json");
+const PRINT_HUB_JSON = path.join(DATA_ROOT, "data/print-hub.json");
 // Laporan ke Owner: notification server URL + this branch's token (per machine, git-ignored).
-const OWNER_NOTIFY_JSON = path.join(__dirname, "data/owner-notify.json");
-const PRINT_HUB_JOBS_DIR = path.join(__dirname, "storage/print-hub");
+const OWNER_NOTIFY_JSON = path.join(DATA_ROOT, "data/owner-notify.json");
+const PRINT_HUB_JOBS_DIR = path.join(DATA_ROOT, "storage/print-hub");
 // Branches (cabang): the shared list (tracked, like pricing.json) and the
 // branch of THIS computer (git-ignored, like print-hub.json).
-const BRANCHES_JSON = path.join(__dirname, "data/branches.json");
-const BRANCH_JSON = path.join(__dirname, "data/branch.json");
+const BRANCHES_JSON = path.join(DATA_ROOT, "data/branches.json");
+const BRANCH_JSON = path.join(DATA_ROOT, "data/branch.json");
 const activeBranch = () => resolveActiveBranch(BRANCH_JSON, BRANCHES_JSON, readBranding());
 // Print history of this computer (git-ignored), used by Admin → Riwayat Cetak to reprint.
-const printLog = createPrintLog({ file: path.join(__dirname, "data/print-log.json") });
+const printLog = createPrintLog({ file: path.join(DATA_ROOT, "data/print-log.json") });
 function recordPrint(entry) {
   return printLog.record({ ...entry, branch: activeBranch()?.name || null });
 }
 // Paper counted per printer profile on the machine that prints (git-ignored).
-const paperStock = createPaperStock({ file: path.join(__dirname, "data/paper-stock.json") });
+const paperStock = createPaperStock({ file: path.join(DATA_ROOT, "data/paper-stock.json") });
 // Ink levels from CUPS (macOS). Printer status is polled every few seconds — also by
 // kiosks through the print hub with a 4 s timeout — so reading ink must never block it:
 // return the last reading at once and refresh in the background at most once a minute.
@@ -119,7 +125,7 @@ function inkMarkersFor(queueName) {
   }
   return inkCache.get(queueName).markers;
 }
-const SESSIONS_DIR = path.join(__dirname, "data");
+const SESSIONS_DIR = path.join(DATA_ROOT, "data");
 const SESSIONS_JSON = path.join(SESSIONS_DIR, "sessions.json");
 
 function readSessions() {
@@ -377,7 +383,9 @@ app.post("/api/gdrive-trigger-auth", (req, res) => {
       return res.status(404).json({ error: "Script auth_gdrive.cjs tidak ditemukan" });
     }
     console.log("[GDrive] Menjalankan auth_gdrive.cjs untuk login ulang Google Drive...");
-    exec(`node "${authScriptPath}"`, (err, stdout, stderr) => {
+    // process.execPath is node, or the desktop app's own binary (run as plain Node), so this
+    // works on studio computers without Node installed.
+    execFile(process.execPath, [authScriptPath], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }, (err, stdout, stderr) => {
       if (err) {
         console.error("[GDrive] Error saat auth_gdrive.cjs:", err.message);
       } else {
@@ -861,7 +869,7 @@ function getDirectoryStats(dirPath) {
 function getDiskStats() {
   try {
     if (typeof fs.statfsSync === "function") {
-      const stat = fs.statfsSync(__dirname);
+      const stat = fs.statfsSync(DATA_ROOT);
       const total = stat.blocks * stat.bsize;
       const free = stat.bavail * stat.bsize;
       const used = total - free;
@@ -1426,7 +1434,7 @@ function resolveCameraFolders(rootPath) {
   return [];
 }
 
-const IMPORT_STORAGE_DIR = path.join(__dirname, "storage", "camera_imports");
+const IMPORT_STORAGE_DIR = path.join(DATA_ROOT, "storage", "camera_imports");
 fs.mkdirSync(IMPORT_STORAGE_DIR, { recursive: true });
 cameraImporter = createCameraImporter({
   photosDir: PHOTOS_DIR, thumbsDir: THUMBS_DIR, storageDir: IMPORT_STORAGE_DIR, cacheDir: CAMERA_CACHE_DIR,
@@ -2560,7 +2568,7 @@ app.delete("/api/printers/:id", (req, res) => {
 });
 
 // ─── KIOSK THEME CONFIG API ──────────────────────────────────────
-const KIOSK_THEME_JSON = path.join(__dirname, "public/kiosk-theme.json");
+const KIOSK_THEME_JSON = path.join(DATA_ROOT, "public/kiosk-theme.json");
 
 const DEFAULT_KIOSK_THEME = {
   presetId: "neo-brutalism",
@@ -2710,7 +2718,7 @@ app.post("/api/pricing/reset", (req, res) => {
 });
 
 // ── STUDIO BRANDING & WHITELABEL API ──────────────────────────
-const BRANDING_JSON = path.join(__dirname, "data/branding.json");
+const BRANDING_JSON = path.join(DATA_ROOT, "data/branding.json");
 
 const DEFAULT_BRANDING = {
   studioName: "IGNOS STUDIO",
@@ -2829,7 +2837,7 @@ app.post("/api/branding/reset", (req, res) => {
 // Logo upload endpoint for branding
 const brandingStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const dir = path.join(__dirname, "public/img/branding");
+    const dir = path.join(DATA_ROOT, "public/img/branding");
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -2867,7 +2875,7 @@ app.post("/api/branding/logo", uploadBrandingLogo.single("logo"), (req, res) => 
 // ─────────────────────────────────────────────────────────────
 // POCIP RENTAL LICENSE SYSTEM (B2B Offline Cryptographic Verification)
 // ─────────────────────────────────────────────────────────────
-const LICENSE_FILE = path.join(__dirname, "data/license.json");
+const LICENSE_FILE = path.join(DATA_ROOT, "data/license.json");
 const LICENSE_SECRET = process.env.POCIP_LICENSE_SECRET || "pocip-02c1e6926bed3cb654f279816905a04b519539aeb2d54cea";
 const VENDOR_SUPPORT_PHONE = process.env.POCIP_VENDOR_PHONE || process.env.IGNOS_VENDOR_PHONE || "6281234567890";
 
@@ -3081,7 +3089,7 @@ app.post("/api/license/activate", (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // IGNOS ADMIN PIN SECURITY SYSTEM (Kiosk Protection & Access Guard)
 // ─────────────────────────────────────────────────────────────
-const SECURITY_FILE = path.join(__dirname, "data/security.json");
+const SECURITY_FILE = path.join(DATA_ROOT, "data/security.json");
 const PIN_SALT = process.env.IGNOS_PIN_SALT || "IGNOS_PIN_SALT_2026";
 const MASTER_RECOVERY_KEY = process.env.IGNOS_MASTER_KEY || "";
 
@@ -3284,6 +3292,21 @@ function startFileWatcher() {
   } catch (err) {
     console.error("Failed to start file watcher:", err);
   }
+}
+
+// The desktop app loads the kiosk from this server. Lightweight check it waits for at startup.
+app.get("/healthz", (req, res) => res.json({ ok: true }));
+
+// Built kiosk UI (npm run build → dist/). The desktop app opens http://localhost:5000; a git
+// checkout without a build keeps using the Vite dev server. Templates and logos the studio added
+// live in the data folder, so they are served from there before the copies baked into the build.
+const DIST_DIR = path.join(APP_DIR, "dist");
+if (fs.existsSync(path.join(DIST_DIR, "index.html"))) {
+  app.use("/templates", express.static(TEMPLATES_DIR));
+  app.use("/img/branding", express.static(path.join(DATA_ROOT, "public/img/branding")));
+  app.use(express.static(DIST_DIR, { index: false }));
+  // Client-side routes (/admin/…, /session/…) all get the app shell.
+  app.get(/^\/(?!api\/|photos\/|thumbs\/|templates\/|img\/branding\/).*/, (req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
 }
 
 app.listen(5000, () => {

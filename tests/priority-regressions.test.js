@@ -253,7 +253,7 @@ test("PIN endpoints reject former master credentials and issue sessions only for
   const handlers = new Map();
   const adminSessions = createAdminSessions();
   const record = { pinHash: crypto.createHmac("sha256", "IGNOS_PIN_SALT_2026").update("12345678").digest("hex"), isDefaultPin: false };
-  const ctx = { path, crypto, __dirname: "mock", process: { env: {} }, adminSessions,
+  const ctx = { path, crypto, __dirname: "mock", DATA_ROOT: "mock", process: { env: {} }, adminSessions,
     app: { get: (p, h) => handlers.set(p, h), post: (p, h) => handlers.set(p, h) },
     fs: { existsSync: () => true, readFileSync: () => JSON.stringify(record) },
   };

@@ -71,3 +71,8 @@ data/print-log.json
 data/paper-stock.json
 # Owner notification server URL + branch token (Admin → Status Booth → Laporan ke Owner)
 data/owner-notify.json
+
+# Desktop app installers (electron-builder)
+release/
+# Update signing keys never belong in the repo
+*.pem

@@ -1,0 +1,90 @@
+# Pocip Kiosk — aplikasi desktop (Electron)
+
+Kiosk dibungkus menjadi satu aplikasi: server (`server.js`) berjalan dengan Node bawaan Electron,
+lalu kiosk dibuka layar penuh dari `http://localhost:5000`. Komputer studio tidak perlu Node,
+npm, atau git.
+
+## Isi dan letak data
+
+| Bagian | Letak | Diganti saat update? |
+|---|---|---|
+| Aplikasi (Electron + isi bawaan installer) | folder instalasi | tidak (hanya lewat installer baru) |
+| Isi aplikasi hasil update (server + tampilan) | `<userData>/versions/<versi>/` | ya |
+| Data studio: `data/*.json`, `storage/`, foto, template, logo, login Google Drive | `<userData>/data/` | **tidak pernah** |
+| Log | `<userData>/logs/server.log` | – |
+
+`<userData>`: Windows `%APPDATA%\Pocip Kiosk`, Mac `~/Library/Application Support/Pocip Kiosk`.
+
+Kode server membaca folder data dari `POCIP_DATA_DIR` (lihat `backend/paths.js`). Tanpa variabel
+itu (menjalankan dari folder kode dengan `node server.js`) semuanya tetap di folder kode seperti
+dulu.
+
+## Pertama kali dibuka
+
+Aplikasi menawarkan **Impor dari folder lama…**: pilih folder kiosk lama (misalnya
+`self-service-ignos-new`). Harga, branding, template, sesi, foto, arsip, lisensi, pengaturan
+printer/pusat print, dan login Google Drive disalin. Folder lama tidak diubah. Tutup kiosk lama
+(`run.bat` / `node server.js`) sebelum membuka aplikasi: keduanya memakai port 5000.
+
+## Pintasan untuk staf
+
+| Tombol | Fungsi |
+|---|---|
+| Ctrl+Shift+Q | keluar |
+| Ctrl+Shift+K | layar penuh ↔ jendela biasa (disimpan per komputer) |
+| Ctrl+Shift+R | muat ulang |
+| Ctrl+Shift+U | cek update sekarang dan langsung pakai |
+| Ctrl+Shift+I | alat debug |
+
+Di Mac, Cmd menggantikan Ctrl.
+
+## Membuat installer
+
+Harus di sistem operasi tujuan (file `sharp` berbeda per OS dan CPU):
+
+```
+npm ci
+npm run dist:win     # di Windows → release/Pocip-Kiosk-Setup-<versi>.exe
+npm run dist:mac     # di Mac     → release/Pocip-Kiosk-<versi>-<arch>.dmg
+```
+
+Installer belum ditandatangani: Windows menampilkan SmartScreen ("More info → Run anyway"); di Mac,
+buka pertama kali lewat klik kanan → **Open**.
+
+## Menerbitkan update
+
+Update hanya mengganti isi aplikasi (server + tampilan). Setiap paket ditandatangani dengan kunci
+rahasia penjual; aplikasi menolak paket yang tanda tangannya tidak cocok.
+
+1. Naikkan `version` di `package.json` (misalnya `1.0.0` → `1.0.1`).
+2. Build dan kemas, **sekali per platform** (Windows di Windows, Mac di Mac):
+   ```
+   npm run dist:dir
+   npm run release:update
+   ```
+   Hasilnya di `release/updates/<platform>/`: `latest.json` dan `pocip-kiosk-<versi>-<platform>.tar.gz`.
+3. Unggah kedua file ke hosting, di folder `updates/<platform>/`
+   (alamat bawaan: `https://pocip.ignosstudio.com/updates/win32-x64/latest.json`, dst.).
+   Unggah file `.tar.gz` **dulu**, baru `latest.json`.
+
+Kiosk mengecek 1 menit setelah dibuka lalu setiap 6 jam, mengunduh di latar belakang, dan
+memakai versi baru **antara pukul 02.00–05.00**, saat aplikasi dibuka lagi, atau dengan
+Ctrl+Shift+U. Kalau versi baru tidak menyala atau terus berhenti, kiosk kembali ke versi
+sebelumnya dan versi itu tidak dicoba lagi di komputer tersebut (`versions/bad-versions.json`);
+perbaiki lalu terbitkan dengan nomor versi baru.
+
+Perlu installer baru (bukan update) bila Electron atau isi folder `electron/` berubah. Bila isi
+aplikasi butuh shell yang lebih baru, naikkan `pocip.minShell` di `package.json` dan `SHELL_API`
+di `electron/updater.cjs`; kiosk dengan shell lama tidak memasang paket itu.
+
+### Kunci tanda tangan
+
+- Kunci rahasia: `~/.pocip/update-private.pem` (dibuat sekali dengan `npm run update:keygen`).
+  **Simpan cadangannya** di tempat aman. Tanpa kunci ini, kiosk yang sudah terpasang tidak bisa
+  di-update dan harus dipasang ulang dengan installer baru.
+- Kunci publik ada di `electron/updateKey.cjs` dan ikut di installer.
+- Jangan masukkan file `.pem` ke git (sudah ada di `.gitignore`).
+
+### Alamat update lain
+
+Untuk uji atau hosting lain: jalankan aplikasi dengan `POCIP_UPDATE_URL=<alamat>/updates`.

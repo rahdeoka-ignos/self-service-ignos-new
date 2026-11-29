@@ -42,11 +42,13 @@ function freePort(port) {
   } catch {}
 }
 
+// Same folder as backend/paths.js DATA_ROOT: the desktop app sets POCIP_DATA_DIR.
+const DATA_ROOT = process.env.POCIP_DATA_DIR ? path.resolve(process.env.POCIP_DATA_DIR) : __dirname;
 const CLIENT_SECRET_FILE = path.join(
-  __dirname,
+  DATA_ROOT,
   "client_secret_121489758121-s8m191i7udi7is484l0cog3v4nio42gu.apps.googleusercontent.com.json"
 );
-const TOKEN_FILE = path.join(__dirname, "oauth-token.json");
+const TOKEN_FILE = path.join(DATA_ROOT, "oauth-token.json");
 
 if (!fs.existsSync(CLIENT_SECRET_FILE)) {
   console.error("File client_secret tidak ditemukan:", CLIENT_SECRET_FILE);

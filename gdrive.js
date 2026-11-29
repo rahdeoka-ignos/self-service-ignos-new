@@ -2,17 +2,19 @@ import { google } from "googleapis";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { DATA_ROOT } from "./backend/paths.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const PARENT_FOLDER_ID = "1-mTsA_nr0uxSzOdjdhYa_QziTUzJztJl";
-const TOKEN_FILE_PATH = path.join(__dirname, "oauth-token.json");
+// Google credentials belong to this machine's data folder (see backend/paths.js).
+const TOKEN_FILE_PATH = path.join(DATA_ROOT, "oauth-token.json");
 const CLIENT_SECRET_FILE_PATH = path.join(
-  __dirname,
+  DATA_ROOT,
   "client_secret_121489758121-s8m191i7udi7is484l0cog3v4nio42gu.apps.googleusercontent.com.json"
 );
-const SERVICE_KEY_FILE_PATH = path.join(__dirname, "ignos-kiosk-960d579fddd3.json");
+const SERVICE_KEY_FILE_PATH = path.join(DATA_ROOT, "ignos-kiosk-960d579fddd3.json");
 
 // Inisialisasi Google Drive Client (Menggunakan OAuth 2.0 user credentials)
 export function getDriveClient() {

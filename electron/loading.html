@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>Pocip</title>
+  <style>
+    :root { color-scheme: light dark; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #111416; color: #e8eaeb; text-align: center; padding: 0 24px;
+    }
+    .brand { font-size: 28px; font-weight: 650; letter-spacing: -0.02em; }
+    .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #2c3236; border-top-color: #e8eaeb; animation: spin 0.9s linear infinite; }
+    #status { color: #a3aaae; max-width: 560px; white-space: pre-line; }
+    body.error .spinner { display: none; }
+    body.error #status { color: #f0b4ac; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="brand">Pocip</div>
+  <div class="spinner" aria-hidden="true"></div>
+  <div id="status" role="status">Menyiapkan kiosk…</div>
+</body>
+</html>

@@ -1,0 +1,46 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Folder holding the app's code: server.js, backend/, scripts/, public/ defaults, dist/. */
+export const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Folder holding this machine's data: data/*.json, storage/, public/photos, templates, logos,
+ * Google Drive credentials. Defaults to the app folder (running from a git checkout keeps working
+ * as before). The desktop app sets POCIP_DATA_DIR to a folder outside the app, so an update can
+ * replace the app without touching the data. The layout inside is the same either way.
+ */
+export const DATA_ROOT = process.env.POCIP_DATA_DIR ? path.resolve(process.env.POCIP_DATA_DIR) : APP_DIR;
+
+export const dataPath = (...parts) => path.join(DATA_ROOT, ...parts);
+
+/** Files and folders a new data folder starts with, copied from the app when missing. */
+export const SEED_ENTRIES = [
+  "public/templates",
+  "public/kiosk-theme.json",
+  "public/printers.json",
+  "public/img/branding",
+];
+
+/**
+ * Give a fresh data folder the default templates, kiosk theme and printer profiles. Never
+ * overwrites: anything already in the data folder is the studio's own. No-op when the data
+ * folder is the app folder.
+ */
+export function seedDataRoot({ appDir = APP_DIR, dataRoot = DATA_ROOT, entries = SEED_ENTRIES } = {}) {
+  if (path.resolve(appDir) === path.resolve(dataRoot)) return [];
+  fs.mkdirSync(path.join(dataRoot, "data"), { recursive: true });
+  const copied = [];
+  for (const entry of entries) {
+    // A git checkout has public/; the desktop app only ships the build, where Vite put the same
+    // files at the top of dist/.
+    const from = [path.join(appDir, entry), path.join(appDir, "dist", entry.replace(/^public\//, ""))].find((p) => fs.existsSync(p));
+    const to = path.join(dataRoot, entry);
+    if (!from || fs.existsSync(to)) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.cpSync(from, to, { recursive: true });
+    copied.push(entry);
+  }
+  return copied;
+}

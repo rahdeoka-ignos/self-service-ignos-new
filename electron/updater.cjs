@@ -1,0 +1,245 @@
+// Updates the kiosk without an app-store signature: only the "payload" (server.js, backend/, the
+// built UI in dist/, node_modules) is replaced. The installed Electron shell (this folder) stays.
+//
+// Release server (static files, e.g. on Hostinger):
+//   <base>/<platform>-<arch>/latest.json   manifest, signed with the seller's Ed25519 key
+//   <base>/<platform>-<arch>/<file>.tar.gz payload archive named in the manifest
+// Installed payloads live in <userData>/versions/<version>/; the app runs the newest one that is
+// ready, not marked bad, and made for this shell. The payload shipped inside the installer is the
+// fallback.
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+const https = require("node:https");
+const { Transform } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const tar = require("tar");
+
+/** Bump when the shell ↔ payload contract changes; payloads declare the shell they need. */
+const SHELL_API = 1;
+
+const READY = ".ready";
+const BAD = ".bad";
+const BAD_LIST = "bad-versions.json";
+const VERSION_RE = /^\d+\.\d+\.\d+$/;
+
+function compareVersions(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+function platformKey(platform = process.platform, arch = process.arch) {
+  return `${platform}-${arch}`;
+}
+
+/** The text that is signed: every field that decides what gets installed. */
+function signedText(m) {
+  return ["pocip-update-v1", m.version, m.platform, m.sha256, String(m.size), String(m.minShell)].join("\n");
+}
+
+function signManifest(manifest, privateKeyPem) {
+  const signature = crypto.sign(null, Buffer.from(signedText(manifest)), privateKeyPem).toString("base64");
+  return { ...manifest, signature };
+}
+
+/** @returns {string|null} why the manifest must not be used, or null when it is fine */
+function checkManifest(m, { publicKeyPem, platform, shellApi = SHELL_API }) {
+  if (!m || typeof m !== "object") return "manifest kosong";
+  if (!VERSION_RE.test(String(m.version))) return "versi tidak valid";
+  if (m.platform !== platform) return `manifest untuk ${m.platform}, bukan ${platform}`;
+  if (!/^[a-f0-9]{64}$/.test(String(m.sha256))) return "sha256 tidak valid";
+  if (!Number.isInteger(m.size) || m.size <= 0) return "ukuran tidak valid";
+  if (!Number.isInteger(m.minShell) || m.minShell > shellApi) return `butuh aplikasi versi baru (shell ${m.minShell}), pasang ulang installer`;
+  if (typeof m.file !== "string" || !/^[\w.-]+\.tar\.gz$/.test(m.file)) return "nama file tidak valid";
+  let ok = false;
+  try {
+    ok = crypto.verify(null, Buffer.from(signedText(m)), publicKeyPem, Buffer.from(String(m.signature || ""), "base64"));
+  } catch {}
+  return ok ? null : "tanda tangan tidak cocok";
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
+}
+
+/** Version and shell requirement of a payload folder, or null when it is not a usable payload. */
+function payloadInfo(dir) {
+  const pkg = readJson(path.join(dir, "package.json"));
+  if (!pkg || !VERSION_RE.test(String(pkg.version)) || !fs.existsSync(path.join(dir, "server.js"))) return null;
+  return { dir, version: pkg.version, minShell: Number(pkg.pocip?.minShell ?? 1) };
+}
+
+/**
+ * Payload folders to try, best first: installed updates newer than the bundled payload (ready,
+ * not bad, made for this shell), then the bundled payload.
+ */
+function payloadCandidates({ bundledDir, versionsDir, shellApi = SHELL_API }) {
+  const bundled = payloadInfo(bundledDir);
+  if (!bundled) throw new Error(`Isi aplikasi tidak lengkap: ${bundledDir}`);
+  let installed = [];
+  if (fs.existsSync(versionsDir)) {
+    const bad = badVersions(versionsDir);
+    installed = fs.readdirSync(versionsDir)
+      .filter((name) => VERSION_RE.test(name) && !bad.includes(name))
+      .map((name) => path.join(versionsDir, name))
+      .filter((dir) => fs.existsSync(path.join(dir, READY)) && !fs.existsSync(path.join(dir, BAD)))
+      .map(payloadInfo)
+      .filter((p) => p && p.minShell <= shellApi && compareVersions(p.version, bundled.version) > 0)
+      .sort((a, b) => compareVersions(b.version, a.version));
+  }
+  return [...installed, { ...bundled, bundled: true }];
+}
+
+/**
+ * Versions that failed on this computer. Kept in a list beside the version folders, because a
+ * bad folder is deleted by cleanup and the same version would otherwise be downloaded and tried
+ * again every night. Only a newer release replaces it.
+ */
+function badVersions(versionsDir) {
+  const list = readJson(path.join(versionsDir, BAD_LIST));
+  return Array.isArray(list) ? list.map((e) => e.version) : [];
+}
+
+function markBad(dir, reason) {
+  const versionsDir = path.dirname(dir);
+  const version = path.basename(dir);
+  try { fs.writeFileSync(path.join(dir, BAD), JSON.stringify({ at: new Date().toISOString(), reason })); } catch {}
+  if (!VERSION_RE.test(version)) return;
+  try {
+    const list = (readJson(path.join(versionsDir, BAD_LIST)) || []).filter((e) => e.version !== version);
+    list.push({ version, at: new Date().toISOString(), reason });
+    fs.writeFileSync(path.join(versionsDir, BAD_LIST), JSON.stringify(list.slice(-20), null, 2));
+  } catch {}
+}
+
+/** Keep the running payload and anything newer; remove older or bad installed versions. */
+function cleanupVersions(versionsDir, runningVersion) {
+  if (!fs.existsSync(versionsDir)) return [];
+  const removed = [];
+  for (const name of fs.readdirSync(versionsDir)) {
+    const dir = path.join(versionsDir, name);
+    const stale = !VERSION_RE.test(name)
+      ? name.startsWith(".tmp-")
+      : fs.existsSync(path.join(dir, BAD)) || !fs.existsSync(path.join(dir, READY)) || compareVersions(name, runningVersion) < 0;
+    if (stale) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed.push(name);
+    }
+  }
+  return removed;
+}
+
+/**
+ * GET with node:http(s), following redirects. Not fetch(): in Electron's main process a large
+ * fetch body piped through Readable.fromWeb stalled before the end.
+ * @returns {Promise<import("node:http").IncomingMessage>}
+ */
+function get(url, { timeoutMs, redirects = 5 } = {}) {
+  return new Promise((resolve, reject) => {
+    const client = url.startsWith("https:") ? https : http;
+    const req = client.get(url, { headers: { "Cache-Control": "no-cache", "User-Agent": "PocipKiosk-Updater" } }, (res) => {
+      const location = res.headers.location;
+      if (res.statusCode >= 300 && res.statusCode < 400 && location) {
+        res.resume();
+        if (redirects <= 0) return reject(new Error("terlalu banyak redirect"));
+        return resolve(get(new URL(location, url).href, { timeoutMs, redirects: redirects - 1 }));
+      }
+      resolve(res);
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("waktu habis")));
+    req.on("error", reject);
+  });
+}
+
+async function fetchManifest(url, { timeoutMs = 15_000 } = {}) {
+  const res = await get(url, { timeoutMs });
+  if (res.statusCode === 404) { res.resume(); return null; } // nothing published for this platform yet
+  if (res.statusCode !== 200) { res.resume(); throw new Error(`manifest HTTP ${res.statusCode}`); }
+  let body = "";
+  res.setEncoding("utf8");
+  for await (const chunk of res) {
+    body += chunk;
+    if (body.length > 64 * 1024) throw new Error("manifest terlalu besar");
+  }
+  return JSON.parse(body);
+}
+
+async function download(url, file, { expectedSize, timeoutMs = 60_000 }) {
+  // timeoutMs is per socket inactivity, so a slow but steady connection still finishes.
+  const res = await get(url, { timeoutMs });
+  if (res.statusCode !== 200) { res.resume(); throw new Error(`unduhan HTTP ${res.statusCode}`); }
+  const hash = crypto.createHash("sha256");
+  let size = 0;
+  const meter = new Transform({
+    transform(chunk, enc, done) {
+      size += chunk.length;
+      if (size > expectedSize) return done(new Error("ukuran unduhan melebihi manifest"));
+      hash.update(chunk);
+      done(null, chunk);
+    },
+  });
+  await pipeline(res, meter, fs.createWriteStream(file));
+  return { sha256: hash.digest("hex"), size };
+}
+
+/**
+ * Check the release server and install a newer payload if there is one. Never touches the running
+ * payload; the new one is used after the next server restart.
+ * @returns {Promise<{status: "none"|"current"|"installed"|"skipped", version?: string, reason?: string}>}
+ */
+async function checkForUpdate({ baseUrl, versionsDir, currentVersion, publicKeyPem, platform = platformKey(), shellApi = SHELL_API, log = () => {} }) {
+  const folder = `${baseUrl.replace(/\/+$/, "")}/${platform}`;
+  const manifest = await fetchManifest(`${folder}/latest.json`);
+  if (!manifest) return { status: "none" };
+  const problem = checkManifest(manifest, { publicKeyPem, platform, shellApi });
+  if (problem) {
+    log(`update ditolak: ${problem}`);
+    return { status: "skipped", version: manifest.version, reason: problem };
+  }
+  if (compareVersions(manifest.version, currentVersion) <= 0) return { status: "current", version: currentVersion };
+
+  const target = path.join(versionsDir, manifest.version);
+  if (fs.existsSync(path.join(target, READY))) return { status: "installed", version: manifest.version };
+  if (badVersions(versionsDir).includes(manifest.version)) return { status: "skipped", version: manifest.version, reason: "versi ini pernah gagal dijalankan di komputer ini" };
+
+  fs.mkdirSync(versionsDir, { recursive: true });
+  const tmp = path.join(versionsDir, `.tmp-${manifest.version}-${process.pid}`);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  try {
+    log(`mengunduh update ${manifest.version} (${Math.round(manifest.size / 1048576)} MB)`);
+    const archive = path.join(tmp, manifest.file);
+    const got = await download(`${folder}/${manifest.file}`, archive, { expectedSize: manifest.size });
+    if (got.size !== manifest.size || got.sha256 !== manifest.sha256) throw new Error("isi unduhan tidak cocok dengan manifest");
+    const out = path.join(tmp, "payload");
+    fs.mkdirSync(out);
+    await tar.x({ file: archive, cwd: out, strict: true });
+    const info = payloadInfo(out);
+    if (!info || info.version !== manifest.version) throw new Error("isi paket tidak sesuai versi manifest");
+    fs.writeFileSync(path.join(out, READY), JSON.stringify({ at: new Date().toISOString(), sha256: manifest.sha256 }));
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.renameSync(out, target);
+    log(`update ${manifest.version} siap dipakai`);
+    return { status: "installed", version: manifest.version };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+module.exports = {
+  SHELL_API,
+  compareVersions,
+  platformKey,
+  signedText,
+  signManifest,
+  checkManifest,
+  payloadInfo,
+  payloadCandidates,
+  markBad,
+  badVersions,
+  cleanupVersions,
+  checkForUpdate,
+};

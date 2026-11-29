@@ -1,16 +1,38 @@
 {
-  "name": "@figma/my-make-file",
+  "name": "pocip-kiosk",
+  "productName": "Pocip Kiosk",
+  "description": "Pocip self-service photo booth kiosk",
   "private": true,
-  "version": "0.0.1",
+  "version": "1.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
+  "pocip": {
+    "minShell": 1
+  },
   "scripts": {
     "test": "node --test tests/*.test.js",
     "build": "vite build",
     "dev": "vite",
     "server": "node server.js",
-    "auth-drive": "node auth_gdrive.cjs"
+    "auth-drive": "node auth_gdrive.cjs",
+    "desktop": "npm run build && electron .",
+    "desktop:start": "electron .",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:dir": "npm run build && electron-builder --dir",
+    "release:update": "node scripts/release-payload.mjs",
+    "update:keygen": "node scripts/update-keygen.mjs"
   },
   "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "googleapis": "^188.0.0",
+    "multer": "^2.1.1",
+    "pdf-to-printer": "^5.8.1",
+    "sharp": "^0.34.5",
+    "tar": "^8.0.2"
+  },
+  "devDependencies": {
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -43,15 +65,17 @@
     "@radix-ui/react-toggle": "1.1.2",
     "@radix-ui/react-toggle-group": "1.1.2",
     "@radix-ui/react-tooltip": "1.1.8",
+    "@tailwindcss/vite": "4.1.12",
+    "@types/react-window": "^1.8.8",
+    "@vitejs/plugin-react": "4.7.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "1.1.1",
-    "cors": "^2.8.6",
     "date-fns": "3.6.0",
     "dom-to-image-more": "^3.7.2",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "embla-carousel-react": "8.6.0",
-    "express": "^5.2.1",
-    "googleapis": "^188.0.0",
     "html2canvas": "^1.4.1",
     "i18next": "^26.0.1",
     "i18next-browser-languagedetector": "^8.2.1",
@@ -59,14 +83,14 @@
     "jspdf": "^4.2.1",
     "lucide-react": "0.487.0",
     "motion": "12.23.24",
-    "multer": "^2.1.1",
     "next-intl": "^4.8.3",
     "next-themes": "0.4.6",
-    "pdf-to-printer": "^5.8.1",
     "qrcode.react": "^4.2.0",
+    "react": "18.3.1",
     "react-day-picker": "8.10.1",
     "react-dnd": "16.0.1",
     "react-dnd-html5-backend": "16.0.1",
+    "react-dom": "18.3.1",
     "react-hook-form": "7.55.0",
     "react-i18next": "^17.0.1",
     "react-popper": "2.3.0",
@@ -78,31 +102,13 @@
     "react-window": "^1.8.9",
     "react-zoom-pan-pinch": "^3.7.0",
     "recharts": "2.15.2",
-    "sharp": "^0.34.5",
     "sonner": "2.0.3",
     "tailwind-merge": "3.2.0",
+    "tailwindcss": "4.1.12",
     "tw-animate-css": "1.3.8",
     "vaul": "1.1.2",
+    "vite": "6.3.5",
     "zustand": "^5.0.12"
-  },
-  "devDependencies": {
-    "@tailwindcss/vite": "4.1.12",
-    "@types/react-window": "^1.8.8",
-    "@vitejs/plugin-react": "4.7.0",
-    "tailwindcss": "4.1.12",
-    "vite": "6.3.5"
-  },
-  "peerDependencies": {
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    },
-    "react-dom": {
-      "optional": true
-    }
   },
   "pnpm": {
     "overrides": {

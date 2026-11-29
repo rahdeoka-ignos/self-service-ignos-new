@@ -1,0 +1,50 @@
+# Pocip Kiosk installer. Build on the target OS: `npm run dist:win` on Windows, `npm run dist:mac`
+# on a Mac (sharp's native files are per OS and CPU, so a Mac build cannot be made on Windows).
+appId: com.pocip.kiosk
+productName: Pocip Kiosk
+copyright: Pocip
+
+directories:
+  output: release
+
+# Plain files instead of an asar archive: server.js is run by Electron's own Node, PowerShell runs
+# scripts/*.ps1, and pdf-to-printer runs its bundled SumatraPDF.exe. All of these need real files.
+asar: false
+
+# Only what the app needs. Never data/, storage/, public/photos or the Google credential files at
+# the top of the repo: those belong to one studio and live in the data folder instead.
+files:
+  - package.json
+  - server.js
+  - gdrive.js
+  - auth_gdrive.cjs
+  - backend/**
+  - scripts/**
+  - electron/**
+  - dist/**
+  - public/img/izin_posting.jpg
+  - "!**/*.test.js"
+
+# sharp uses Node-API prebuilt binaries, which work in Electron's Node as they are.
+npmRebuild: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  artifactName: "Pocip-Kiosk-Setup-${version}.${ext}"
+
+mac:
+  category: public.app-category.photography
+  target:
+    - target: dmg
+    - target: zip
+  artifactName: "Pocip-Kiosk-${version}-${arch}.${ext}"
+  extendInfo:
+    NSCameraUsageDescription: Pocip Kiosk memakai kamera untuk sesi foto.
