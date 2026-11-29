@@ -105,6 +105,20 @@ export function fetchHubStatus({ hub, fetchImpl = fetch, timeoutMs = 4000 }) {
   return hubFetch(hub, "status", { method: "GET" }, fetchImpl, timeoutMs);
 }
 
+/** Kiosk side: report this booth's status to the hub (Admin → Status Booth). */
+export function sendHeartbeat({ hub, report, fetchImpl = fetch, timeoutMs = 5000 }) {
+  return hubFetch(hub, "heartbeat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...report, name: hub.name }),
+  }, fetchImpl, timeoutMs);
+}
+
+/** Kiosk side: every booth's latest status, as collected by the hub. */
+export function fetchHubBooths({ hub, fetchImpl = fetch, timeoutMs = 5000 }) {
+  return hubFetch(hub, "booths", { method: "GET" }, fetchImpl, timeoutMs);
+}
+
 /** Alert shown on a kiosk when the hub cannot be reached. */
 export function hubUnreachableStatus(hub, error) {
   return {

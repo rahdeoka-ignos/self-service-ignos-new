@@ -25,6 +25,7 @@ import {
   PanelLeftOpen,
   Receipt,
   History,
+  MonitorCheck,
   FileSpreadsheet,
   ChevronRight,
   Sun,
@@ -44,6 +45,12 @@ const NAV_WORKSPACE = [
     label: "Dashboard",
     icon: LayoutDashboard,
     desc: "Ringkasan sesi & omset",
+  },
+  {
+    path: "/admin/booths",
+    label: "Status Booth",
+    icon: MonitorCheck,
+    desc: "Semua booth dalam satu layar",
   },
   {
     path: "/admin/cashier",
@@ -206,6 +213,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     if (location.pathname === "/admin") return "Dashboard";
     if (location.pathname.startsWith("/admin/cashier")) return "Kasir & E-Receipt";
     if (location.pathname.startsWith("/admin/print-history")) return "Riwayat Cetak";
+    if (location.pathname.startsWith("/admin/booths")) return "Status Booth";
     if (location.pathname.startsWith("/admin/reports")) return "Laporan & Ekspor";
     if (location.pathname.startsWith("/admin/pricing")) return "Harga & Paket";
     if (location.pathname.startsWith("/admin/templates")) return "Templates";

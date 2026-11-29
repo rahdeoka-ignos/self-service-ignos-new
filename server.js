@@ -20,11 +20,12 @@ import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, reso
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
 import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
+import { createBoothRegistry, summarizeBoothSessions, startHeartbeat } from "./backend/boothStatus.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
 } from "./backend/branch.js";
-import { readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses } from "./backend/printHub.js";
+import { readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
 // Windows: pdf-to-printer (SumatraPDF) + PowerShell spooler. macOS/Linux: CUPS (lp/lpstat).
 const IS_WINDOWS = process.platform === "win32";
 
@@ -2181,6 +2182,74 @@ app.post("/api/print-hub/test", async (req, res) => {
   }
 });
 
+// ── Status Booth: every booth on one screen ───────────────────────────────
+const boothRegistry = createBoothRegistry();
+const localDate = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Status of THIS computer, as sent to the hub every 30 s. */
+function collectBoothReport() {
+  let hub = { role: "off" };
+  try { hub = readHubConfig(PRINT_HUB_JSON); } catch { /* broken config: report as standalone */ }
+  const disk = getDiskStats();
+  const camera = deviceWatcher.state;
+  const today = localDate();
+  const prints = printLog.list({ limit: 500 });
+  const lastPrint = prints[0];
+  const status = printerStatusCache;
+  let uploadQueue = 0;
+  try { uploadQueue = fs.readdirSync(UPLOAD_QUEUE_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).length; } catch { /* no queue yet */ }
+  return {
+    hostname: os.hostname(),
+    name: hub.role === "kiosk" ? hub.name : hub.role === "hub" ? "Pusat Print" : activeBranch()?.name || os.hostname(),
+    role: hub.role,
+    branch: activeBranch()?.name || null,
+    platform: process.platform,
+    uptimeSec: Math.round(process.uptime()),
+    // Camera detection uses Windows device events + PowerShell; on macOS it is not monitored.
+    camera: IS_WINDOWS
+      ? { supported: true, connected: !!camera.mtp, deviceName: camera.mtp?.deviceName || null, cardReaders: camera.cards?.length || 0 }
+      : { supported: false },
+    disk: disk ? { freeBytes: disk.freeBytes, usedPercent: disk.usedPercent } : {},
+    uploadQueue,
+    uploading: !!uploadProgress?.isUploading,
+    ...summarizeBoothSessions(readSessions(), today),
+    lastPrint: lastPrint ? { at: lastPrint.at, status: lastPrint.status, productType: lastPrint.productType } : null,
+    failedPrintsToday: prints.filter((p) => p.status === "failed" && localDate(new Date(p.at)) === today).length,
+    printerAlert: hub.role !== "kiosk" ? status?.alert?.title || null : null,
+    supplyWarnings: hub.role !== "kiosk" ? status?.supplies?.warnings?.length || 0 : 0,
+  };
+}
+
+const selfBooth = () => ({ ...collectBoothReport(), online: true, lastSeenAgoSec: 0, lastSeen: new Date().toISOString() });
+
+// Hub: receive reports from kiosks (shared hub token, like print jobs).
+app.post("/api/print-hub/heartbeat", requireHubToken, (req, res) => {
+  boothRegistry.report(req.body, req.ip);
+  res.json({ success: true });
+});
+
+app.get("/api/print-hub/booths", requireHubToken, (req, res) => {
+  res.json({ success: true, booths: [selfBooth(), ...boothRegistry.list()] });
+});
+
+// Admin page: every booth this computer can see.
+app.get("/api/booths", async (req, res) => {
+  let hub = { role: "off" };
+  try { hub = readHubConfig(PRINT_HUB_JSON); } catch { /* standalone */ }
+  const base = { success: true, role: hub.role, thisHostname: os.hostname(), updatedAt: new Date().toISOString() };
+  if (hub.role === "hub") return res.json({ ...base, booths: [selfBooth(), ...boothRegistry.list()] });
+  if (hub.role === "kiosk") {
+    try {
+      const fromHub = await fetchHubBooths({ hub });
+      return res.json({ ...base, booths: fromHub.booths || [] });
+    } catch (err) {
+      return res.json({ ...base, booths: [selfBooth()], hubError: err.message });
+    }
+  }
+  res.json({ ...base, booths: [selfBooth()] });
+});
+
 // ── Paper stock (admin only; set on the machine that prints) ────────────────
 app.put("/api/paper-stock/:profileId", (req, res) => {
   const profile = (readPrinters().profiles || []).find((p) => p.id === req.params.profileId);
@@ -3149,4 +3218,10 @@ app.listen(5000, () => {
   startFileWatcher();
   deviceWatcher.start();
   startDeviceEvents();
+  // Kiosk mode: report this booth's status to the print hub every 30 s (Admin → Status Booth).
+  startHeartbeat({
+    getHub: () => { try { return readHubConfig(PRINT_HUB_JSON); } catch { return null; } },
+    buildReport: collectBoothReport,
+    send: (hub, report) => sendHeartbeat({ hub, report }),
+  });
 });

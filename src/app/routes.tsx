@@ -26,6 +26,7 @@ import { AdminTemplateEditorPage } from "./screens/AdminTemplateEditorPage";
 import { AdminPrinterPage } from "./screens/AdminPrinterPage";
 import { AdminBranchesPage } from "./screens/AdminBranchesPage";
 import { AdminPrintHistoryPage } from "./screens/AdminPrintHistoryPage";
+import { AdminBoothStatusPage } from "./screens/AdminBoothStatusPage";
 import { AdminKioskThemePage } from "./screens/AdminKioskThemePage";
 import { AdminStoragePage } from "./screens/AdminStoragePage";
 import { AdminPricingPage } from "./screens/AdminPricingPage";
@@ -209,6 +210,10 @@ export const router = createBrowserRouter([
           {
             path: "/admin/print-history",
             Component: AdminPrintHistoryPage,
+          },
+          {
+            path: "/admin/booths",
+            Component: AdminBoothStatusPage,
           },
           {
             path: "/admin/kiosk-theme",

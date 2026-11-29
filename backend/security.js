@@ -9,6 +9,7 @@ const publicRoutes = new Set([
   "POST /save-print", "POST /upload-session-gdrive",
   // Print hub routes check their own shared token (backend/printHub.js).
   "POST /print-hub/jobs", "GET /print-hub/status",
+  "POST /print-hub/heartbeat", "GET /print-hub/booths",
 ]);
 
 export function createAdminSessions({ now = Date.now, ttl = 60 * 60 * 1000 } = {}) {
