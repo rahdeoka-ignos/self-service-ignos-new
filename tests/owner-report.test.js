@@ -17,7 +17,7 @@ test('connect code from the notification server: https only, token checked', () 
   assert.equal(parseConnectCode(code('http://127.0.0.1:8000')).url, 'http://127.0.0.1:8000'); // local testing
   assert.throws(() => parseConnectCode(code('http://notif.ignosstudio.com')), /https/);
   assert.throws(() => parseConnectCode(code('https://notif.ignosstudio.com', 'short')), /Token/);
-  assert.throws(() => parseConnectCode('IGNOS-HUB:abc'), /IGNOS-NOTIFY/);
+  assert.throws(() => parseConnectCode('POCIP-HUB:abc'), /POCIP-NOTIFY/);
   assert.throws(() => parseConnectCode(NOTIFY_CODE_PREFIX + '%%%'), /rusak/);
 });
 
@@ -65,7 +65,7 @@ test('reports reach the server with the branch token; errors are readable', asyn
   const received = [];
   const app = express();
   app.use(express.json());
-  const auth = (req, res, next) => (req.get('X-Ignos-Token') === TOKEN ? next() : res.status(401).json({ success: false, error: 'Token cabang salah atau sudah diganti.' }));
+  const auth = (req, res, next) => (req.get('X-Pocip-Token') === TOKEN ? next() : res.status(401).json({ success: false, error: 'Token cabang salah atau sudah diganti.' }));
   app.post('/api/v1/report', auth, (req, res) => { received.push(req.body); res.json({ success: true, branch: 'Tabanan', openAlerts: 0 }); });
   app.get('/api/v1/ping', auth, (req, res) => res.json({ success: true, branch: 'Tabanan' }));
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });

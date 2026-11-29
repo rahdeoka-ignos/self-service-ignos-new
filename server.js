@@ -2940,9 +2940,9 @@ function calculateLicenseStatus() {
       hoursLeft: 0,
       machineInfo: { hostname, platform },
       supportContact: {
-        name: "Vendor Ignos Studio",
+        name: "Vendor Pocip",
         phone: VENDOR_SUPPORT_PHONE,
-        whatsappUrl: "https://wa.me/" + VENDOR_SUPPORT_PHONE + "?text=" + encodeURIComponent("Halo Vendor Ignos, saya ingin aktivasi lisensi software studio."),
+        whatsappUrl: "https://wa.me/" + VENDOR_SUPPORT_PHONE + "?text=" + encodeURIComponent("Halo Vendor Pocip, saya ingin aktivasi lisensi software studio."),
       },
       lastVerifiedAt: now,
     };
@@ -2961,9 +2961,9 @@ function calculateLicenseStatus() {
       hoursLeft: 0,
       machineInfo: { hostname, platform },
       supportContact: {
-        name: "Vendor Ignos Studio",
+        name: "Vendor Pocip",
         phone: VENDOR_SUPPORT_PHONE,
-        whatsappUrl: "https://wa.me/" + VENDOR_SUPPORT_PHONE + "?text=" + encodeURIComponent("Halo Vendor Ignos, lisensi studio kami tidak sah."),
+        whatsappUrl: "https://wa.me/" + VENDOR_SUPPORT_PHONE + "?text=" + encodeURIComponent("Halo Vendor Pocip, lisensi studio kami tidak sah."),
       },
       lastVerifiedAt: now,
     };
@@ -2979,6 +2979,7 @@ function calculateLicenseStatus() {
   }
 
   const expTime = payload.exp;
+  const isLifetime = payload.lifetime === true; // exp is year 9999; show "Selamanya" instead
   const diffMs = expTime - now;
   const daysLeft = Math.max(0, Math.floor(diffMs / (24 * 60 * 60 * 1000)));
   const hoursLeft = Math.max(0, Math.floor(diffMs / (60 * 60 * 1000)));
@@ -3008,13 +3009,14 @@ function calculateLicenseStatus() {
     plan: payload.plan || "Paket Sewa",
     activatedAt: record.activatedAt,
     expiresAt: new Date(expTime).toISOString(),
+    isLifetime,
     daysLeft,
     hoursLeft,
     machineInfo: { hostname, platform },
     supportContact: {
-      name: "Vendor Ignos Studio",
+      name: "Vendor Pocip",
       phone: VENDOR_SUPPORT_PHONE,
-      whatsappUrl: "https://wa.me/" + VENDOR_SUPPORT_PHONE + "?text=" + encodeURIComponent("Halo Vendor Ignos, saya dari *" + payload.client + "* ingin perpanjang lisensi sewa software."),
+      whatsappUrl: "https://wa.me/" + VENDOR_SUPPORT_PHONE + "?text=" + encodeURIComponent("Halo Vendor Pocip, saya dari *" + payload.client + "* ingin perpanjang lisensi sewa software."),
     },
     lastVerifiedAt: record.lastVerifiedAt || now,
   };
@@ -3068,7 +3070,7 @@ app.post("/api/license/activate", (req, res) => {
 
     res.json({
       success: true,
-      message: "Lisensi berhasil diaktifkan untuk " + payload.client + "! Berlaku hingga " + new Date(payload.exp).toLocaleDateString("id-ID") + ".",
+      message: "Lisensi berhasil diaktifkan untuk " + payload.client + (payload.lifetime ? "! Berlaku selamanya (Lifetime)." : "! Berlaku hingga " + new Date(payload.exp).toLocaleDateString("id-ID") + "."),
       status: updatedStatus,
     });
   } catch (err) {

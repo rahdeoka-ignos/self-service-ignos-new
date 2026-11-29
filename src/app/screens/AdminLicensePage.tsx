@@ -218,10 +218,10 @@ export function AdminLicensePage() {
             </div>
             <div>
               <div className="text-2xl font-bold text-[var(--admin-text,#f4f4f5)] tracking-tight">
-                {license?.isExpired ? "0 Hari" : `${license?.daysLeft ?? 0} Hari`}
+                {license?.isLifetime ? "Selamanya" : license?.isExpired ? "0 Hari" : `${license?.daysLeft ?? 0} Hari`}
               </div>
               <div className="text-xs text-[var(--admin-muted,#92989d)] mt-0.5 truncate">
-                Jatuh tempo: {formattedExpiry}
+                {license?.isLifetime ? "Lifetime, tanpa jatuh tempo" : `Jatuh tempo: ${formattedExpiry}`}
               </div>
             </div>
           </div>

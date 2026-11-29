@@ -73,3 +73,12 @@ test('pairing sends the license and branch, and returns the branch token', async
   await assert.rejects(pairWithLicense({ url, licenseKey: 'k', branch: '  ' }), /nama cabang/);
   await assert.rejects(pairWithLicense({ url: 'http://notif.ignosstudio.com', licenseKey: 'k', branch: 'X' }), /https/);
 });
+
+test('a lifetime key (exp in year 9999) installs over a monthly one and is never replaced by a shorter one', () => {
+  const LIFETIME_EXP = Date.parse('9999-01-01T00:00:00+08:00');
+  const lifetime = makeKey({ client: 'Lumen Studio', plan: 'Lifetime (Selamanya)', created: NOW, exp: LIFETIME_EXP, lifetime: true });
+  assert.equal(verifyLicenseKey(lifetime, SECRET).payload.lifetime, true);
+  const installed = chooseNewerLicense({ current: { licenseKey: key(30) }, offeredKey: lifetime, secret: SECRET, now: NOW });
+  assert.equal(installed.licenseKey, lifetime);
+  assert.equal(chooseNewerLicense({ current: installed, offeredKey: key(365), secret: SECRET, now: NOW }), null);
+});

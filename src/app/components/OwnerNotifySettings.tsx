@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BellRing, Plug, PowerOff, RefreshCw, Wand2 } from "lucide-react";
 
 const API = "http://localhost:5000";
-const CODE_PREFIX = "IGNOS-NOTIFY:";
+const CODE_PREFIX = "POCIP-NOTIFY:";
 const REFRESH_MS = 15_000;
 
 type Config = { enabled: boolean; url: string | null; tokenHint: string | null };
@@ -209,7 +209,7 @@ export function OwnerNotifySettings() {
                 onChange={(e) => setCode(e.target.value)}
                 rows={2}
                 spellCheck={false}
-                placeholder={config?.url ? "Tempel kode baru hanya bila token diganti" : "IGNOS-NOTIFY:…"}
+                placeholder={config?.url ? "Tempel kode baru hanya bila token diganti" : "POCIP-NOTIFY:…"}
                 className={inputClass}
               />
               {code.trim() && !codeLooksRight && (

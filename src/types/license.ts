@@ -3,7 +3,8 @@ export interface LicensePayload {
   plan: string;
   created: number;
   exp: number;
-  days: number;
+  days?: number;
+  lifetime?: boolean;
   notes?: string;
 }
 
@@ -33,6 +34,7 @@ export interface LicenseStatusResponse {
   plan: string;
   activatedAt?: string;
   expiresAt?: string;
+  isLifetime?: boolean;
   daysLeft: number;
   hoursLeft: number;
   machineInfo?: {

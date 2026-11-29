@@ -9,11 +9,11 @@
 import fs from "fs";
 import { writeJsonAtomic } from "./safety.js";
 
-export const NOTIFY_CODE_PREFIX = "IGNOS-NOTIFY:";
+export const NOTIFY_CODE_PREFIX = "POCIP-NOTIFY:";
 export const REPORT_EVERY_MS = 60_000;
 // The notification server run by IGNOS. Override with IGNOS_NOTIFY_URL (e.g. for local testing).
 export const DEFAULT_NOTIFY_URL = "https://notif.ignosstudio.com";
-const TOKEN_HEADER = "X-Ignos-Token";
+const TOKEN_HEADER = "X-Pocip-Token";
 
 const isLocalHost = (host) => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".test") || host.endsWith(".localhost");
 
@@ -37,7 +37,7 @@ function cleanToken(value) {
   return token;
 }
 
-/** "IGNOS-NOTIFY:<base64 {u,t}>" from Admin → Cabang on the notification server. */
+/** "POCIP-NOTIFY:<base64 {u,t}>" from Admin → Cabang on the notification server. */
 export function parseConnectCode(code) {
   const text = String(code || "").trim();
   if (!text.startsWith(NOTIFY_CODE_PREFIX)) throw new Error(`Kode sambung harus diawali ${NOTIFY_CODE_PREFIX}`);
