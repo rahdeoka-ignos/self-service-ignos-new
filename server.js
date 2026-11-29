@@ -19,6 +19,7 @@ const { print, getPrinters } = pdfToPrinter;
 import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, resolveQueueName } from "./backend/cupsPrinter.js";
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
+import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
@@ -93,6 +94,25 @@ const activeBranch = () => resolveActiveBranch(BRANCH_JSON, BRANCHES_JSON, readB
 const printLog = createPrintLog({ file: path.join(__dirname, "data/print-log.json") });
 function recordPrint(entry) {
   return printLog.record({ ...entry, branch: activeBranch()?.name || null });
+}
+// Paper counted per printer profile on the machine that prints (git-ignored).
+const paperStock = createPaperStock({ file: path.join(__dirname, "data/paper-stock.json") });
+// Ink levels from CUPS (macOS). Printer status is polled every few seconds — also by
+// kiosks through the print hub with a 4 s timeout — so reading ink must never block it:
+// return the last reading at once and refresh in the background at most once a minute.
+const INK_CACHE_MS = 60_000;
+const inkCache = new Map();
+function inkMarkersFor(queueName) {
+  if (IS_WINDOWS) return null;
+  const hit = inkCache.get(queueName);
+  if (!hit || (!hit.refreshing && Date.now() - hit.at >= INK_CACHE_MS)) {
+    const entry = { at: hit?.at ?? 0, markers: hit?.markers ?? null, refreshing: true };
+    inkCache.set(queueName, entry);
+    readInkMarkers(queueName)
+      .then((markers) => inkCache.set(queueName, { at: Date.now(), markers, refreshing: false }))
+      .catch(() => inkCache.set(queueName, { at: Date.now(), markers: entry.markers, refreshing: false }));
+  }
+  return inkCache.get(queueName).markers;
 }
 const SESSIONS_DIR = path.join(__dirname, "data");
 const SESSIONS_JSON = path.join(SESSIONS_DIR, "sessions.json");
@@ -209,12 +229,14 @@ async function autoPrintFile(filePath, productType, copiesOverride, { title } = 
       // lp has copied the file into the CUPS spool once it returns.
       if (padded) removeQuietly(padded);
     }
+    paperStock.consume(profile.id, copies); // one sheet per copy
     return "submitted";
   }
   await print(filePath, {
     printer: profile.printerName, copies, printDialog: false, silent: true, scale: "fit",
     ...(profile.paperSize ? { paperSize: profile.paperSize } : {}),
   });
+  paperStock.consume(profile.id, copies); // one sheet per copy
   return "submitted";
 }
 
@@ -2004,11 +2026,25 @@ async function getDetailedPrinterStatus() {
     }
   }
 
+  // Supplies: admin-only information, kept out of `alert` (which the kiosk shows to customers).
+  const stocks = paperStock.all();
+  const ink = [];
+  for (const p of mappedPrinters) {
+    if (!p.profiles.length) continue; // only printers the kiosk actually uses
+    p.ink = inkMarkersFor(p.name); // last known reading, refreshed in the background
+    if (p.ink) ink.push(...inkWarnings(p.name, p.ink));
+  }
+  const supplies = {
+    paper: profiles.map((prof) => ({ profileId: prof.id, label: prof.label, printerName: prof.printerName, stock: stocks[prof.id] || null })),
+    warnings: [...paperWarnings(stocks, profiles), ...ink],
+  };
+
   const result = {
     success: true,
     hasError: !!activeAlert,
     alert: activeAlert,
     printers: mappedPrinters,
+    supplies,
     error,
     updatedAt: new Date().toISOString(),
   };
@@ -2143,6 +2179,26 @@ app.post("/api/print-hub/test", async (req, res) => {
   } catch (err) {
     res.json({ success: false, error: err.message });
   }
+});
+
+// ── Paper stock (admin only; set on the machine that prints) ────────────────
+app.put("/api/paper-stock/:profileId", (req, res) => {
+  const profile = (readPrinters().profiles || []).find((p) => p.id === req.params.profileId);
+  if (!profile) return res.status(404).json({ success: false, error: "Profil printer tidak ditemukan." });
+  try {
+    const stock = paperStock.set(profile.id, { sheets: req.body?.sheets, lowAt: req.body?.lowAt ?? 15 });
+    printerStatusCacheTime = 0;
+    console.log(`[paper-stock] ${profile.label}: diisi ${stock.sheets} lembar (peringatan ≤ ${stock.lowAt})`);
+    res.json({ success: true, stock });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete("/api/paper-stock/:profileId", (req, res) => {
+  paperStock.remove(req.params.profileId);
+  printerStatusCacheTime = 0;
+  res.json({ success: true });
 });
 
 // ── Print history & reprint (admin only) ────────────────────────────────

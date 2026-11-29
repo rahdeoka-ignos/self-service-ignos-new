@@ -15,6 +15,7 @@ import {
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { PrintHubSettings } from "../components/PrintHubSettings";
+import { SuppliesPanel } from "../components/SuppliesPanel";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import type {
   PrinterProfile,
@@ -394,6 +395,13 @@ export function AdminPrinterPage() {
         </div>
 
         <PrintHubSettings onSaved={fetchMonitorStatus} />
+
+        <SuppliesPanel
+          supplies={monitorData?.supplies}
+          printers={monitorData?.printers ?? []}
+          readOnly={monitorData?.source === "hub"}
+          onChanged={fetchMonitorStatus}
+        />
 
         {monitorData?.source === "hub" && (
           <div className="p-4 border border-[var(--admin-border,#2a2d2f)] rounded-[8px] bg-[var(--admin-raised,#292b2f)] text-[var(--admin-secondary,#c3c7ca)] text-[13px]">

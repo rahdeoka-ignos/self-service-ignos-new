@@ -72,6 +72,42 @@ export interface PrinterStatusInfo {
   jobsCount: number;
   jobs: { Name?: string; JobStatus?: string; Status?: string; Document?: string }[];
   profiles: { id: string; label: string; appliesTo: ProductType[] }[];
+  /** Ink levels reported by the driver (macOS/CUPS); null/absent when the printer reports none. */
+  ink?: InkMarker[] | null;
+}
+
+export interface InkMarker {
+  name: string;
+  color: string | null;
+  /** 0–100, or null when the printer does not report an exact level. */
+  level: number | null;
+  someRemaining: boolean;
+  lowLevel: number | null;
+}
+
+export interface PaperStock {
+  sheets: number;
+  lowAt: number;
+  refilledSheets: number;
+  refilledAt: string;
+  lastPrintAt?: string;
+}
+
+export interface SupplyWarning {
+  kind: "paper" | "ink";
+  level: "low" | "empty";
+  printerName: string;
+  label: string;
+  message: string;
+  profileId?: string;
+  sheets?: number;
+  percent?: number;
+}
+
+/** Admin-only: never shown to customers on the kiosk. */
+export interface SuppliesInfo {
+  paper: { profileId: string; label: string; printerName: string; stock: PaperStock | null }[];
+  warnings: SupplyWarning[];
 }
 
 export interface PrinterMonitorResponse {
@@ -82,4 +118,5 @@ export interface PrinterMonitorResponse {
   updatedAt: string;
   /** "hub" when this kiosk prints through the print hub (MacBook). */
   source?: "hub";
+  supplies?: SuppliesInfo;
 }

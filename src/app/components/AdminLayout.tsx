@@ -128,6 +128,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const { isLocked, isWarning } = useLicense();
   const { logout, isDefaultPin } = useSecurity();
   const [printerAlert, setPrinterAlert] = useState<any>(null);
+  // Low paper/ink: admin-only, calmer than printerAlert (which blocks the customer kiosk).
+  const [supplyWarnings, setSupplyWarnings] = useState<{ message: string; level: string }[]>([]);
   const [cameraImportOpen, setCameraImportOpen] = useState(false);
   const [changePinOpen, setChangePinOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -188,6 +190,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         const data = await res.json();
         if (isMounted) {
           setPrinterAlert(data.hasError && data.alert ? data.alert : null);
+          setSupplyWarnings(Array.isArray(data.supplies?.warnings) ? data.supplies.warnings : []);
         }
       } catch {}
     };
@@ -241,7 +244,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               <nav aria-label={group.label} className="space-y-1">
                 {group.items.map(({ path, label, icon: Icon }) => {
                   const active = path === "/admin" ? location.pathname === path : location.pathname.startsWith(path);
-                  const alert = (path === "/admin/printers" && printerAlert) || (path === "/admin/license" && (isLocked || isWarning));
+                  const alert = (path === "/admin/printers" && (printerAlert || supplyWarnings.length > 0)) || (path === "/admin/license" && (isLocked || isWarning));
                   return <button key={path} type="button" onClick={() => navigate(path)} aria-current={active ? "page" : undefined} aria-label={label} title={sidebarOpen ? undefined : label} className={`relative flex min-h-11 w-full items-center rounded-[13px] text-left text-[14px] font-medium transition-colors ${sidebarOpen ? "gap-[13px] px-3.5" : "justify-center"} ${active ? "bg-[var(--admin-raised,#292b2f)] text-[var(--admin-text,#f4f4f5)]" : "text-[var(--admin-muted,#96999b)] hover:bg-[var(--admin-border,#202325)] hover:text-[var(--admin-text,#f4f4f5)]"}`}><Icon size={18} strokeWidth={1.8} className="shrink-0" />{sidebarOpen && <span className="truncate">{label}</span>}{alert && <span aria-label="Perlu perhatian" className={`${sidebarOpen ? "ml-auto" : "absolute right-2 top-2"} size-1.5 shrink-0 rounded-full bg-[#f18e9a]`} />}</button>;
                 })}
               </nav>
@@ -271,6 +274,20 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         {printerAlert && <div role="status" className="mx-5 mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[var(--admin-alert,#3b2d3c)] bg-[var(--admin-alert,#3b2d3c)] px-4 py-3 text-[13px] lg:mx-[34px]"><div className="min-w-0"><strong className="text-[var(--admin-danger,#f18e9a)]">{printerAlert.title}</strong><p className="truncate text-[var(--admin-secondary,#c3c7ca)]">{printerAlert.adminMessage}</p></div><button type="button" onClick={() => navigate("/admin/printers")} className="shrink-0 text-[var(--admin-danger,#f18e9a)]">Periksa printer <ArrowRight size={14} className="inline" /></button></div>}
+        {!printerAlert && supplyWarnings.length > 0 && (
+          <div role="status" className="mx-5 mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] px-4 py-3 text-[13px] lg:mx-[34px]">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${supplyWarnings.some((w) => w.level === "empty") ? "bg-[#f18e9a]" : "bg-[#f0c36a]"}`} />
+              <p className="truncate text-[var(--admin-secondary,#c3c7ca)]">
+                {supplyWarnings[0].message}
+                {supplyWarnings.length > 1 ? ` (+${supplyWarnings.length - 1} lainnya)` : ""}
+              </p>
+            </div>
+            <button type="button" onClick={() => navigate("/admin/printers")} className="shrink-0 text-[var(--admin-secondary,#c3c7ca)] hover:text-[var(--admin-text,#f4f4f5)]">
+              Kertas &amp; tinta <ArrowRight size={14} className="inline" />
+            </button>
+          </div>
+        )}
         <main id="admin-content" className="min-w-0 flex-1 overflow-y-auto">{children}</main>
       </div>
       <CameraImportModal isOpen={cameraImportOpen} onClose={() => setCameraImportOpen(false)} />

@@ -67,3 +67,5 @@ storage/print-hub/
 data/branch.json
 # Print history of this computer (Admin → Riwayat Cetak)
 data/print-log.json
+# Paper stock counted on this computer (Admin → Printer)
+data/paper-stock.json
