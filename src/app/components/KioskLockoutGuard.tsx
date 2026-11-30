@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Lock, ShieldAlert, KeyRound, ExternalLink, RefreshCw, AlertTriangle, ArrowRight } from "lucide-react";
 import { useLicense } from "../../context/LicenseContext";
 import { useNavigate } from "react-router";
+import { inDesktopKiosk } from "../../utils/desktopApp.js";
 
 export function KioskLockoutGuard() {
   const { license, loading, isLocked, activateLicense, refreshLicense } = useLicense();
@@ -110,7 +111,14 @@ export function KioskLockoutGuard() {
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
-          {license?.supportContact?.whatsappUrl && (
+          {license?.supportContact?.whatsappUrl && inDesktopKiosk() && (
+            // The kiosk window opens no outside links: show the number to contact from a phone.
+            <div className="flex-1 inline-flex flex-col items-center justify-center px-5 py-2.5 bg-[#25d366]/15 border border-[#25d366]/40 text-[#7ee2a6] text-sm rounded-xl">
+              <span className="text-xs text-neutral-400">WhatsApp vendor</span>
+              <span className="font-semibold tracking-wide">{license.supportContact.phone ? `+${license.supportContact.phone}` : license.supportContact.name}</span>
+            </div>
+          )}
+          {license?.supportContact?.whatsappUrl && !inDesktopKiosk() && (
             <a
               href={license.supportContact.whatsappUrl}
               target="_blank"

@@ -3,7 +3,7 @@
 // on the studio computer. This machine's data lives outside the app (POCIP_DATA_DIR) so an update
 // can replace the app without touching settings, sessions or photos. Updates (updater.cjs) replace
 // only the server + UI "payload"; this shell stays as installed.
-const { app, BrowserWindow, dialog, powerSaveBlocker, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, powerSaveBlocker, screen, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -389,50 +389,146 @@ async function firstRun() {
   writeMarker(marker);
 }
 
-// --- Window ----------------------------------------------------------------------------------
+// --- Windows ---------------------------------------------------------------------------------
+//
+// The kiosk window is for customers (full screen). Staff work in a separate Admin/Kasir window
+// (Ctrl+Shift+A), which can sit on a second monitor at the cash desk; it replaces the second
+// browser tab used before the desktop app. Both remember where they were on this computer.
+
+let adminWin = null;
+const WEB_PREFS = { contextIsolation: true, nodeIntegration: false, sandbox: true };
+
+/** True when the saved bounds still overlap a connected monitor (it may have been unplugged). */
+function onSomeDisplay(bounds) {
+  if (!bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.width)) return false;
+  return screen.getAllDisplays().some(({ workArea: a }) =>
+    bounds.x < a.x + a.width && bounds.x + bounds.width > a.x && bounds.y < a.y + a.height && bounds.y + bounds.height > a.y);
+}
+
+function saveBounds(key, w) {
+  if (!w || w.isDestroyed() || w.isMinimized()) return;
+  const bounds = w.isKiosk?.() || w.isFullScreen() ? w.getBounds() : w.getNormalBounds();
+  writeSettings({ ...readSettings(), [key]: { ...bounds, maximized: w.isMaximized() } });
+}
+
+function rememberBounds(key, w) {
+  let timer;
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => saveBounds(key, w), 500); };
+  w.on("move", later);
+  w.on("resize", later);
+  w.on("close", () => { clearTimeout(timer); saveBounds(key, w); });
+}
+
+/**
+ * Outside links (Drive, WhatsApp, …) open in the normal browser, but never from the customer's
+ * kiosk window: a browser on the kiosk computer would let a customer leave the kiosk. Staff open
+ * them from the Admin/Kasir window instead.
+ */
+function openOutside(w, url) {
+  if (!/^https?:/i.test(url)) return;
+  if (w === win) {
+    note(`link luar dari layar kiosk diblokir: ${url.slice(0, 120)}`);
+    return;
+  }
+  shell.openExternal(url);
+}
+
+/** Link rules, staff shortcuts and new-window handling shared by every window of the app. */
+function wireWindow(w) {
+  const wc = w.webContents;
+  // Our own pages and generated files (e-receipt PDFs as blob: links) open in an app window, like
+  // the new browser tab they used to open. Drive, WhatsApp, etc. open in the normal browser.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(ORIGIN) || url.startsWith(`blob:${ORIGIN}`)) {
+      return {
+        action: "allow",
+        // plugins: Electron's built-in PDF viewer, so an e-receipt shows instead of downloading.
+        overrideBrowserWindowOptions: { width: 1100, height: 850, autoHideMenuBar: true, backgroundColor: "#111416", webPreferences: { ...WEB_PREFS, plugins: true } },
+      };
+    }
+    openOutside(w, url);
+    return { action: "deny" };
+  });
+  wc.on("did-create-window", (child) => {
+    child.removeMenu();
+    wireWindow(child);
+  });
+  wc.on("will-navigate", (event, url) => {
+    if (url.startsWith(ORIGIN) || url.startsWith("file:") || url.startsWith("blob:")) return;
+    event.preventDefault();
+    openOutside(w, url);
+  });
+
+  // Staff shortcuts (Cmd on a Mac).
+  wc.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || !(input.control || input.meta) || !input.shift) return;
+    const key = input.key.toLowerCase();
+    const run = (fn) => { event.preventDefault(); fn(); };
+    if (key === "q") run(() => app.quit());
+    if (key === "r") run(() => wc.reloadIgnoringCache());
+    if (key === "i") run(() => wc.toggleDevTools());
+    if (key === "a") run(() => openAdminWindow());
+    if (key === "u") run(() => checkUpdates().then(applyUpdate));
+    if (key === "d") run(() => reimport());
+    if (key === "k" && w === win) run(() => toggleKiosk());
+  });
+}
+
+/** Ctrl+Shift+K on the kiosk window: full screen ↔ normal window (e.g. to move it to another monitor). */
+function toggleKiosk() {
+  const windowed = win.isKiosk();
+  if (windowed) saveBounds("kioskBounds", win);
+  win.setKiosk(!windowed);
+  writeSettings({ ...readSettings(), windowed });
+  if (!windowed) saveBounds("kioskBounds", win);
+}
 
 function createWindow(settings) {
+  const saved = onSomeDisplay(settings.kioskBounds) ? settings.kioskBounds : null;
   win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...(saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : { width: 1280, height: 800 }),
     backgroundColor: "#111416",
     title: "Pocip Kiosk",
     autoHideMenuBar: true,
-    kiosk: !settings.windowed,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    kiosk: !settings.windowed, // full screen on the monitor the window was last on
+    webPreferences: WEB_PREFS,
   });
   win.removeMenu();
-
-  // Links to Drive, WhatsApp, etc. open in the normal browser, never inside the kiosk.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) shell.openExternal(url);
-    return { action: "deny" };
+  wireWindow(win);
+  rememberBounds("kioskBounds", win);
+  // The kiosk window is the app: closing it closes the admin window too.
+  win.on("closed", () => {
+    win = null;
+    app.quit();
   });
-  win.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith(ORIGIN) || url.startsWith("file:")) return;
-    event.preventDefault();
-    if (/^https?:/i.test(url)) shell.openExternal(url);
-  });
-
-  // Staff shortcuts: quit, reload, switch full screen / window, developer tools.
-  win.webContents.on("before-input-event", (event, input) => {
-    if (input.type !== "keyDown" || !(input.control || input.meta) || !input.shift) return;
-    const key = input.key.toLowerCase();
-    if (key === "q") { event.preventDefault(); app.quit(); }
-    if (key === "r") { event.preventDefault(); win.webContents.reloadIgnoringCache(); }
-    if (key === "i") { event.preventDefault(); win.webContents.toggleDevTools(); }
-    if (key === "u") { event.preventDefault(); checkUpdates().then(applyUpdate); }
-    if (key === "d") { event.preventDefault(); reimport(); }
-    if (key === "k") {
-      event.preventDefault();
-      const next = { ...readSettings(), windowed: win.isKiosk() };
-      writeSettings(next);
-      win.setKiosk(!next.windowed);
-    }
-  });
-
-  win.on("closed", () => { win = null; });
   return win.loadFile(path.join(__dirname, "loading.html"));
+}
+
+/** Ctrl+Shift+A: the Admin/Kasir window (one at a time). It asks for the admin PIN like a new tab did. */
+function openAdminWindow(route = "/admin") {
+  if (adminWin && !adminWin.isDestroyed()) {
+    if (adminWin.isMinimized()) adminWin.restore();
+    adminWin.focus();
+    return adminWin;
+  }
+  const saved = readSettings().adminBounds;
+  const fits = onSomeDisplay(saved);
+  adminWin = new BrowserWindow({
+    ...(fits ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : { width: 1280, height: 860 }),
+    minWidth: 900,
+    minHeight: 600,
+    title: "Pocip Admin",
+    backgroundColor: "#111416",
+    autoHideMenuBar: true,
+    webPreferences: WEB_PREFS,
+  });
+  adminWin.removeMenu();
+  if (fits && saved.maximized) adminWin.maximize();
+  wireWindow(adminWin);
+  rememberBounds("adminBounds", adminWin);
+  adminWin.on("closed", () => { adminWin = null; });
+  adminWin.loadURL(`${ORIGIN}${route}`);
+  return adminWin;
 }
 
 function allowOwnPages() {

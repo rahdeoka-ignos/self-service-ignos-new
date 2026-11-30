@@ -36,10 +36,29 @@ JavaScript yang baru saat pertama kali dibuka. Karena itu server hanya memuat ±
 (pustaka Google Drive dimuat saat pertama dipakai). Aplikasi menunggu selama server masih berjalan,
 sampai 5 menit; lama start tercatat di log ("server … siap dalam … detik").
 
+## Jendela Admin/Kasir
+
+Layar kiosk untuk customer tetap layar penuh. Staf membuka **Ctrl+Shift+A**: jendela kedua berisi
+halaman admin (Kasir, Pesan Softcopy, Dashboard, dst.), pengganti tab browser kedua di versi web.
+Jendela ini meminta PIN admin sekali, bisa dipindah ke monitor kasir, dan posisinya diingat per
+komputer. Menutup jendela admin tidak menutup kiosk; menutup kiosk menutup keduanya.
+
+- Kirim softcopy: pesan disalin ke clipboard, lalu WhatsApp (wa.me) terbuka di browser/aplikasi
+  WhatsApp; tempel dengan Ctrl+V.
+- E-receipt PDF dan link ke halaman kiosk sendiri terbuka di jendela aplikasi baru.
+- Link luar (Drive, WhatsApp, kontak vendor) dari jendela Admin/Kasir terbuka di browser biasa.
+  Dari layar kiosk customer, link luar **diblokir** (tercatat di log), supaya customer tidak bisa
+  keluar dari kiosk lewat browser. Karena itu di layar kiosk tombol "Buka Link Folder Drive"
+  disembunyikan (QR code tetap ada) dan tombol WA vendor di layar kunci diganti nomor WhatsApp-nya.
+- Untuk memindah kiosk ke monitor lain: Ctrl+Shift+K (jadi jendela biasa), geser ke monitor itu,
+  Ctrl+Shift+K lagi. Monitor terakhir diingat.
+- Alternatif tanpa jendela admin: buka `http://localhost:5000/admin` di Chrome di komputer yang sama.
+
 ## Pintasan untuk staf
 
 | Tombol | Fungsi |
 |---|---|
+| Ctrl+Shift+A | buka jendela Admin/Kasir |
 | Ctrl+Shift+Q | keluar |
 | Ctrl+Shift+K | layar penuh ↔ jendela biasa (disimpan per komputer) |
 | Ctrl+Shift+R | muat ulang |

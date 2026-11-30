@@ -31,6 +31,7 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { useKioskTheme } from "../../../context/KioskThemeContext";
 import { usePricing } from "../../../context/PricingContext";
+import { inDesktopKiosk } from "../../../utils/desktopApp.js";
 
 type KeychainOrder = {
   id: string;
@@ -577,7 +578,8 @@ export function CompletePage() {
                       </p>
                     </div>
 
-                    <a data-kiosk-ui="control"
+                    {/* The desktop app opens no outside links on the kiosk screen; the QR code above is the way in. */}
+                    {!inDesktopKiosk() && <a data-kiosk-ui="control"
                       href={driveData.webViewLink}
                       target="_blank"
                       rel="noreferrer"
@@ -585,7 +587,7 @@ export function CompletePage() {
                     >
                       <span>Buka Link Folder Drive</span>
                       <ExternalLink size={16} />
-                    </a>
+                    </a>}
                   </div>
                 ) : (
                   <div data-kiosk-ui="surface" className="p-4 bg-gray-50 border-4 border-black rounded-2xl text-black text-sm font-bold shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] w-full">
