@@ -471,6 +471,8 @@ function wireWindow(w) {
     if (key === "r") run(() => wc.reloadIgnoringCache());
     if (key === "i") run(() => wc.toggleDevTools());
     if (key === "a") run(() => openAdminWindow());
+    // Straight to Pesan Softcopy, so sending a customer's link never shows the Dashboard (sales).
+    if (key === "s") run(() => openAdminWindow("/admin/message"));
     if (key === "u") run(() => checkUpdates().then(applyUpdate));
     if (key === "d") run(() => reimport());
     if (key === "k" && w === win) run(() => toggleKiosk());
@@ -507,13 +509,18 @@ function createWindow(settings) {
   return win.loadFile(path.join(__dirname, "loading.html"));
 }
 
-/** Ctrl+Shift+A: the Admin/Kasir window (one at a time). It asks for the admin PIN like a new tab did. */
-function openAdminWindow(route = "/admin") {
+/**
+ * Ctrl+Shift+A: the Admin/Kasir window (one at a time). It asks for the admin PIN like a new tab did.
+ * Ctrl+Shift+S opens it on Pesan Softcopy; an open window then moves to that page.
+ */
+function openAdminWindow(route = null) {
   if (adminWin && !adminWin.isDestroyed()) {
     if (adminWin.isMinimized()) adminWin.restore();
+    if (route && !adminWin.webContents.getURL().startsWith(`${ORIGIN}${route}`)) adminWin.loadURL(`${ORIGIN}${route}`);
     adminWin.focus();
     return adminWin;
   }
+  route ??= "/admin";
   const saved = readSettings().adminBounds;
   const fits = onSomeDisplay(saved);
   adminWin = new BrowserWindow({

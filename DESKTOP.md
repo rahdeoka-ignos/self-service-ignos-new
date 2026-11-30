@@ -59,6 +59,7 @@ komputer. Menutup jendela admin tidak menutup kiosk; menutup kiosk menutup kedua
 | Tombol | Fungsi |
 |---|---|
 | Ctrl+Shift+A | buka jendela Admin/Kasir |
+| Ctrl+Shift+S | buka jendela admin langsung di Pesan Softcopy (Dashboard tidak terlihat) |
 | Ctrl+Shift+Q | keluar |
 | Ctrl+Shift+K | layar penuh ↔ jendela biasa (disimpan per komputer) |
 | Ctrl+Shift+R | muat ulang |
