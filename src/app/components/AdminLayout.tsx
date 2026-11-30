@@ -1,5 +1,5 @@
 import { apiFetch as fetch } from "../../utils/api";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { printerWarnings } from "../../utils/printerWarnings.js";
 import {
@@ -31,7 +31,11 @@ import {
   ChevronRight,
   Sun,
   Moon,
+  CircleHelp,
 } from "lucide-react";
+import { AdminTour } from "./admin-tour/AdminTour";
+import { TOUR_EVENTS, TOUR_STEP_KEY, TOUR_STEPS } from "./admin-tour/tourSteps.js";
+import { fetchOnboarding, saveOnboarding } from "./admin-tour/onboardingApi";
 import { CameraImportModal } from "./CameraImportModal";
 import { AdminChangePinModal } from "./AdminChangePinModal";
 import { useBranding } from "../../context/BrandingContext";
@@ -152,6 +156,58 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Menu tour: runs once per installation (state on the kiosk server), reopened with the Tutorial
+  // button. The step is kept in sessionStorage because every admin page mounts its own layout, so
+  // "Buka halaman ini" continues the tour on the next page.
+  const [tourStep, setTourStepState] = useState<number | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(TOUR_STEP_KEY);
+      const n = saved === null ? NaN : Number(saved);
+      return Number.isInteger(n) && n >= 0 && n < TOUR_STEPS.length ? n : null;
+    } catch {
+      return null;
+    }
+  });
+  const setTourStep = useCallback((next: number | null) => {
+    setTourStepState(next);
+    try {
+      if (next === null) sessionStorage.removeItem(TOUR_STEP_KEY);
+      else sessionStorage.setItem(TOUR_STEP_KEY, String(next));
+    } catch {}
+  }, []);
+  const startTour = useCallback(() => {
+    setSidebarOpen(true); // the tour points at the menu names, also on the next pages
+    try { localStorage.setItem("ignos_admin_sidebar_open", "true"); } catch {}
+    setTourStep(0);
+  }, [setTourStep]);
+  const closeTour = useCallback(() => {
+    setTourStep(null);
+    saveOnboarding({ tourDone: true }).then(() => window.dispatchEvent(new Event(TOUR_EVENTS.onboardingChanged)));
+  }, [setTourStep]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let autoStarted = false;
+    try { autoStarted = sessionStorage.getItem("pocip_admin_tour_auto") === "1"; } catch {}
+    if (tourStep === null && !autoStarted) {
+      fetchOnboarding().then((status) => {
+        if (cancelled || !status || status.tourDone) return;
+        try { sessionStorage.setItem("pocip_admin_tour_auto", "1"); } catch {}
+        startTour();
+      });
+    }
+    const onStart = () => startTour();
+    const onChangePin = () => setChangePinOpen(true);
+    window.addEventListener(TOUR_EVENTS.start, onStart);
+    window.addEventListener(TOUR_EVENTS.openChangePin, onChangePin);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TOUR_EVENTS.start, onStart);
+      window.removeEventListener(TOUR_EVENTS.openChangePin, onChangePin);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const toggleSidebar = () => {
     setSidebarOpen((prev) => {
       const next = !prev;
@@ -257,7 +313,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
                 {group.items.map(({ path, label, icon: Icon }) => {
                   const active = path === "/admin" ? location.pathname === path : location.pathname.startsWith(path);
                   const alert = (path === "/admin/printers" && (printerAlert || supplyWarnings.length > 0)) || (path === "/admin/license" && (isLocked || isWarning));
-                  return <button key={path} type="button" onClick={() => navigate(path)} aria-current={active ? "page" : undefined} aria-label={label} title={sidebarOpen ? undefined : label} className={`relative flex min-h-11 w-full items-center rounded-[13px] text-left text-[14px] font-medium transition-colors ${sidebarOpen ? "gap-[13px] px-3.5" : "justify-center"} ${active ? "bg-[var(--admin-raised,#292b2f)] text-[var(--admin-text,#f4f4f5)]" : "text-[var(--admin-muted,#96999b)] hover:bg-[var(--admin-border,#202325)] hover:text-[var(--admin-text,#f4f4f5)]"}`}><Icon size={18} strokeWidth={1.8} className="shrink-0" />{sidebarOpen && <span className="truncate">{label}</span>}{alert && <span aria-label="Perlu perhatian" className={`${sidebarOpen ? "ml-auto" : "absolute right-2 top-2"} size-1.5 shrink-0 rounded-full bg-[#f18e9a]`} />}</button>;
+                  return <button key={path} type="button" data-tour={path} onClick={() => navigate(path)} aria-current={active ? "page" : undefined} aria-label={label} title={sidebarOpen ? undefined : label} className={`relative flex min-h-11 w-full items-center rounded-[13px] text-left text-[14px] font-medium transition-colors ${sidebarOpen ? "gap-[13px] px-3.5" : "justify-center"} ${active ? "bg-[var(--admin-raised,#292b2f)] text-[var(--admin-text,#f4f4f5)]" : "text-[var(--admin-muted,#96999b)] hover:bg-[var(--admin-border,#202325)] hover:text-[var(--admin-text,#f4f4f5)]"}`}><Icon size={18} strokeWidth={1.8} className="shrink-0" />{sidebarOpen && <span className="truncate">{label}</span>}{alert && <span aria-label="Perlu perhatian" className={`${sidebarOpen ? "ml-auto" : "absolute right-2 top-2"} size-1.5 shrink-0 rounded-full bg-[#f18e9a]`} />}</button>;
                 })}
               </nav>
             </div>
@@ -276,6 +332,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setCameraImportOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-full bg-[#f5f5f7] px-4 text-[12px] font-semibold text-[#202124] hover:bg-[#c0d0e7]" title="Tarik foto otomatis dari kamera atau card reader"><Camera size={15} /><span className="hidden sm:inline">Tarik foto kamera</span></button>
+            <button type="button" data-tour="tutorial-button" onClick={startTour} className={iconButton} aria-label="Tutorial menu admin" title="Tutorial menu admin"><CircleHelp size={18} /></button>
             <button type="button" onClick={toggleTheme} className={iconButton} aria-label={theme === "dark" ? "Aktifkan light mode" : "Aktifkan dark mode"} title={theme === "dark" ? "Aktifkan light mode" : "Aktifkan dark mode"}>
               {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
             </button>
@@ -303,7 +360,15 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         <main id="admin-content" className="min-w-0 flex-1 overflow-y-auto">{children}</main>
       </div>
       <CameraImportModal isOpen={cameraImportOpen} onClose={() => setCameraImportOpen(false)} />
-      <AdminChangePinModal isOpen={changePinOpen} onClose={() => setChangePinOpen(false)} />
+      <AdminChangePinModal isOpen={changePinOpen} onClose={() => { setChangePinOpen(false); window.dispatchEvent(new Event(TOUR_EVENTS.onboardingChanged)); }} />
+      {tourStep !== null && (
+        <AdminTour
+          step={tourStep}
+          onStep={(next) => setTourStep(Math.min(Math.max(next, 0), TOUR_STEPS.length - 1))}
+          onClose={closeTour}
+          onOpenPage={(path) => navigate(path)}
+        />
+      )}
     </div>
   );
 }

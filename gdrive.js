@@ -22,6 +22,11 @@ const SERVICE_KEY_FILE_PATH = path.join(DATA_ROOT, "ignos-kiosk-960d579fddd3.jso
 let driveLib;
 const loadDriveLib = async () => (driveLib ??= await import("@googleapis/drive"));
 
+/** Drive login or service key present on this computer (a file check; nothing is loaded or sent). */
+export function hasDriveCredentials() {
+  return (fs.existsSync(TOKEN_FILE_PATH) && fs.existsSync(CLIENT_SECRET_FILE_PATH)) || fs.existsSync(SERVICE_KEY_FILE_PATH);
+}
+
 // Inisialisasi Google Drive Client (Menggunakan OAuth 2.0 user credentials)
 export async function getDriveClient() {
   const { drive: createDrive, auth: googleAuth } = await loadDriveLib();

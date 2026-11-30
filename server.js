@@ -34,7 +34,8 @@ const IS_WINDOWS = process.platform === "win32";
 // Disable sharp cache to release file locks on Windows
 sharp.cache(false);
 import { fileURLToPath } from "url";
-import { createCustomerFolder, uploadMultipleFiles, testFolderAccess, PARENT_FOLDER_ID } from "./gdrive.js";
+import { createCustomerFolder, uploadMultipleFiles, testFolderAccess, hasDriveCredentials, PARENT_FOLDER_ID } from "./gdrive.js";
+import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
 import { createAdminSessions } from "./backend/security.js";
@@ -2617,6 +2618,7 @@ const saveKioskThemeHandler = (req, res) => {
   try {
     const updated = { ...readKioskTheme(), ...req.body };
     writeKioskTheme(updated);
+    try { updateOnboarding(ONBOARDING_JSON, { themeSavedAt: true }); } catch {} // "Langkah awal": tema dipilih
     res.json({ success: true, theme: updated });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -3293,6 +3295,63 @@ function startFileWatcher() {
     console.error("Failed to start file watcher:", err);
   }
 }
+
+// ── Admin first-run help: menu tour + "Langkah awal" checklist (backend/onboarding.js) ──
+const ONBOARDING_JSON = path.join(DATA_ROOT, "data/onboarding.json");
+
+async function onboardingSignals() {
+  let printerReady = false;
+  try {
+    if (currentHubRole() === "kiosk") {
+      printerReady = true; // prints through the print hub
+    } else {
+      // Reading printers on Windows takes seconds (PowerShell). The admin pages poll printer status
+      // every few seconds, so use the last reading; only without one wait briefly for a fresh one.
+      const status = printerStatusCache
+        ?? await Promise.race([getDetailedPrinterStatus(), new Promise((r) => setTimeout(() => r(null), 1200))]);
+      printerReady = Boolean(status?.printers?.some((p) => p.profiles?.length > 0));
+    }
+  } catch {}
+  let imported = false;
+  try { imported = Boolean(JSON.parse(fs.readFileSync(path.join(DATA_ROOT, ".pocip-data.json"), "utf8")).importedFrom); } catch {}
+  const state = readOnboarding(ONBOARDING_JSON);
+  return {
+    state,
+    signals: {
+      licenseValid: Boolean(calculateLicenseStatus().isValid),
+      defaultPin: Boolean(readSecurityRecord().isDefaultPin),
+      brandingSaved: fs.existsSync(BRANDING_JSON),
+      pricingSaved: fs.existsSync(PRICING_JSON),
+      printerReady,
+      driveConnected: hasDriveCredentials(),
+      // A kiosk moved over from a git checkout already has its theme; so does running from one.
+      themeChosen: Boolean(state.themeSavedAt) || imported || path.resolve(DATA_ROOT) === path.resolve(APP_DIR),
+    },
+  };
+}
+
+app.get("/api/onboarding", async (req, res) => {
+  try {
+    const { state, signals } = await onboardingSignals();
+    res.json({ success: true, ...onboardingStatus(state, signals) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Body: { tourDone?: boolean, checklistDismissed?: boolean }
+app.post("/api/onboarding", async (req, res) => {
+  try {
+    const patch = {};
+    if (typeof req.body?.tourDone === "boolean") patch.tourDoneAt = req.body.tourDone;
+    if (typeof req.body?.checklistDismissed === "boolean") patch.checklistDismissedAt = req.body.checklistDismissed;
+    updateOnboarding(ONBOARDING_JSON, patch);
+    const { state, signals } = await onboardingSignals();
+    res.json({ success: true, ...onboardingStatus(state, signals) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // The desktop app loads the kiosk from this server. Lightweight check it waits for at startup.
 app.get("/healthz", (req, res) => res.json({ ok: true }));

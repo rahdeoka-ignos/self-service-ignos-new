@@ -24,6 +24,7 @@ import { useBranding } from "../../context/BrandingContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { generateReceiptPdf, ReceiptData, ReceiptItem } from "../../utils/generateReceiptPdf";
 import type { SessionsResponse, SessionRecord } from "../../types/session";
+import { OnboardingChecklist } from "../components/admin-tour/OnboardingChecklist";
 
 const API = "http://localhost:5000";
 
@@ -392,6 +393,9 @@ export function AdminDashboardPage() {
   return (
     <AdminLayout>
       <div className="w-full px-5 pb-8 pt-3 lg:px-[34px] space-y-7">
+        {/* ── 0. LANGKAH AWAL (new installs; hides itself when done or dismissed) ── */}
+        <OnboardingChecklist />
+
         {/* ── 1. HEADER & CONTROL BAR ── */}
         <div className="flex flex-col 2xl:flex-row 2xl:items-end justify-between gap-5 pb-6 border-b border-[var(--admin-border,#2a2d2f)]">
           <div>
