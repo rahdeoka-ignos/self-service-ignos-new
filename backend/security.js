@@ -5,6 +5,8 @@ const publicRoutes = new Set([
   "GET /branding", "GET /branding/effective", "GET /kiosk-theme", "GET /license/status",
   "GET /printer-status", "GET /gdrive-upload-status", "GET /camera-import/events",
   "GET /security/pin-status", "POST /security/verify-pin",
+  // Google sends the browser back here after sign-in; it checks a one-use state instead of a session.
+  "GET /gdrive/oauth2callback",
   "POST /security/reset-pin", "POST /license/activate",
   "POST /save-print", "POST /upload-session-gdrive",
   // Print hub routes check their own shared token (backend/printHub.js).

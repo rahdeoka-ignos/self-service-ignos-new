@@ -75,10 +75,17 @@ export function AdminMessagePage() {
 
   const [gdriveAuthStatus, setGdriveAuthStatus] = useState<{
     connected: boolean;
+    notConnected?: boolean;
+    canConnect?: boolean;
+    email?: string | null;
     folderName?: string;
+    folderUrl?: string;
+    legacyFolder?: boolean;
     isTokenExpired?: boolean;
     error?: string;
   } | null>(null);
+  // Google sign-in link, shown so it can be copied when the browser does not open by itself.
+  const [driveAuthLink, setDriveAuthLink] = useState<string | null>(null);
 
   const [pendingQueue, setPendingQueue] = useState<
     Array<{
@@ -164,20 +171,58 @@ export function AdminMessagePage() {
     };
   }, []);
 
+  // Sign in with the studio's own Google account. The kiosk server makes Google's sign-in link; it
+  // opens in the browser, and Google sends the browser back to the kiosk server when done.
   const handleTriggerAuth = async () => {
     try {
       setAuthorizingDrive(true);
-      const res = await fetch(`${API}/api/gdrive-trigger-auth`, {
-        method: "POST",
-      });
+      const res = await fetch(`${API}/api/gdrive/connect`, { method: "POST" });
       const data = await res.json();
-      notify.info("Otorisasi Google Drive", data.message ||
-          "Jendela browser otorisasi Google Drive telah dibuka. Silakan izinkan akses akun Google Drive studio.");
+      if (!res.ok || !data.authUrl) {
+        notify.error("Google Drive Belum Bisa Disambungkan", data.error || "Server kiosk tidak membuat link login.");
+        return;
+      }
+      setDriveAuthLink(data.authUrl);
+      window.open(data.authUrl, "_blank", "noopener");
+      notify.info("Login Google Drive", "Login dengan akun Google studio di browser yang terbuka, lalu izinkan akses. Status di halaman ini berubah sendiri.");
+      // Check often until the sign-in finishes (up to 5 minutes).
+      const until = Date.now() + 5 * 60_000;
+      const poll = setInterval(async () => {
+        try {
+          const st = await (await fetch(`${API}/api/gdrive-auth-status`)).json();
+          if (st.connected) {
+            clearInterval(poll);
+            setGdriveAuthStatus(st);
+            setDriveAuthLink(null);
+            notify.success("Google Drive Tersambung", `Softcopy masuk ke folder "${st.folderName}"${st.email ? ` di ${st.email}` : ""}.`);
+          }
+        } catch {}
+        if (Date.now() > until) clearInterval(poll);
+      }, 2000);
     } catch {
-      notify.error("Gagal Memicu Otorisasi", "Tidak dapat membuka otorisasi Google Drive. Pastikan backend server.js berjalan.");
+      notify.error("Gagal Memulai Login", "Tidak dapat menghubungi server kiosk.");
     } finally {
-      setTimeout(() => setAuthorizingDrive(false), 2500);
+      setTimeout(() => setAuthorizingDrive(false), 1500);
     }
+  };
+
+  const handleDisconnectDrive = () => {
+    setModalConfig({
+      isOpen: true,
+      title: "Putuskan Google Drive?",
+      category: "Google Drive",
+      description: `Komputer ini berhenti mengunggah ke ${gdriveAuthStatus?.email || "akun Google ini"}. File yang sudah ada di Drive tidak dihapus. Foto sesi berikutnya disimpan di antrean lokal sampai Drive disambungkan lagi.`,
+      confirmText: "Putuskan",
+      cancelText: "Batal",
+      isDangerous: true,
+      variant: "danger",
+      onConfirm: async () => {
+        await fetch(`${API}/api/gdrive/disconnect`, { method: "POST" });
+        setDriveAuthLink(null);
+        checkGdriveStatus();
+        notify.success("Google Drive Diputus", "Sambungkan lagi dengan akun Google studio kapan saja.");
+      },
+    });
   };
 
   const handleUploadPendingQueue = () => {
@@ -350,19 +395,34 @@ ${disclaimer}`;
                 <span>
                   {gdriveAuthStatus?.connected
                     ? "Terhubung"
-                    : gdriveAuthStatus?.isTokenExpired
-                      ? "Perlu Login Ulang"
-                      : "Terputus"}
+                    : gdriveAuthStatus?.notConnected
+                      ? "Belum Tersambung"
+                      : gdriveAuthStatus?.isTokenExpired
+                        ? "Perlu Login Ulang"
+                        : "Terputus"}
                 </span>
               </div>
-              <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">
+              <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 truncate" title={gdriveAuthStatus?.email || undefined}>
                 {gdriveAuthStatus?.connected
-                  ? `Folder cloud: ${gdriveAuthStatus.folderName || "Aktif"}`
-                  : "Token kedaluwarsa atau server offline"}
+                  ? gdriveAuthStatus.email || `Folder: ${gdriveAuthStatus.folderName || "Aktif"}`
+                  : gdriveAuthStatus?.notConnected
+                    ? "Belum disambungkan"
+                    : "Login perlu diulang"}
               </p>
             </div>
-            <div className="pt-2  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between text-[12px] text-[var(--admin-muted,#92989d)]">
-              <span>Otorisasi: {gdriveAuthStatus?.connected ? "Valid" : "Perlu Aksi"}</span>
+            <div className="pt-2  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between gap-2 text-[12px] text-[var(--admin-muted,#92989d)]">
+              {gdriveAuthStatus?.connected ? (
+                <>
+                  {gdriveAuthStatus.folderUrl ? (
+                    <a href={gdriveAuthStatus.folderUrl} target="_blank" rel="noreferrer" className="truncate hover:text-[var(--admin-text,#f4f4f5)]" title="Buka folder di Google Drive">
+                      {gdriveAuthStatus.folderName}
+                    </a>
+                  ) : <span className="truncate">{gdriveAuthStatus.folderName}</span>}
+                  <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>
+                </>
+              ) : (
+                <span>Otorisasi: Perlu Aksi</span>
+              )}
             </div>
           </div>
 
@@ -424,16 +484,29 @@ ${disclaimer}`;
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#d7b8d6]" />
                   <strong className="text-[14px] font-semibold text-[var(--admin-text,#f4f4f5)]">
-                    {gdriveAuthStatus.isTokenExpired
-                      ? "Token Google Drive Kedaluwarsa (Perlu Login Ulang)"
-                      : "Koneksi Google Drive Terputus"}
+                    {gdriveAuthStatus.notConnected
+                      ? "Google Drive Belum Disambungkan"
+                      : gdriveAuthStatus.isTokenExpired
+                        ? "Login Google Drive Perlu Diulang"
+                        : "Koneksi Google Drive Terputus"}
                   </strong>
                 </div>
                 <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-1 leading-[1.6] max-w-2xl">
-                  {gdriveAuthStatus.isTokenExpired
-                    ? "Masa aktif login Google Drive telah habis. Klik tombol di samping untuk login ulang agar foto sesi otomatis ter-upload ke Google Drive pelanggan."
-                    : `Koneksi Google Drive bermasalah (${gdriveAuthStatus.error || "Periksa koneksi internet"}). Foto sesi saat ini aman disimpan di antrean lokal PC.`}
+                  {gdriveAuthStatus.notConnected
+                    ? "Sambungkan dengan akun Google milik studio. Aplikasi membuat folder \"Pocip Softcopy\" di Drive studio dan hanya bisa mengakses file yang dibuatnya sendiri."
+                    : gdriveAuthStatus.isTokenExpired
+                      ? "Login Google Drive sudah tidak berlaku. Login ulang agar foto sesi kembali otomatis ter-upload. Sementara itu foto aman di antrean lokal PC."
+                      : `Koneksi Google Drive bermasalah (${gdriveAuthStatus.error || "Periksa koneksi internet"}). Foto sesi saat ini aman disimpan di antrean lokal PC.`}
                 </p>
+                {driveAuthLink && (
+                  <div className="mt-3 max-w-2xl rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-canvas,#111114)] p-3">
+                    <p className="text-[12px] text-[var(--admin-muted,#92989d)]">Browser tidak terbuka? Salin link ini ke browser di komputer ini (link berlaku 10 menit):</p>
+                    <div className="mt-2 flex items-center gap-2">
+                      <code className="min-w-0 flex-1 truncate text-[11px] text-[var(--admin-secondary,#c3c7ca)]">{driveAuthLink}</code>
+                      <button type="button" onClick={async () => { await navigator.clipboard.writeText(driveAuthLink); notify.success("Link Disalin", "Tempel di browser di komputer ini."); }} className="shrink-0 rounded-full bg-[var(--admin-raised,#292b2f)] px-3 py-1 text-[11px] text-[var(--admin-text,#f4f4f5)]">Salin</button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <button
@@ -443,7 +516,7 @@ ${disclaimer}`;
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#c0d0e7] text-[#111b23] hover:bg-[#d2def0] rounded-full text-[12px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50 "
               >
                 <ExternalLink size={13} />
-                <span>{authorizingDrive ? "Membuka Browser..." : "Login Ulang Drive"}</span>
+                <span>{authorizingDrive ? "Membuka Browser..." : gdriveAuthStatus.notConnected ? "Sambungkan Google Drive" : "Login Ulang Drive"}</span>
               </button>
             </div>
           )}

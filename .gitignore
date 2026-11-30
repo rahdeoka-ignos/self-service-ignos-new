@@ -76,3 +76,6 @@ data/owner-notify.json
 release/
 # Update signing keys never belong in the repo
 *.pem
+
+# Pocip Google OAuth client: provided at build time, not kept in git
+config/google-oauth-client.json

@@ -70,6 +70,9 @@ Di Mac, Cmd menggantikan Ctrl.
 
 ## Membuat installer
 
+Taruh dulu client Google Pocip di `config/google-oauth-client.json` (lihat GOOGLE_DRIVE.md);
+tanpa file itu studio baru tidak bisa menyambungkan Google Drive.
+
 Harus di sistem operasi tujuan (file `sharp` berbeda per OS dan CPU):
 
 ```

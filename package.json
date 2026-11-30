@@ -3,7 +3,7 @@
   "productName": "Pocip Kiosk",
   "description": "Pocip self-service photo booth kiosk",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "module",
   "main": "electron/main.cjs",
   "pocip": {
@@ -14,7 +14,6 @@
     "build": "vite build",
     "dev": "vite",
     "server": "node server.js",
-    "auth-drive": "node auth_gdrive.cjs",
     "desktop": "npm run build && electron .",
     "desktop:start": "electron .",
     "dist:win": "npm run build && electron-builder --win",

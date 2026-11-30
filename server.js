@@ -34,7 +34,8 @@ const IS_WINDOWS = process.platform === "win32";
 // Disable sharp cache to release file locks on Windows
 sharp.cache(false);
 import { fileURLToPath } from "url";
-import { createCustomerFolder, uploadMultipleFiles, testFolderAccess, hasDriveCredentials, PARENT_FOLDER_ID } from "./gdrive.js";
+import { createCustomerFolder, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus } from "./gdrive.js";
+import { createStateStore } from "./backend/driveAccount.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
@@ -355,51 +356,69 @@ app.get("/api/branding/effective", (req, res) => {
   res.json(applyBranchToBranding(readBranding(), activeBranch()));
 });
 
+// ── Google Drive: each studio signs in with its own Google account (backend/driveAccount.js) ──
+const isExpiredLogin = (msg) => /invalid_grant|expired|revoked|unauthorized_client|invalid_client|tidak ada lagi/i.test(msg);
+const driveStates = createStateStore();
+// Google sends the browser back here. Same host as the page that started the sign-in, so this
+// works from the app's Admin window and from a browser on this computer.
+const driveRedirectUri = (req) => `http://${/^127\.0\.0\.1(:\d+)?$/.test(req.headers.host || "") ? "127.0.0.1" : "localhost"}:5000/api/gdrive/oauth2callback`;
+
 app.get("/api/gdrive-auth-status", async (req, res) => {
+  if (!hasDriveCredentials()) {
+    return res.json({ connected: false, notConnected: true, canConnect: canConnectDrive(), error: "Google Drive belum disambungkan." });
+  }
   try {
-    const folderInfo = await testFolderAccess();
-    res.json({
-      connected: true,
-      folderName: folderInfo?.name || "Root",
-      parentFolderId: PARENT_FOLDER_ID,
-    });
+    const status = await driveStatus();
+    res.json({ connected: true, ...status, canConnect: canConnectDrive() });
   } catch (err) {
     const errMsg = err?.message || String(err);
-    const isTokenExpired =
-      errMsg.includes("invalid_grant") ||
-      errMsg.includes("Token has been expired") ||
-      errMsg.includes("revoked");
-    res.json({
-      connected: false,
-      isTokenExpired,
-      error: errMsg,
-    });
+    res.json({ connected: false, isTokenExpired: isExpiredLogin(errMsg), canConnect: canConnectDrive(), error: errMsg });
   }
 });
 
-app.post("/api/gdrive-trigger-auth", (req, res) => {
+// Start signing in: returns Google's page; the admin page opens it in the browser.
+async function startDriveConnect(req, res) {
   try {
-    const authScriptPath = path.join(__dirname, "auth_gdrive.cjs");
-    if (!fs.existsSync(authScriptPath)) {
-      return res.status(404).json({ error: "Script auth_gdrive.cjs tidak ditemukan" });
-    }
-    console.log("[GDrive] Menjalankan auth_gdrive.cjs untuk login ulang Google Drive...");
-    // process.execPath is node, or the desktop app's own binary (run as plain Node), so this
-    // works on studio computers without Node installed.
-    execFile(process.execPath, [authScriptPath], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }, (err, stdout, stderr) => {
-      if (err) {
-        console.error("[GDrive] Error saat auth_gdrive.cjs:", err.message);
-      } else {
-        console.log("[GDrive] auth_gdrive.cjs selesai:", stdout);
-      }
-    });
-    res.json({
-      success: true,
-      message: "Browser otorisasi Google Drive sedang dibuka di komputer kasir...",
-    });
+    const state = driveStates.issue(crypto.randomBytes(24).toString("hex"));
+    const authUrl = await driveAuthUrl(driveRedirectUri(req), state);
+    console.log("[GDrive] Link login Google Drive dibuat.");
+    res.json({ success: true, authUrl });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error("[GDrive] Tidak bisa memulai login:", err.message);
+    res.status(400).json({ success: false, error: err.message });
   }
+}
+app.post("/api/gdrive/connect", startDriveConnect);
+app.post("/api/gdrive-trigger-auth", startDriveConnect); // older admin pages
+
+const drivePage = (ok, title, text) => `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;background:#111416;color:#e8eaeb;padding:24px}
+.card{max-width:440px;background:#1c1f20;border:1px solid #2a2d2f;border-radius:18px;padding:28px}.dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:8px;background:${ok ? "#7ee2a6" : "#f18e9a"}}
+h1{font-size:19px;margin:0 0 8px}p{margin:0;color:#a3aaae}</style></head><body><div class="card"><h1><span class="dot"></span>${title}</h1><p>${text}</p></div></body></html>`;
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+app.get("/api/gdrive/oauth2callback", async (req, res) => {
+  const { code, state, error } = req.query;
+  if (!state || !driveStates.consume(String(state))) {
+    return res.status(400).send(drivePage(false, "Link login tidak berlaku", "Link ini sudah dipakai atau kedaluwarsa. Kembali ke aplikasi dan klik Sambungkan Google Drive lagi."));
+  }
+  if (error || !code) {
+    return res.status(400).send(drivePage(false, "Google Drive tidak disambungkan", error === "access_denied" ? "Izin tidak diberikan. Kembali ke aplikasi untuk mencoba lagi." : `Google menolak: ${escapeHtml(error || "tanpa kode")}`));
+  }
+  try {
+    const { email, folderName } = await finishDriveAuth(String(code), driveRedirectUri(req));
+    console.log(`[GDrive] Tersambung sebagai ${email || "(tanpa email)"}; folder: ${folderName}`);
+    res.send(drivePage(true, "Google Drive tersambung", `Akun ${escapeHtml(email || "Google")} siap. Softcopy masuk ke folder "${escapeHtml(folderName)}". Tab ini boleh ditutup.`));
+  } catch (err) {
+    console.error("[GDrive] Gagal menyelesaikan login:", err.message);
+    res.status(500).send(drivePage(false, "Google Drive gagal disambungkan", escapeHtml(err.message)));
+  }
+});
+
+app.post("/api/gdrive/disconnect", (req, res) => {
+  disconnectDrive();
+  console.log("[GDrive] Login Google Drive di komputer ini dihapus.");
+  res.json({ success: true });
 });
 
 app.get("/api/gdrive-pending-queue", (req, res) => {

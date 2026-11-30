@@ -129,7 +129,7 @@ function loadCreateCustomerFolder() {
     permissions: { create: async () => ({}) },
   };
   const ctx = {
-    getDriveClient: () => drive, PARENT_FOLDER_ID: 'ROOT', fs: { existsSync: () => false }, path, __dirname: '/app',
+    getDriveClient: () => drive, PARENT_FOLDER_ID: 'ROOT', rootFolderId: async () => 'ROOT', fs: { existsSync: () => false }, path, __dirname: '/app',
     uploadFileToDrive: async () => {}, console,
     MONTH_NAMES: ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'],
     MONTH_SHORTS: ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'],

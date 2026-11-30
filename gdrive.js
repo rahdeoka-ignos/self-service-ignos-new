@@ -1,19 +1,25 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { DATA_ROOT } from "./backend/paths.js";
+import { APP_DIR, DATA_ROOT } from "./backend/paths.js";
+import {
+  DRIVE_SCOPE, ROOT_FOLDER_NAME, LEGACY_PARENT_FOLDER_ID,
+  readJson, readDriveSettings, writeDriveSettings, findLegacyClientFile,
+  pickOAuthClient, tokenIssuer, rootFolderPlan, settingsAfterLogin,
+} from "./backend/driveAccount.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const PARENT_FOLDER_ID = "1-mTsA_nr0uxSzOdjdhYa_QziTUzJztJl";
-// Google credentials belong to this machine's data folder (see backend/paths.js).
+// Kept for older callers; the real folder now comes from rootFolderId() (per studio).
+export const PARENT_FOLDER_ID = LEGACY_PARENT_FOLDER_ID;
+// Google credentials belong to this machine's data folder (see backend/paths.js); the vendor's
+// OAuth client ships with the app (see backend/driveAccount.js).
 const TOKEN_FILE_PATH = path.join(DATA_ROOT, "oauth-token.json");
-const CLIENT_SECRET_FILE_PATH = path.join(
-  DATA_ROOT,
-  "client_secret_121489758121-s8m191i7udi7is484l0cog3v4nio42gu.apps.googleusercontent.com.json"
-);
+const DRIVE_SETTINGS_PATH = path.join(DATA_ROOT, "data", "google-drive.json");
+const BUNDLED_CLIENT_PATH = path.join(APP_DIR, "config", "google-oauth-client.json");
 const SERVICE_KEY_FILE_PATH = path.join(DATA_ROOT, "ignos-kiosk-960d579fddd3.json");
+const FOLDER_MIME = "application/vnd.google-apps.folder";
 
 // The Drive library is loaded the first time Drive is used, not when the server starts: loading it
 // opens dozens of files, which on a freshly installed kiosk (antivirus scanning every new file)
@@ -22,34 +28,43 @@ const SERVICE_KEY_FILE_PATH = path.join(DATA_ROOT, "ignos-kiosk-960d579fddd3.jso
 let driveLib;
 const loadDriveLib = async () => (driveLib ??= await import("@googleapis/drive"));
 
+const legacyClientFile = () => findLegacyClientFile(DATA_ROOT);
+const readToken = () => readJson(TOKEN_FILE_PATH);
+const driveSettings = () => readDriveSettings(DRIVE_SETTINGS_PATH);
+
+/** OAuth client for the saved login (or, with `forNewLogin`, the one a new sign-in should use). */
+function oauthClient({ forNewLogin = false } = {}) {
+  const settings = driveSettings();
+  return pickOAuthClient({
+    bundledFile: BUNDLED_CLIENT_PATH,
+    legacyFile: legacyClientFile(),
+    issuedBy: forNewLogin ? null : tokenIssuer(settings, readToken(), legacyClientFile()),
+  });
+}
+
 /** Drive login or service key present on this computer (a file check; nothing is loaded or sent). */
 export function hasDriveCredentials() {
-  return (fs.existsSync(TOKEN_FILE_PATH) && fs.existsSync(CLIENT_SECRET_FILE_PATH)) || fs.existsSync(SERVICE_KEY_FILE_PATH);
+  return (fs.existsSync(TOKEN_FILE_PATH) && oauthClient() !== null) || fs.existsSync(SERVICE_KEY_FILE_PATH);
+}
+
+/** A sign-in is possible: an OAuth client is available (bundled with the app or legacy). */
+export function canConnectDrive() {
+  return oauthClient({ forNewLogin: true }) !== null;
 }
 
 // Inisialisasi Google Drive Client (Menggunakan OAuth 2.0 user credentials)
 export async function getDriveClient() {
   const { drive: createDrive, auth: googleAuth } = await loadDriveLib();
-  if (fs.existsSync(TOKEN_FILE_PATH) && fs.existsSync(CLIENT_SECRET_FILE_PATH)) {
-    const secretData = JSON.parse(fs.readFileSync(CLIENT_SECRET_FILE_PATH, "utf8"));
-    const creds = secretData.installed || secretData.web;
-    const tokens = JSON.parse(fs.readFileSync(TOKEN_FILE_PATH, "utf8"));
-
-    const oauth2Client = new googleAuth.OAuth2(
-      creds.client_id,
-      creds.client_secret,
-      "http://localhost:3123/oauth2callback"
-    );
-
+  const client = fs.existsSync(TOKEN_FILE_PATH) ? oauthClient() : null;
+  if (client) {
+    const tokens = readToken();
+    const oauth2Client = new googleAuth.OAuth2(client.clientId, client.clientSecret);
     oauth2Client.setCredentials(tokens);
 
     // Otomatis update token jika refresh
     oauth2Client.on("tokens", (newTokens) => {
       try {
-        let currentDiskTokens = {};
-        if (fs.existsSync(TOKEN_FILE_PATH)) {
-          currentDiskTokens = JSON.parse(fs.readFileSync(TOKEN_FILE_PATH, "utf8"));
-        }
+        const currentDiskTokens = readToken() || {};
         const merged = { ...tokens, ...currentDiskTokens, ...newTokens };
         // Pastikan refresh_token tidak pernah hilang jika Google hanya mengembalikan access_token baru
         if (!merged.refresh_token) {
@@ -73,16 +88,108 @@ export async function getDriveClient() {
     return createDrive({ version: "v3", auth });
   }
 
-  throw new Error("Kredensial Google Drive (OAuth atau Service Account) tidak ditemukan.");
+  if (fs.existsSync(TOKEN_FILE_PATH)) {
+    throw new Error("Login Google Drive ini dibuat dengan client OAuth yang tidak ada lagi di aplikasi. Sambungkan ulang Google Drive.");
+  }
+  throw new Error("Google Drive belum disambungkan. Buka Admin → Pesan Softcopy, lalu klik Sambungkan Google Drive.");
+}
+
+/**
+ * The studio's softcopy folder ("Pocip Softcopy"), created in their Drive the first time it is
+ * needed. IGNOS's old full-Drive login keeps using IGNOS's original folder until it signs in again.
+ */
+export async function rootFolderId(drive) {
+  const settings = driveSettings();
+  const plan = rootFolderPlan(settings, readToken());
+  if (plan.id) return plan.id;
+  drive ??= await getDriveClient();
+  const created = await drive.files.create({
+    requestBody: { name: ROOT_FOLDER_NAME, mimeType: FOLDER_MIME },
+    fields: "id, name",
+  });
+  writeDriveSettings(DRIVE_SETTINGS_PATH, { ...driveSettings(), rootFolderId: created.data.id, rootFolderName: created.data.name });
+  console.log(`[GDrive] Folder "${created.data.name}" dibuat di Google Drive studio.`);
+  return created.data.id;
+}
+
+/** Forget a recorded folder that no longer exists (deleted in Drive) so the next upload makes a new one. */
+function forgetRootFolder(id) {
+  const settings = driveSettings();
+  if (settings.rootFolderId !== id) return;
+  const { rootFolderId: _id, rootFolderName: _name, ...rest } = settings;
+  writeDriveSettings(DRIVE_SETTINGS_PATH, rest);
+}
+
+// ── Sign-in, run by the kiosk server itself (no separate script) ─────────────────────────────
+
+/** Google's sign-in page for this studio's owner. redirectUri must point back to this server. */
+export async function driveAuthUrl(redirectUri, state) {
+  const client = oauthClient({ forNewLogin: true });
+  if (!client) {
+    throw new Error("Client Google belum terpasang di aplikasi (config/google-oauth-client.json). Hubungi vendor Pocip.");
+  }
+  const { auth: googleAuth } = await loadDriveLib();
+  const oauth2 = new googleAuth.OAuth2(client.clientId, client.clientSecret, redirectUri);
+  return oauth2.generateAuthUrl({ access_type: "offline", prompt: "consent", scope: [DRIVE_SCOPE], state });
+}
+
+/** Finish the sign-in: save the login, record the account, and make sure the softcopy folder exists. */
+export async function finishDriveAuth(code, redirectUri) {
+  const client = oauthClient({ forNewLogin: true });
+  if (!client) throw new Error("Client Google belum terpasang di aplikasi.");
+  const { auth: googleAuth, drive: createDrive } = await loadDriveLib();
+  const oauth2 = new googleAuth.OAuth2(client.clientId, client.clientSecret, redirectUri);
+  const { tokens } = await oauth2.getToken(code);
+  if (!tokens.refresh_token) throw new Error("Google tidak mengirim izin jangka panjang. Ulangi Sambungkan Google Drive.");
+  oauth2.setCredentials(tokens);
+  const drive = createDrive({ version: "v3", auth: oauth2 });
+  const about = await drive.about.get({ fields: "user(emailAddress, displayName)" });
+  const email = about.data.user?.emailAddress || null;
+
+  fs.writeFileSync(TOKEN_FILE_PATH, JSON.stringify(tokens, null, 2), "utf8");
+  writeDriveSettings(DRIVE_SETTINGS_PATH, settingsAfterLogin(driveSettings(), { clientId: client.clientId, email, scope: tokens.scope || DRIVE_SCOPE }));
+  await rootFolderId(drive);
+  return { email, folderName: driveSettings().rootFolderName || ROOT_FOLDER_NAME };
+}
+
+/** Remove this computer's Drive login (e.g. to switch to another Google account). Files in Drive stay. */
+export function disconnectDrive() {
+  fs.rmSync(TOKEN_FILE_PATH, { force: true });
+  fs.rmSync(DRIVE_SETTINGS_PATH, { force: true });
+}
+
+/** What Admin shows: account, folder, and whether the login still works. */
+export async function driveStatus() {
+  const drive = await getDriveClient();
+  const settings = driveSettings();
+  let id = await rootFolderId(drive);
+  let folder;
+  try {
+    folder = (await drive.files.get({ fileId: id, fields: "id, name, trashed", supportsAllDrives: true })).data;
+    if (folder.trashed) throw Object.assign(new Error("trashed"), { code: 404 });
+  } catch (err) {
+    if (err?.code !== 404 || id === LEGACY_PARENT_FOLDER_ID) throw err;
+    forgetRootFolder(id); // the folder was deleted in Drive: make a new one
+    id = await rootFolderId(drive);
+    folder = (await drive.files.get({ fileId: id, fields: "id, name" })).data;
+  }
+  return {
+    email: settings.email || null,
+    folderId: folder.id,
+    folderName: folder.name,
+    folderUrl: `https://drive.google.com/drive/folders/${folder.id}`,
+    legacyFolder: id === LEGACY_PARENT_FOLDER_ID,
+    client: oauthClient()?.source || (fs.existsSync(SERVICE_KEY_FILE_PATH) ? "service-account" : null),
+  };
 }
 
 /**
  * Tes koneksi ke parent folder
  */
-export async function testFolderAccess(folderId = PARENT_FOLDER_ID) {
+export async function testFolderAccess(folderId) {
   const drive = await getDriveClient();
   const res = await drive.files.get({
-    fileId: folderId,
+    fileId: folderId ?? (await rootFolderId(drive)),
     fields: "id, name, mimeType",
     supportsAllDrives: true,
   });
@@ -148,8 +255,9 @@ export async function getOrCreateSubfolder(drive, folderName, parentId, alternat
  * @param {{ branch?: string|null, parentFolderId?: string }} [options] - cabang komputer ini & ID folder induk root
  * @returns {Promise<{ folderId: string, folderName: string, webViewLink: string }>}
  */
-export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = PARENT_FOLDER_ID } = {}) {
+export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = null } = {}) {
   const drive = await getDriveClient();
+  parentFolderId ??= await rootFolderId(drive); // this studio's "Pocip Softcopy" folder
 
   // 0. Each branch (cabang) gets its own tree: Folder Induk → Tabanan → bulan → tanggal → sesi.
   //    Without a branch the old layout is kept: Folder Induk → bulan → tanggal → sesi.

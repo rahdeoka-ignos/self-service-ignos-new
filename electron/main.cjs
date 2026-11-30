@@ -426,7 +426,10 @@ function rememberBounds(key, w) {
  */
 function openOutside(w, url) {
   if (!/^https?:/i.test(url)) return;
-  if (w === win) {
+  // Staff may open admin pages inside the kiosk window too (PIN on the kiosk); only customer
+  // screens are locked.
+  const onAdminPage = (() => { try { return new URL(w.webContents.getURL()).pathname.startsWith("/admin"); } catch { return false; } })();
+  if (w === win && !onAdminPage) {
     note(`link luar dari layar kiosk diblokir: ${url.slice(0, 120)}`);
     return;
   }
