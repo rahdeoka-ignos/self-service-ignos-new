@@ -2,6 +2,7 @@
 // Windows keeps using pdf-to-printer + PowerShell in server.js; this module is
 // only used when process.platform is not "win32".
 import { execFile } from "child_process";
+import { cupsCancelArgs } from "./printCancel.js";
 
 // lpstat output is localized; force English so the parsers below work.
 const CUPS_ENV = { ...process.env, LANG: "C", LC_ALL: "C" };
@@ -199,4 +200,15 @@ export async function cupsPrinterStatus() {
 
 export async function cupsCancelAllJobs() {
   await run("cancel", ["-a"]);
+}
+
+/** Cancel one queue's jobs (all, or the given job ids). Returns how many jobs were asked to cancel. */
+export async function cupsCancelJobs(queueName, jobIds = []) {
+  const before = (await cupsPrinterStatus()).printers.find((p) => p.name === queueName)?.jobs || [];
+  const targets = jobIds.length ? before.filter((j) => jobIds.includes(j.Id)) : before;
+  if (!targets.length) return { cancelled: 0, failed: 0, remaining: 0 };
+  await run("cancel", cupsCancelArgs(queueName, targets.map((j) => j.Id)));
+  const after = (await cupsPrinterStatus()).printers.find((p) => p.name === queueName)?.jobs || [];
+  const left = after.filter((j) => targets.some((t) => t.Id === j.Id)).length;
+  return { cancelled: targets.length - left, failed: 0, remaining: left };
 }

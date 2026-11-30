@@ -16,7 +16,8 @@ import sharp from "sharp";
 import multer from "multer";
 import pdfToPrinter from "pdf-to-printer";
 const { print, getPrinters } = pdfToPrinter;
-import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, resolveQueueName } from "./backend/cupsPrinter.js";
+import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, cupsCancelJobs, resolveQueueName } from "./backend/cupsPrinter.js";
+import { normalizeCancelRequest, windowsCancelScript, cancelMessage, cleanPowerShellError } from "./backend/printCancel.js";
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
 import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
@@ -27,7 +28,7 @@ import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
 } from "./backend/branch.js";
-import { readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
+import { cancelHubJobs, readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
 // Windows: pdf-to-printer (SumatraPDF) + PowerShell spooler. macOS/Linux: CUPS (lp/lpstat).
 const IS_WINDOWS = process.platform === "win32";
 
@@ -2489,6 +2490,59 @@ app.post("/api/printers/clear-jobs", async (req, res) => {
     if (err) return res.status(500).json({ success: false, error: err.message });
     res.json({ success: true, message: "Antrean cetak berhasil dibersihkan" });
   });
+});
+
+// Cancel what is still queued on ONE printer (all, or chosen jobs). Staff first stop the paper
+// physically (close the tray or switch the printer off), then cancel the rest here.
+async function cancelLocalJobs(body) {
+  printerStatusCacheTime = 0;
+  const status = await getDetailedPrinterStatus();
+  const request = normalizeCancelRequest(body, status.printers.map((p) => p.name));
+  if (request.error) return { status: 400, body: { success: false, error: request.error } };
+  let result;
+  if (IS_WINDOWS) {
+    const b64 = Buffer.from(windowsCancelScript(request.printerName, request.jobIds), "utf16le").toString("base64");
+    const stdout = await new Promise((resolve, reject) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", b64], { windowsHide: true, timeout: 20000 }, (err, out, errOut) => {
+        if (err) return reject(new Error(cleanPowerShellError(errOut) || err.message));
+        resolve(String(out || ""));
+      });
+    });
+    result = JSON.parse(stdout.trim() || "{}");
+  } else {
+    result = await cupsCancelJobs(request.printerName, request.jobIds);
+  }
+  printerStatusCacheTime = 0;
+  const summary = { printerName: request.printerName, cancelled: Number(result.cancelled) || 0, failed: Number(result.failed) || 0, remaining: Number(result.remaining) || 0 };
+  console.log(`[print] Antrean "${summary.printerName}" dibatalkan: ${summary.cancelled} cetakan${summary.failed ? `, ${summary.failed} gagal` : ""}${body?.kiosk ? ` (diminta ${String(body.kiosk).slice(0, 40)})` : ""}`);
+  return { status: 200, body: { success: true, ...summary, message: cancelMessage(summary) } };
+}
+
+app.post("/api/printers/cancel-jobs", async (req, res) => {
+  try {
+    const hub = readHubConfig(PRINT_HUB_JSON);
+    if (hub.role === "kiosk") {
+      // This booth prints on the print hub: the queue to cancel is there.
+      const reply = await cancelHubJobs({ hub, printerName: req.body?.printerName, jobIds: req.body?.jobIds });
+      hubStatusCacheTime = 0;
+      return res.json({ ...reply, viaHub: true });
+    }
+    const { status, body } = await cancelLocalJobs(req.body);
+    res.status(status).json(body);
+  } catch (err) {
+    console.error("[print] Gagal membatalkan antrean:", err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/print-hub/cancel-jobs", (req, res, next) => requireHubToken(req, res, next), async (req, res) => {
+  try {
+    const { status, body } = await cancelLocalJobs(req.body);
+    res.status(status).json(body);
+  } catch (err) {
+    console.error("[print-hub] Gagal membatalkan antrean:", err.message);
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // ── Session Sales & Shift Endpoints ──────────────────────

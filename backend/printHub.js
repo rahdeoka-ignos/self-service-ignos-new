@@ -119,6 +119,15 @@ export function fetchHubBooths({ hub, fetchImpl = fetch, timeoutMs = 5000 }) {
   return hubFetch(hub, "booths", { method: "GET" }, fetchImpl, timeoutMs);
 }
 
+/** Kiosk side: cancel jobs still queued on the hub's printer. Resolves to { cancelled, failed, remaining, message }. */
+export function cancelHubJobs({ hub, printerName, jobIds = [], fetchImpl = fetch, timeoutMs = 15000 }) {
+  return hubFetch(hub, "cancel-jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ printerName, jobIds, kiosk: hub.name }),
+  }, fetchImpl, timeoutMs);
+}
+
 /** Alert shown on a kiosk when the hub cannot be reached. */
 export function hubUnreachableStatus(hub, error) {
   return {

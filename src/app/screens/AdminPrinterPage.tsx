@@ -188,6 +188,49 @@ export function AdminPrinterPage() {
     });
   };
 
+  // Cancel what is still waiting in ONE printer's queue (all, or a single job). The usual way to
+  // stop a print going wrong: close the tray or switch the printer off, then cancel here.
+  const [cancellingKey, setCancellingKey] = useState<string | null>(null);
+  const jobLabel = (job: PrinterMonitorResponse["printers"][number]["jobs"][number]) =>
+    job.DocumentName || job.Document || job.Name || (job.JobId ?? `Cetakan #${job.Id}`);
+  const handleCancelJobs = (printerName: string, jobs: PrinterMonitorResponse["printers"][number]["jobs"], jobId?: number) => {
+    const one = jobId !== undefined ? jobs.find((j) => j.Id === jobId) : undefined;
+    setModalConfig({
+      isOpen: true,
+      title: one ? "Batalkan Cetakan Ini?" : `Batalkan ${jobs.length} Antrean Cetak?`,
+      category: printerName,
+      description: one
+        ? `"${jobLabel(one)}" dihapus dari antrean printer. Bagian yang sudah tercetak tidak bisa dibatalkan.`
+        : `Semua cetakan yang masih menunggu di "${printerName}" dihapus. Hentikan dulu kertas yang sedang keluar (tutup tray atau matikan printer). Foto tetap tersimpan dan bisa dicetak ulang dari Riwayat Cetak.`,
+      confirmText: one ? "Batalkan Cetakan" : "Batalkan Antrean",
+      cancelText: "Kembali",
+      isDangerous: true,
+      variant: "danger",
+      onConfirm: async () => {
+        const key = `${printerName}:${jobId ?? "all"}`;
+        setCancellingKey(key);
+        try {
+          const res = await fetch(`${API}/api/printers/cancel-jobs`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ printerName, jobIds: jobId !== undefined ? [jobId] : [] }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success) {
+            notify.success(data.failed ? "Sebagian Antrean Dibatalkan" : "Antrean Dibatalkan", data.message || "");
+          } else {
+            notify.error("Gagal Membatalkan Antrean", data.error || `Server menolak (HTTP ${res.status}).`);
+          }
+          await fetchMonitorStatus();
+        } catch (err: any) {
+          notify.error("Gagal Menghubungi Server", err.message);
+        } finally {
+          setCancellingKey(null);
+        }
+      },
+    });
+  };
+
   const handleSimulateAlert = async (type: string) => {
     setSimulatingType(type);
     try {
@@ -366,7 +409,7 @@ export function AdminPrinterPage() {
               title="Batalkan antrean cetak yang macet di Windows Spooler"
             >
               <Ban size={13} />
-              <span>{clearingJobs ? "Membersihkan..." : "Bersihkan Antrean"}</span>
+              <span>{clearingJobs ? "Membersihkan..." : "Bersihkan Semua Printer"}</span>
             </button>
 
             <button
@@ -529,6 +572,26 @@ export function AdminPrinterPage() {
                 {monitorData.alert.adminMessage}
               </p>
 
+              {(() => {
+                const alerted = monitorData.printers.find((p) => p.name === monitorData.alert?.printerName);
+                if (!alerted || alerted.jobsCount === 0 || monitorData.alert.isSimulated) return null;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--admin-border,#2a2d2f)] p-3">
+                    <p className="text-[12px] text-[var(--admin-secondary,#c3c7ca)]">
+                      {alerted.jobsCount} cetakan masih menunggu. Perlu dibatalkan? Hentikan kertas dulu (tutup tray / matikan printer).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleCancelJobs(alerted.name, alerted.jobs)}
+                      disabled={cancellingKey !== null}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#f18e9a]/40 px-3.5 py-1.5 text-[12px] font-medium text-[#f18e9a] hover:bg-[#f18e9a]/10 disabled:opacity-50"
+                    >
+                      <Ban size={13} /> Batalkan antrean ({alerted.jobsCount})
+                    </button>
+                  </div>
+                );
+              })()}
+
               <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-[6px] p-3 text-[12px] text-[var(--admin-secondary,#c3c7ca)]">
                 <span className="text-[var(--admin-muted,#92989d)] block text-[12px] mb-0.5 uppercase tracking-wider font-medium">
                   Teks Muncul di Layar Kiosk Customer:
@@ -577,6 +640,40 @@ export function AdminPrinterPage() {
                       <span className="font-mono text-[var(--admin-text,#f4f4f5)] font-medium">{pr.jobsCount} dokumen</span>
                     </div>
                   </div>
+
+                  {pr.jobsCount > 0 && (
+                    <div className="space-y-1.5 border-t border-[var(--admin-border,#2a2d2f)] pt-3">
+                      {pr.jobs.slice(0, 6).map((job, i) => (
+                        <div key={job.Id ?? i} className="flex items-center gap-2 text-[12px]">
+                          <span className="font-mono text-[var(--admin-muted,#92989d)]">{i + 1}.</span>
+                          <span className="min-w-0 flex-1 truncate text-[var(--admin-secondary,#c3c7ca)]" title={jobLabel(job)}>{jobLabel(job)}</span>
+                          {typeof job.TotalPages === "number" && job.TotalPages > 0 && (
+                            <span className="shrink-0 font-mono text-[11px] text-[var(--admin-muted,#92989d)]">{job.PagesPrinted || 0}/{job.TotalPages}</span>
+                          )}
+                          {job.Id !== undefined && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancelJobs(pr.name, pr.jobs, job.Id)}
+                              disabled={cancellingKey !== null}
+                              className="shrink-0 rounded-full px-2 py-0.5 text-[11px] text-[#f18e9a] hover:bg-[#f18e9a]/10 disabled:opacity-50"
+                              title="Batalkan cetakan ini"
+                            >
+                              Batalkan
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {pr.jobsCount > 6 && <p className="text-[11px] text-[var(--admin-muted,#92989d)]">+{pr.jobsCount - 6} cetakan lagi</p>}
+                      <button
+                        type="button"
+                        onClick={() => handleCancelJobs(pr.name, pr.jobs)}
+                        disabled={cancellingKey !== null}
+                        className="mt-1 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[#f18e9a]/40 py-1.5 text-[12px] font-medium text-[#f18e9a] hover:bg-[#f18e9a]/10 disabled:opacity-50"
+                      >
+                        <Ban size={13} /> {cancellingKey?.startsWith(`${pr.name}:`) ? "Membatalkan..." : `Batalkan semua (${pr.jobsCount})`}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}

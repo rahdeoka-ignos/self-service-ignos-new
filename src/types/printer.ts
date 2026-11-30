@@ -70,7 +70,19 @@ export interface PrinterStatusInfo {
   isUserIntervention: boolean;
   isPrinting: boolean;
   jobsCount: number;
-  jobs: { Name?: string; JobStatus?: string; Status?: string; Document?: string }[];
+  /** Queued jobs. Windows (Get-PrintJob): Id, DocumentName, PagesPrinted, TotalPages; CUPS: Id, JobId. */
+  jobs: {
+    Id?: number;
+    JobId?: string;
+    Name?: string;
+    DocumentName?: string;
+    JobStatus?: string;
+    Status?: string;
+    Document?: string;
+    TotalPages?: number;
+    PagesPrinted?: number;
+    Position?: number;
+  }[];
   profiles: { id: string; label: string; appliesTo: ProductType[] }[];
   /** Ink levels reported by the driver (macOS/CUPS); null/absent when the printer reports none. */
   ink?: InkMarker[] | null;

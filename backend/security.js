@@ -10,7 +10,7 @@ const publicRoutes = new Set([
   "POST /security/reset-pin", "POST /license/activate",
   "POST /save-print", "POST /upload-session-gdrive",
   // Print hub routes check their own shared token (backend/printHub.js).
-  "POST /print-hub/jobs", "GET /print-hub/status",
+  "POST /print-hub/jobs", "GET /print-hub/status", "POST /print-hub/cancel-jobs",
   "POST /print-hub/heartbeat", "GET /print-hub/booths",
 ]);
 
