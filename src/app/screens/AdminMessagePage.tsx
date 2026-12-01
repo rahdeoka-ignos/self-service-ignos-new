@@ -17,6 +17,7 @@ import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { CameraImportModal } from "../components/CameraImportModal";
 import { useBranding } from "../../context/BrandingContext";
+import { SoftcopyFlowSettings } from "../components/SoftcopyFlowSettings";
 
 const API = "http://localhost:5000";
 
@@ -381,6 +382,18 @@ ${disclaimer}`;
           </div>
         </div>
 
+        {/* ── Alur Softcopy di Kiosk + what the kiosk could not send ── */}
+        <SoftcopyFlowSettings
+          onUsePending={(item) => {
+            setName(item.customerName || "Kak");
+            setDriveLink(item.webViewLink);
+            setPhone(item.phone.replace(/^0/, ""));
+            setMessage("");
+            setErrors({});
+            document.getElementById("softcopy-message-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+        />
+
         {/* ── 2. 4 EXECUTIVE STATUS METRICS ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-5 space-y-3">
@@ -600,7 +613,7 @@ ${disclaimer}`;
         {/* ── 4. TWO-COLUMN: INPUT FORM (6 cols) & WA PREVIEW (6 cols) ── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Column 1: Input Data Customer (6 cols) */}
-          <div className="lg:col-span-6 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 sm:p-8 space-y-6">
+          <div id="softcopy-message-form" className="lg:col-span-6 scroll-mt-6 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 sm:p-8 space-y-6">
             <div className="pb-4  border-[var(--admin-border,#2a2d2f)]">
               <h2 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
                 Input Data Customer

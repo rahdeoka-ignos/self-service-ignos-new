@@ -16,6 +16,7 @@ import { IdCardOptions } from "./screens/AddOns/IdCardOptions";
 import { IdCardArrangement } from "./screens/AddOns/Idcardarrangement";
 import { StoryQuestion } from "./screens/AddOns/Storyquestion";
 import { CompletePage } from "./screens/AddOns/Completepage";
+import { SoftcopySend } from "./screens/AddOns/SoftcopySend";
 import { LoyaltyCard } from "./screens/LoyaltyCard";
 import { AdminDashboardPage } from "./screens/AdminDashboardPage";
 import { AdminReportsPage } from "./screens/AdminReportsPage";
@@ -155,6 +156,10 @@ export const router = createBrowserRouter([
       {
         path: "/story-question",
         Component: StoryQuestion,
+      },
+      {
+        path: "/softcopy-send",
+        Component: SoftcopySend,
       },
       {
         path: "/complete",

@@ -17,6 +17,7 @@ import { usePricing } from "../../../context/PricingContext";
 import { useKioskTheme } from "../../../context/KioskThemeContext";
 import { WosetChoiceCard } from "../../components/WosetChoiceCard";
 import { WosetArtwork } from "../../components/WosetArtwork";
+import { nextAfterSoftcopyChoice } from "../../../utils/sessionFinish";
 
 export function StoryQuestion() {
   const { theme } = useKioskTheme();
@@ -81,9 +82,11 @@ export function StoryQuestion() {
     return true;
   };
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     if (!choice) return;
     if (!validate()) return;
+    // The WhatsApp step (Alur Softcopy) when it is on, else straight to the receipt.
+    const next = await nextAfterSoftcopyChoice();
 
     const trimmedCustomerName = customerName.trim();
     const finalUsernames =
@@ -93,7 +96,7 @@ export function StoryQuestion() {
           ? [trimmedCustomerName]
           : [];
 
-    navigate("/complete", {
+    navigate(next, {
       state: {
         ...location.state,
         orders: keychainOrders, // ← pakai 'orders', bukan 'keychainOrders'

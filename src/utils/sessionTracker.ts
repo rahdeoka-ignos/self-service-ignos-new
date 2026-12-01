@@ -53,6 +53,10 @@ export function trackPrintFile(filenameOrUrl: string) {
 }
 
 export const DRIVE_LINK_KEY = "ignos_current_drive_link";
+// Set once this session's receipt went to the printer, so it never prints twice.
+export const RECEIPT_DONE_KEY = "ignos_session_receipt_done";
+// What happened to "Kirim softcopy" in this session, for the Complete page.
+export const SOFTCOPY_SEND_KEY = "ignos_session_softcopy_send";
 
 export function clearSessionData() {
   try {
@@ -60,6 +64,8 @@ export function clearSessionData() {
     sessionStorage.removeItem(RAW_PHOTOS_KEY);
     sessionStorage.removeItem(PRINT_FILES_KEY);
     sessionStorage.removeItem(DRIVE_LINK_KEY);
+    sessionStorage.removeItem(RECEIPT_DONE_KEY);
+    sessionStorage.removeItem(SOFTCOPY_SEND_KEY);
   } catch (err) {
     console.error("Gagal reset session data:", err);
   }

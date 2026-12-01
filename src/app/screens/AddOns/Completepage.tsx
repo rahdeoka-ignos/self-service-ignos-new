@@ -1,16 +1,10 @@
 import { isIllustratedPack } from "../../../utils/illustratedTheme";
 import { WosetArtwork } from "../../components/WosetArtwork";
 import { apiFetch as fetch } from "../../../utils/api";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import {
-  getSessionRawPhotos,
-  getSessionId,
-  getSessionPrintFiles,
-  trackPrintFile,
-  clearSessionData,
-  DRIVE_LINK_KEY,
-} from "../../../utils/sessionTracker";
+import { clearSessionData, SOFTCOPY_SEND_KEY } from "../../../utils/sessionTracker";
+import { buildSessionSummary, cachedDriveResult, finishSession, LAYOUT_LABELS, type DriveResult } from "../../../utils/sessionFinish";
 import { useLocation, useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
 import {
@@ -33,35 +27,11 @@ import { useKioskTheme } from "../../../context/KioskThemeContext";
 import { usePricing } from "../../../context/PricingContext";
 import { inDesktopKiosk } from "../../../utils/desktopApp.js";
 
-type KeychainOrder = {
-  id: string;
-  name: string;
-  qty: number;
-  price: number;
-};
-
 export function CompletePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslation();
 
-  // ── Data dari state ──────────────────────────────────────────
-  const makeStory: boolean = location.state?.makeStory ?? false;
-  const instagramUsernames: string[] = location.state?.instagramUsernames ?? [];
-  const peopleCount: number = location.state?.peopleCount ?? 1;
-  const joinedBonus: boolean = location.state?.joinedBonus ?? false;
-  const coupleMode: boolean = location.state?.coupleMode ?? false;
-  const totalPrint: number =
-    location.state?.totalPrint ??
-    (joinedBonus ? peopleCount * 2 : peopleCount);
-  const templates: { layout: string }[] = location.state?.templates ?? [];
-  const keychainOrder: KeychainOrder[] = location.state?.orders ?? [];
-  const a4Count: number = location.state?.a4Count ?? 0;
-  const miscAddons: { name: string; qty: number; price?: number; productId?: string; kind?: string; photoUrl?: string; photoThumb?: string }[] = [
-    ...keychainOrder.map((o) => ({ name: o.name, qty: o.qty, price: o.price, productId: o.id, kind: "keychain" })),
-    ...(location.state?.miscAddons ?? []),
-  ];
-  // Di dalam komponen, tambah ref:
   const receiptRef = useRef<HTMLDivElement>(null);
   let studioName = "IGNOS STUDIO";
   let theme: any = null;
@@ -78,265 +48,34 @@ export function CompletePage() {
       softcopyCharge = pricing.session.softcopyCharge;
     }
   } catch {}
-  // Shown to the customer and on the PDF receipt: the softcopy price set in admin (Harga & Paket),
-  // or the amount actually charged in the earlier step.
-  const softcopyPriceLabel = "+Rp " + Number(location.state?.extraCharge || softcopyCharge).toLocaleString("id-ID");
 
-  const autoUploadReceipt = async () => {
+  // ── Data dari state (shared with the Kirim Softcopy step: utils/sessionFinish.ts) ──
+  const summary = useMemo(
+    () => buildSessionSummary(location.state, { studioName, softcopyCharge }),
+    [location.state, studioName, softcopyCharge],
+  );
+  const {
+    sessionId, makeStory, instagramUsernames, peopleCount, joinedBonus, coupleMode, totalPrint,
+    templates, a4Count, miscAddons, softcopyPriceLabel, customerName, regularPrint, bonusPrint,
+  } = summary;
+
+  // Set by the Kirim Softcopy step: where the link went (or will go).
+  const softcopySend = useMemo<{ status: string; method: string; phoneMasked: string } | null>(() => {
     try {
-      const { jsPDF } = await import("jspdf");
-
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4",
-      });
-
-      const W = 210; // A4 width mm
-      const margin = 20;
-      const contentW = W - margin * 2;
-      let y = 20;
-
-      const addText = (
-        text: string,
-        x: number,
-        yPos: number,
-        opts: {
-          fontSize?: number;
-          fontStyle?: "normal" | "bold";
-          color?: [number, number, number];
-          align?: "left" | "center" | "right";
-        } = {},
-      ) => {
-        const {
-          fontSize = 11,
-          fontStyle = "normal",
-          color = [30, 30, 30],
-          align = "left",
-        } = opts;
-        pdf.setFontSize(fontSize);
-        pdf.setFont("helvetica", fontStyle);
-        pdf.setTextColor(...color);
-        pdf.text(text, x, yPos, { align });
-      };
-
-      // ── HEADER ──
-      pdf.setFillColor(0, 0, 0);
-      pdf.roundedRect(margin, y, contentW, 28, 4, 4, "F");
-      addText(studioName, W / 2, y + 10, {
-        fontSize: 18,
-        fontStyle: "bold",
-        color: [255, 255, 255],
-        align: "center",
-      });
-      addText("SESSION SUMMARY", W / 2, y + 20, {
-        fontSize: 9,
-        color: [180, 180, 180],
-        align: "center",
-      });
-      y += 36;
-
-      // ── DIVIDER ──
-      const drawDivider = () => {
-        pdf.setDrawColor(210, 210, 210);
-        pdf.setLineDashPattern([2, 2], 0);
-        pdf.line(margin, y, W - margin, y);
-        pdf.setLineDashPattern([], 0);
-        y += 6;
-      };
-
-      // ── SECTION HEADER ──
-      const drawSectionHeader = (label: string) => {
-        addText(label.toUpperCase(), margin, y, {
-          fontSize: 8,
-          color: [150, 150, 150],
-          fontStyle: "bold",
-        });
-        y += 6;
-      };
-
-      // ── ROW ──
-      const drawRow = (label: string, value: string, highlight = false) => {
-        if (highlight) {
-          pdf.setFillColor(0, 0, 0);
-          pdf.rect(margin, y - 5, contentW, 10, "F");
-          addText(label, margin + 3, y + 1, {
-            fontSize: 11,
-            fontStyle: "bold",
-            color: [255, 255, 255],
-          });
-          addText(value, W - margin - 3, y + 1, {
-            fontSize: 11,
-            fontStyle: "bold",
-            color: [255, 204, 0],
-            align: "right",
-          });
-        } else {
-          addText(label, margin, y + 1, {
-            fontSize: 11,
-            fontStyle: "bold",
-            color: [60, 60, 60],
-          });
-          addText(value, W - margin, y + 1, {
-            fontSize: 11,
-            fontStyle: "bold",
-            align: "right",
-          });
-        }
-        y += 10;
-      };
-
-      // ── SESI ──
-      drawSectionHeader("Sesi");
-      drawRow(
-        coupleMode ? "Couple Mode" : "Regular",
-        coupleMode ? "1 pasang" : `${peopleCount} orang`,
-      );
-      y += 2;
-      drawDivider();
-
-      // ── TEMPLATE ──
-      drawSectionHeader("Template");
-      if (templates.length > 0) {
-        templates.forEach((tpl, i) => {
-          drawRow(`Template ${i + 1}`, layoutLabels[tpl.layout] ?? tpl.layout);
-        });
-      } else {
-        drawRow("Template", "-");
-      }
-      y += 2;
-      drawDivider();
-
-      // ── PRINT ──
-      drawSectionHeader("Print");
-      drawRow(
-        coupleMode ? `Print reguler (${peopleCount} orang)` : "Print reguler",
-        `${regularPrint}x`,
-      );
-      if (joinedBonus) drawRow("Bonus print", `+${bonusPrint}x`);
-      y += 1;
-      drawRow("Total print", `${totalPrint} lembar`, true);
-      y += 2;
-
-      // ── CETAK A4 ──
-      if (a4Count > 0) {
-        drawDivider();
-        drawSectionHeader("Cetak A4");
-        drawRow("Cetak Foto A4", `${a4Count} lembar`);
-        y += 2;
-      }
-
-      // ── ADDON LAINNYA ──
-      if (miscAddons.length > 0) {
-        drawDivider();
-        drawSectionHeader("Addon Lainnya");
-        const loadImage = (src: string): Promise<HTMLImageElement> =>
-          new Promise((resolve, reject) => {
-            const img = new Image();
-            img.crossOrigin = "anonymous";
-            img.src = src;
-            img.onload = () => resolve(img);
-            img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
-          });
-
-        for (const addon of miscAddons) {
-          drawRow(addon.name, `${addon.qty}x`);
-          if (addon.photoUrl) {
-            try {
-              const img = await loadImage(addon.photoUrl);
-              pdf.addImage(img, "PNG", W - margin - 16, y - 9, 16, 24);
-              y += 16;
-            } catch (err) {
-              console.error("Failed to add image to PDF:", err);
-            }
-          }
-        }
-        y += 2;
-      }
-
-      drawDivider();
-
-      // ── BONUS ──
-      drawSectionHeader("Bonus");
-      drawRow("Program bonus", joinedBonus ? "✓ Ikut" : "✗ Tidak");
-      y += 2;
-      drawDivider();
-
-      // ── ADD-ONS ──
-      drawSectionHeader("Instagram Story");
-      drawRow("Instagram Story", makeStory ? "✓ Ya (Gratis)" : `✗ Bayar (${softcopyPriceLabel})`);
-      if (makeStory && instagramUsernames.length > 0) {
-        instagramUsernames.forEach((username, i) => {
-          addText(`  ${i + 1}. @${username}`, margin, y + 1, {
-            fontSize: 10,
-            color: [80, 80, 80],
-          });
-          y += 8;
-        });
-      } else if (!makeStory && customerName) {
-        drawRow("Nama Customer", customerName);
-      }
-      y += 2;
-      drawDivider();
-
-      const now = new Date();
-      const timeStr = `${now.getDate().toString().padStart(2, "0")}-${(now.getMonth() + 1).toString().padStart(2, "0")}-${now.getFullYear()} ${now.getHours().toString().padStart(2, "0")}.${now.getMinutes().toString().padStart(2, "0")}`;
-      const filename =
-        customerName
-          ? `struk-tambahan-${customerName}.pdf`
-          : `struk-tambahan-sesi ${timeStr}.pdf`;
-
-      // ── FOOTER ──
-      y += 4;
-      pdf.setFillColor(0, 0, 0);
-      pdf.roundedRect(margin, y, contentW, 18, 4, 4, "F");
-      addText("Terima kasih sudah datang ke Ignos Studio", W / 2, y + 7, {
-        fontSize: 10,
-        fontStyle: "bold",
-        color: [255, 255, 255],
-        align: "center",
-      });
-      addText("jangan lupa datang kembali ya!", W / 2, y + 14, {
-        fontSize: 9,
-        color: [180, 180, 180],
-        align: "center",
-      });
-
-      // Get PDF as blob and upload to api/save-print
-      const blob = pdf.output("blob");
-      const formData = new FormData();
-      formData.append("file", blob, filename);
-      trackPrintFile(filename);
-
-      await fetch(
-        "http://localhost:5000/api/save-print?label=struk&printProfile=struk",
-        {
-          method: "POST",
-          body: formData,
-        },
-      );
-      console.log("Receipt saved to server successfully.");
-    } catch (err) {
-      console.error("Failed to generate/upload receipt PDF:", err);
-      setReceiptError(err instanceof Error ? err.message : "Struk gagal dikirim. Hubungi staf.");
-    }
-  };
-
-  const [driveData, setDriveData] = useState<{
-    folderName: string;
-    webViewLink: string;
-  } | null>(() => {
-    try {
-      const cached = sessionStorage.getItem(DRIVE_LINK_KEY);
-      return cached ? JSON.parse(cached) : null;
+      const raw = sessionStorage.getItem(SOFTCOPY_SEND_KEY);
+      return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
-  });
+  }, []);
+  const softcopySendLabel = softcopySend
+    ? ({ sent: "✅ Terkirim", opened: "✅ Dibuka di WhatsApp", queued: "⏳ Dikirim otomatis saat online", waiting_staff: "⏳ Dikirim oleh staf" } as Record<string, string>)[softcopySend.status] || "-"
+    : "";
+
+  const [driveData, setDriveData] = useState<DriveResult | null>(() => cachedDriveResult());
   const [driveLoading, setDriveLoading] = useState(true);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
-  const sessionId = useRef(getSessionId()).current;
   const [uploadProgress, setUploadProgress] = useState<{
     isUploading: boolean;
     total: number;
@@ -361,75 +100,14 @@ export function CompletePage() {
     return () => clearInterval(checkInterval);
   }, []);
 
-  const customerName = (
-    location.state?.customerName ||
-    instagramUsernames[0] ||
-    ""
-  ).replace(/^@+/, "").trim();
-
+  // Receipt (once) and Drive upload; already done when the Kirim Softcopy step ran.
   const autoUploadDrive = async () => {
-    const cached = sessionStorage.getItem(DRIVE_LINK_KEY);
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        setDriveData(parsed);
-        setDriveLoading(false);
-        return;
-      } catch (e) {}
-    }
-
     try {
       setDriveLoading(true);
       setCompletionError(null);
-      // Ambil SEMUA foto dari galeri jepretan studio sesi ini
-      let allGalleryPhotos: string[] = [];
-      try {
-        const cachedGallery = sessionStorage.getItem("gallery");
-        if (cachedGallery) {
-          const parsed = JSON.parse(cachedGallery);
-          allGalleryPhotos = parsed.map((item: any) => item.full);
-        }
-      } catch (e) {}
-
-      const chosenPhotos = getSessionRawPhotos();
-      const rawPhotos = Array.from(new Set([...allGalleryPhotos, ...chosenPhotos]));
-      const printFiles = getSessionPrintFiles();
-
-      const res = await fetch("http://localhost:5000/api/upload-session-gdrive", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId,
-          customerName,
-          rawPhotos,
-          printFiles,
-          peopleCount,
-          coupleMode,
-          joinedBonus,
-          makeStory,
-          extraCharge: location.state?.extraCharge ?? (makeStory ? 0 : softcopyCharge),
-          totalPrint,
-          regularPrint,
-          bonusPrint,
-          a4Count,
-          miscAddons,
-        }),
-      });
-
-      if (!res.ok) {
-        const problem = await res.json().catch(() => ({}));
-        throw new Error(problem.error || `Server returned status ${res.status}`);
-      }
-
-      const data = await res.json();
-      if (data.success) {
-        const result = {
-          folderName: data.folderName,
-          webViewLink: data.webViewLink,
-        };
-        setDriveData(result);
-        sessionStorage.setItem(DRIVE_LINK_KEY, JSON.stringify(result));
-      }
+      const { drive, receiptError } = await finishSession(summary);
+      setDriveData(drive);
+      if (receiptError) setReceiptError(receiptError);
     } catch (err) {
       console.error("Gagal auto upload Google Drive:", err);
       setCompletionError(err instanceof Error ? err.message : "Sesi gagal disimpan. Hubungi staf.");
@@ -443,22 +121,10 @@ export function CompletePage() {
   useEffect(() => {
     if (uploadStarted.current) return;
     uploadStarted.current = true;
-    void (async () => { if (!sessionStorage.getItem(DRIVE_LINK_KEY)) await autoUploadReceipt(); await autoUploadDrive(); })();
+    void autoUploadDrive();
   }, []);
 
-  const layoutLabels: { [key: string]: string } = {
-    "1": "1 Slot",
-    "2": "2 Slot",
-    "4": "4 Slot",
-    "6": "6 Slot",
-    "8": "8 Slot",
-    newspaper: "Newspaper",
-    wannabeyours: "Wanna Be Yours",
-    "300days": "300 Days",
-  };
-
-  const regularPrint = peopleCount;
-  const bonusPrint = joinedBonus ? totalPrint - regularPrint : 0;
+  const layoutLabels = LAYOUT_LABELS;
 
   // ── Reusable receipt components ──────────────────────────────
 
@@ -546,7 +212,9 @@ export function CompletePage() {
                   Scan & Download Foto!
                 </h2>
                 <p className="text-sm text-gray-600 font-semibold max-w-sm mx-auto mb-4">
-                  Arahkan kamera HP ke QR Code di bawah untuk mengunduh semua foto mentah & hasil cetak:
+                  {softcopySend
+                    ? `Link softcopy ${softcopySend.status === "sent" || softcopySend.status === "opened" ? "sudah dikirim" : "akan dikirim"} ke WhatsApp ${softcopySend.phoneMasked}. Atau scan QR Code di bawah:`
+                    : "Arahkan kamera HP ke QR Code di bawah untuk mengunduh semua foto mentah & hasil cetak:"}
                 </p>
               </div>
 
@@ -795,6 +463,13 @@ export function CompletePage() {
                 <Row
                   label="Nama Customer"
                   value={customerName}
+                />
+              )}
+              {softcopySend && (
+                <Row
+                  label="Softcopy ke WhatsApp"
+                  value={softcopySend.phoneMasked}
+                  sub={softcopySendLabel}
                 />
               )}
               {makeStory && instagramUsernames.length > 0 && (

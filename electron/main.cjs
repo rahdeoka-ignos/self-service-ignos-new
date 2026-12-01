@@ -429,7 +429,10 @@ function openOutside(w, url) {
   // Staff may open admin pages inside the kiosk window too (PIN on the kiosk); only customer
   // screens are locked.
   const onAdminPage = (() => { try { return new URL(w.webContents.getURL()).pathname.startsWith("/admin"); } catch { return false; } })();
-  if (w === win && !onAdminPage) {
+  // Alur Softcopy with "Buka WhatsApp": the customer's "Kirim softcopy" opens a chat to their own
+  // number with the message filled in. Only that exact wa.me form passes; nothing else leaves.
+  const softcopyChat = /^https:\/\/wa\.me\/62\d{8,13}\?text=[^#\s]*$/.test(url);
+  if (w === win && !onAdminPage && !softcopyChat) {
     note(`link luar dari layar kiosk diblokir: ${url.slice(0, 120)}`);
     return;
   }

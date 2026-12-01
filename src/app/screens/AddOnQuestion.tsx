@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useKioskTheme } from "../../context/KioskThemeContext";
 import { usePricing } from "../../context/PricingContext";
 import { DEFAULT_PRICING } from "../../types/pricing";
+import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
 
 import { WosetProductMedia } from "../components/WosetProductMedia";
 import { WosetArtwork } from "../components/WosetArtwork";
@@ -23,7 +24,7 @@ export function AddOnQuestion() {
 
   const illustrated = isIllustratedPack(themeConfig?.assetPack);
 
-  const handleSkipOrFinish = () => {
+  const handleSkipOrFinish = async () => {
     const nextState = {
       ...location.state,
       peopleCount,
@@ -37,7 +38,8 @@ export function AddOnQuestion() {
     };
 
     if (themeConfig && (themeConfig.enableStoryQuestion === false || themeConfig.freeEventMode)) {
-      navigate("/complete", {
+      // No Story question: the WhatsApp step (Alur Softcopy) when it is on, else the receipt.
+      navigate(await nextAfterSoftcopyChoice(), {
         state: {
           ...nextState,
           makeStory: true,

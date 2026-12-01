@@ -16,6 +16,7 @@ import { TimerBar } from "../components/TimerBar";
 import { PhotoArrangementTutorial } from "../components/PhotoArrangementTutorial";
 import type { CustomSlotDef } from "../../types/template";
 import { useKioskTheme } from "../../context/KioskThemeContext";
+import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
 
 import { preloadGallery, subscribeToProgress, type PreloadProgress } from "../../utils/photoPreloader";
 
@@ -289,7 +290,8 @@ export function PhotoArrangement() {
       // Check theme flow toggles
       if (themeConfig && themeConfig.enableAddonsStep === false) {
         if (themeConfig.enableStoryQuestion === false || themeConfig.freeEventMode) {
-          navigate("/complete", {
+          // The WhatsApp step (Alur Softcopy) when it is on, else the receipt.
+          void nextAfterSoftcopyChoice().then((next) => navigate(next, {
             state: {
               ...mainState,
               makeStory: true,
@@ -297,7 +299,7 @@ export function PhotoArrangement() {
               instagramUsernames: [],
               extraCharge: 0,
             },
-          });
+          }));
         } else {
           navigate("/story-question", {
             state: mainState,

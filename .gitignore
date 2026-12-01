@@ -79,3 +79,6 @@ release/
 
 # Pocip Google OAuth client: provided at build time, not kept in git
 config/google-oauth-client.json
+# Alur Softcopy: WhatsApp gateway token and messages waiting to be resent (Admin → Pesan Softcopy)
+data/softcopy-flow.json
+data/softcopy-outbox.json

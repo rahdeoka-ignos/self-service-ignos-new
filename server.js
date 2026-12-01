@@ -44,6 +44,7 @@ import { createAdminSessions } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
+import { readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
 const app = express();
 const adminSessions = createAdminSessions();
@@ -489,6 +490,148 @@ app.post("/api/gdrive-upload-pending", async (req, res) => {
     });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
+
+// ── Alur Softcopy: the kiosk asks the customer's WhatsApp number and sends the Drive link ──
+// (backend/softcopySend.js). Settings per machine, git-ignored because of the gateway token.
+const SOFTCOPY_FLOW_JSON = path.join(DATA_ROOT, "data/softcopy-flow.json");
+const softcopyOutbox = createSoftcopyOutbox(path.join(DATA_ROOT, "data/softcopy-outbox.json"));
+
+app.get("/api/softcopy-flow", (req, res) => {
+  res.json(publicSoftcopyFlow(readSoftcopyFlow(SOFTCOPY_FLOW_JSON)));
+});
+
+app.put("/api/softcopy-flow", (req, res) => {
+  try {
+    const saved = writeSoftcopyFlow(SOFTCOPY_FLOW_JSON, req.body || {});
+    console.log(`[Softcopy] Alur softcopy disimpan: nomor WA ${saved.askPhone}, kirim ${saved.method}.`);
+    res.json({ success: true, flow: publicSoftcopyFlow(saved) });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Admin: send a test message through the gateway to check the token.
+app.post("/api/softcopy-flow/test", async (req, res) => {
+  try {
+    const phone = normalizePhone(req.body?.phone);
+    const flow = readSoftcopyFlow(SOFTCOPY_FLOW_JSON);
+    const branding = applyBranchToBranding(readBranding(), activeBranch());
+    await sendViaGateway(flow, { phone, message: `Tes kirim softcopy dari ${branding.studioName || "studio"} berhasil ✅` });
+    res.json({ success: true, message: `Pesan tes terkirim ke ${maskPhone(phone)}.` });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+function softcopyMessageFor(session, link) {
+  return buildSoftcopyMessage({
+    branding: applyBranchToBranding(readBranding(), activeBranch()),
+    customerName: session?.customerName === "Customer" ? "" : session?.customerName,
+    link,
+  });
+}
+
+// Kiosk (customer screen, no admin PIN): send this session's Drive link to the customer's number.
+// Only for a session that just finished on this kiosk, a few times at most.
+app.post("/api/softcopy/send", async (req, res) => {
+  try {
+    const flow = readSoftcopyFlow(SOFTCOPY_FLOW_JSON);
+    if (flow.askPhone === "off") return res.status(400).json({ success: false, error: "Kirim softcopy lewat WhatsApp tidak aktif." });
+    const sessionId = String(req.body?.sessionId || "");
+    const phone = normalizePhone(req.body?.phone);
+    const session = readSessions().find((s) => s.id === sessionId);
+    if (!session || session.source !== "kiosk") return res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
+    if (Date.now() - Date.parse(session.timestamp) > SESSION_SEND_WINDOW_MS) return res.status(400).json({ success: false, error: "Sesi ini sudah terlalu lama. Minta staf mengirim softcopy." });
+    const sends = (session.softcopySend?.sends || 0) + 1;
+    if (sends > MAX_SENDS_PER_SESSION) return res.status(429).json({ success: false, error: "Batas kirim untuk sesi ini sudah tercapai. Minta bantuan staf." });
+
+    const link = session.driveWebViewLink || "";
+    const record = (status, extra = {}) => updateDriveSession(sessionId, {
+      customerPhone: phone,
+      softcopySend: { method: flow.method, status, sends, phoneMasked: maskPhone(phone), updatedAt: new Date().toISOString(), ...extra },
+    });
+
+    if (flow.method === "manual") {
+      // The kiosk opens WhatsApp itself; without a link there is nothing to send yet.
+      if (!link) {
+        record("waiting_staff");
+        return res.json({ success: true, method: "manual", status: "waiting_staff", phoneMasked: maskPhone(phone) });
+      }
+      const message = softcopyMessageFor(session, link);
+      record("opened");
+      return res.json({ success: true, method: "manual", status: "opened", phoneMasked: maskPhone(phone), message, waUrl: waLink(phone, message) });
+    }
+
+    if (link) {
+      try {
+        await sendViaGateway(flow, { phone, message: softcopyMessageFor(session, link) });
+        record("sent");
+        console.log(`[Softcopy] Link sesi ${sessionId} terkirim ke ${maskPhone(phone)} lewat gateway.`);
+        return res.json({ success: true, method: "gateway", status: "sent", phoneMasked: maskPhone(phone) });
+      } catch (err) {
+        console.error(`[Softcopy] Gateway gagal, masuk antrean kirim ulang: ${err.message}`);
+        softcopyOutbox.add({ sessionId, phone });
+        record("queued", { error: err.message });
+        return res.json({ success: true, method: "gateway", status: "queued", phoneMasked: maskPhone(phone) });
+      }
+    }
+    // Drive offline: the link comes when the upload queue runs; the outbox sends it then.
+    softcopyOutbox.add({ sessionId, phone });
+    record("queued", { error: "Link Drive belum siap." });
+    res.json({ success: true, method: "gateway", status: "queued", phoneMasked: maskPhone(phone) });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Admin: today's kiosk sessions whose softcopy the kiosk could not deliver, for staff to send.
+app.get("/api/softcopy/pending", (req, res) => {
+  const since = Date.now() - 24 * 60 * 60 * 1000;
+  const items = readSessions()
+    .filter((s) => s.source === "kiosk" && s.customerPhone && s.softcopySend && !["sent", "opened", "staff_sent"].includes(s.softcopySend.status) && Date.parse(s.timestamp) >= since)
+    .slice(0, 30)
+    .map((s) => ({
+      sessionId: s.id, time: s.time, customerName: s.customerName === "Customer" ? "" : s.customerName,
+      phone: s.customerPhone.replace(/^62/, "0"), webViewLink: s.driveWebViewLink || "",
+      status: s.softcopySend.status, error: s.softcopySend.error || null,
+    }));
+  res.json({ items });
+});
+
+// Admin: staff sent it themselves from Pesan Softcopy.
+app.post("/api/softcopy/pending/:id/done", (req, res) => {
+  const session = readSessions().find((s) => s.id === req.params.id);
+  if (!session?.softcopySend) return res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
+  softcopyOutbox.remove(session.id);
+  updateDriveSession(session.id, { softcopySend: { ...session.softcopySend, status: "staff_sent", updatedAt: new Date().toISOString() } });
+  res.json({ success: true });
+});
+
+let softcopyRetryRunning = false;
+async function retrySoftcopyOutbox() {
+  if (softcopyRetryRunning) return;
+  softcopyRetryRunning = true;
+  try {
+    const flow = readSoftcopyFlow(SOFTCOPY_FLOW_JSON);
+    if (flow.method !== "gateway" || !flow.gateway.token) return;
+    const sessions = readSessions();
+    const byId = new Map(sessions.map((s) => [s.id, s]));
+    const result = await softcopyOutbox.process({
+      getLink: (id) => byId.get(id)?.driveWebViewLink || "",
+      send: (item, link) => sendViaGateway(flow, { phone: item.phone, message: softcopyMessageFor(byId.get(item.sessionId), link) }),
+      onDone: (item, outcome) => {
+        const prev = byId.get(item.sessionId)?.softcopySend || {};
+        updateDriveSession(item.sessionId, { softcopySend: { ...prev, status: outcome.status, error: outcome.error, updatedAt: new Date().toISOString() } });
+      },
+    });
+    if (result.sent || result.dropped) console.log(`[Softcopy] Antrean kirim ulang: ${result.sent} terkirim, ${result.waiting} menunggu, ${result.dropped} kedaluwarsa.`);
+  } catch (err) {
+    console.error("[Softcopy] Antrean kirim ulang gagal:", err.message);
+  } finally {
+    softcopyRetryRunning = false;
+  }
+}
+setInterval(retrySoftcopyOutbox, SOFTCOPY_RETRY_MS);
 
 app.post("/api/upload-session-gdrive", async (req, res) => {
   let preparingId;
