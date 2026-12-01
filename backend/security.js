@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
 
+export const OWNER = "owner";
+export const STAFF = "staff";
+
 const publicRoutes = new Set([
   "GET /photos", "GET /templates", "GET /categories", "GET /pricing",
   "GET /branding", "GET /branding/effective", "GET /kiosk-theme", "GET /license/status",
@@ -16,40 +19,99 @@ const publicRoutes = new Set([
   "POST /print-hub/heartbeat", "GET /print-hub/booths",
 ]);
 
+// What a staff PIN may call: the operational menus only (Kasir, Pesan Softcopy, Printer & Kertas,
+// Riwayat Cetak, Status Booth, Tarik foto kamera). Everything else needs the owner PIN, so a route
+// added later is owner-only until it is listed here.
+const staffRoutes = [
+  "GET /security/session", "POST /security/logout",
+  // Kasir & E-Receipt (GET /sessions is limited to today for staff in server.js)
+  "GET /sessions", "POST /sessions",
+  // Pesan Softcopy (connecting or disconnecting Google Drive stays with the owner)
+  "GET /gdrive-auth-status", "GET /gdrive-pending-queue", "POST /gdrive-upload-pending",
+  "GET /latest-session-drive", "POST /clear-photos",
+  "GET /softcopy/pending", /^POST \/softcopy\/pending\/[^/]+\/done$/,
+  // Tarik foto kamera
+  /^(GET|POST) \/camera-import\/[\w-]+(\/[\w-]+)?$/, "POST /upload-photos",
+  // Printer & Kertas: watch the queue and refill paper; printer profiles and print hub stay with the owner
+  "GET /printers", "GET /system-printers", "POST /printers/clear-jobs", "POST /printers/cancel-jobs",
+  /^(PUT|DELETE) \/paper-stock\/[^/]+$/,
+  // Riwayat Cetak
+  "GET /print-log", /^GET \/print-log\/[^/]+\/thumb$/, /^POST \/print-log\/[^/]+\/reprint$/,
+  // Status Booth
+  "GET /booths",
+];
+
+export function staffMayCall(route) {
+  return staffRoutes.some((r) => (typeof r === "string" ? r === route : r.test(route)));
+}
+
+/**
+ * Which role a PIN opens. The owner PIN wins, so an install without a staff PIN behaves as before.
+ * Both hashes are compared in constant time.
+ */
+export function roleForPin(record, inputHash) {
+  const same = (hash) => typeof hash === "string" && hash.length === inputHash.length
+    && crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(inputHash));
+  if (same(record?.pinHash)) return OWNER;
+  if (same(record?.staffPinHash)) return STAFF;
+  return null;
+}
+
+/** Why a staff PIN cannot be set (null when it can). Hashes come from the server's hashPin. */
+export function staffPinProblem(record, newPin, hashPin) {
+  if (!/^\d{4,8}$/.test(newPin)) return "PIN staf harus berupa 4 hingga 8 digit angka.";
+  if (record.isDefaultPin || record.pinHash === hashPin("1234")) {
+    return "Ganti PIN owner dari 1234 dulu, baru atur PIN staf.";
+  }
+  if (hashPin(newPin) === record.pinHash) return "PIN staf tidak boleh sama dengan PIN owner.";
+  return null;
+}
+
 export function createAdminSessions({ now = Date.now, ttl = 60 * 60 * 1000 } = {}) {
-  const sessions = new Map();
+  const sessions = new Map(); // token -> { expiry, role }
   const tokenFrom = (req) => {
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     const cookie = req.headers.cookie?.split("; ").find((v) => v.startsWith("ignos_admin="))?.slice(12);
     return bearer || cookie;
   };
-  const valid = (req) => {
+  const sessionOf = (req) => {
     const token = tokenFrom(req);
-    const expiry = sessions.get(token);
-    if (!expiry || expiry <= now()) {
+    const session = sessions.get(token);
+    if (!session || session.expiry <= now()) {
       sessions.delete(token);
-      return false;
+      return null;
     }
-    return true;
+    return session;
   };
   return {
-    issue(res) {
-      for (const [token, expiry] of sessions) if (expiry <= now()) sessions.delete(token);
+    issue(res, role = OWNER) {
+      for (const [token, s] of sessions) if (s.expiry <= now()) sessions.delete(token);
       const token = crypto.randomBytes(32).toString("hex");
-      sessions.set(token, now() + ttl);
+      sessions.set(token, { expiry: now() + ttl, role: role === STAFF ? STAFF : OWNER });
       res.cookie("ignos_admin", token, { httpOnly: true, sameSite: "strict", maxAge: ttl, path: "/" });
       return token;
     },
-    valid,
+    valid: (req) => Boolean(sessionOf(req)),
+    roleOf: (req) => sessionOf(req)?.role ?? null,
     revoke(req, res) {
       sessions.delete(tokenFrom(req));
       res.clearCookie("ignos_admin", { path: "/" });
     },
-    clear() { sessions.clear(); },
+    /** Ends every session, or only those of one role (a new staff PIN logs staff out, not the owner). */
+    clear(role) {
+      if (!role) return sessions.clear();
+      for (const [token, s] of sessions) if (s.role === role) sessions.delete(token);
+    },
     middleware(req, res, next) {
       const route = `${req.method === "HEAD" ? "GET" : req.method} ${req.path.replace(/\/$/, "")}`;
-      if (publicRoutes.has(route) || valid(req)) return next();
-      return res.status(401).json({ success: false, error: "Sesi admin berakhir. Masukkan PIN kembali." });
+      const session = sessionOf(req);
+      req.adminRole = session?.role ?? null;
+      if (publicRoutes.has(route)) return next();
+      if (!session) return res.status(401).json({ success: false, error: "Sesi admin berakhir. Masukkan PIN kembali." });
+      if (session.role === STAFF && !staffMayCall(route)) {
+        return res.status(403).json({ success: false, staffBlocked: true, error: "Menu ini hanya untuk pemilik studio. Masuk dengan PIN owner." });
+      }
+      return next();
     },
   };
 }

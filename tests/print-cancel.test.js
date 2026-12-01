@@ -54,7 +54,9 @@ test("the hub's cancel route is protected by the hub token, not open", () => {
   const server = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
   assert.match(security, /"POST \/print-hub\/cancel-jobs"/);
   assert.match(server, /app\.post\("\/api\/print-hub\/cancel-jobs", \(req, res, next\) => requireHubToken\(req, res, next\)/);
-  assert.doesNotMatch(security, /"POST \/printers\/cancel-jobs"/); // admin route needs the PIN session
+  // admin route needs the PIN session (it is in the staff list, not in the public list)
+  const publicList = security.slice(security.indexOf("const publicRoutes"), security.indexOf("const staffRoutes"));
+  assert.doesNotMatch(publicList, /"POST \/printers\/cancel-jobs"/);
 });
 
 test("PowerShell's CLIXML error becomes one readable line", async () => {

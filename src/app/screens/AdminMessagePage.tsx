@@ -18,6 +18,7 @@ import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { CameraImportModal } from "../components/CameraImportModal";
 import { useBranding } from "../../context/BrandingContext";
 import { SoftcopyFlowSettings } from "../components/SoftcopyFlowSettings";
+import { useSecurity } from "../../context/SecurityContext";
 
 const API = "http://localhost:5000";
 
@@ -41,6 +42,8 @@ Mohon segera disimpan dikarenakan link akan expired dalam waktu 7 hari
 Terima kasih kak, ditunggu kedatangannya yang selanjutnya🙏😊`;
 
 export function AdminMessagePage() {
+  // Staff PIN: send softcopies and pull photos; connecting Drive and the storage page are the owner's.
+  const isStaff = useSecurity().role === "staff";
   usePageTitle("Pesan Softcopy");
   const navigate = useNavigate();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
@@ -360,14 +363,14 @@ ${disclaimer}`;
               <span>Tarik Foto Kamera</span>
             </button>
 
-            <button
+            {!isStaff && <button
               type="button"
               onClick={() => navigate("/admin/storage")}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] rounded-full text-[12px] font-medium transition-colors cursor-pointer"
             >
               <HardDrive size={13} />
               <span>Storage PC</span>
-            </button>
+            </button>}
 
             <button
               type="button"
@@ -431,7 +434,7 @@ ${disclaimer}`;
                       {gdriveAuthStatus.folderName}
                     </a>
                   ) : <span className="truncate">{gdriveAuthStatus.folderName}</span>}
-                  <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>
+                  {!isStaff && <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>}
                 </>
               ) : (
                 <span>Otorisasi: Perlu Aksi</span>
@@ -522,7 +525,9 @@ ${disclaimer}`;
                 )}
               </div>
 
-              <button
+              {isStaff ? (
+                <p className="shrink-0 text-[12px] text-[var(--admin-muted,#92989d)]">Minta owner menyambungkan Google Drive.</p>
+              ) : <button
                 type="button"
                 onClick={handleTriggerAuth}
                 disabled={authorizingDrive}
@@ -530,7 +535,7 @@ ${disclaimer}`;
               >
                 <ExternalLink size={13} />
                 <span>{authorizingDrive ? "Membuka Browser..." : gdriveAuthStatus.notConnected ? "Sambungkan Google Drive" : "Login Ulang Drive"}</span>
-              </button>
+              </button>}
             </div>
           )}
 

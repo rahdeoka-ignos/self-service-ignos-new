@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { MessageCircle, Send, CheckCheck, RefreshCw } from "lucide-react";
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
+import { useSecurity } from "../../context/SecurityContext";
 
 const API = "http://localhost:5000";
 
@@ -39,6 +40,8 @@ const pill = (active: boolean) =>
 const input = "w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] bg-[var(--admin-card,#1c1f20)] rounded-full text-[13px] outline-none font-mono";
 
 export function SoftcopyFlowSettings({ onUsePending }: { onUsePending: (item: PendingSoftcopy) => void }) {
+  // Staff PIN: only the list of sessions to finish; the flow and gateway settings are the owner's.
+  const isStaff = useSecurity().role === "staff";
   const [flow, setFlow] = useState<Flow | null>(null);
   const [askPhone, setAskPhone] = useState<AskPhone>("off");
   const [method, setMethod] = useState<Method>("manual");
@@ -120,6 +123,7 @@ export function SoftcopyFlowSettings({ onUsePending }: { onUsePending: (item: Pe
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {!isStaff && (
       <div className={`lg:col-span-7 ${card}`}>
         <div className="flex items-start gap-3">
           <MessageCircle size={18} className="mt-0.5 text-[var(--admin-accent-text,#c0d0e7)]" />
@@ -179,8 +183,8 @@ export function SoftcopyFlowSettings({ onUsePending }: { onUsePending: (item: Pe
           </button>
         </div>
       </div>
-
-      <div className={`lg:col-span-5 ${card}`}>
+      )}
+      <div className={`${isStaff ? "lg:col-span-12" : "lg:col-span-5"} ${card}`}>
         <div className="flex items-center justify-between">
           <h2 className="text-[15px] font-semibold text-[var(--admin-text,#f4f4f5)]">Belum terkirim dari kiosk</h2>
           <button type="button" onClick={loadPending} className="text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]" aria-label="Muat ulang">

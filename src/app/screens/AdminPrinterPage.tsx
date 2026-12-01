@@ -15,6 +15,7 @@ import {
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { PrintHubSettings } from "../components/PrintHubSettings";
+import { useSecurity } from "../../context/SecurityContext";
 import { SuppliesPanel } from "../components/SuppliesPanel";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import type {
@@ -72,6 +73,8 @@ const defaultForm = (): FormState => ({
 const formatMm = (n: number) => String(n).replace(".", ",");
 
 export function AdminPrinterPage() {
+  // Staff PIN: watch the queue and refill paper; printer profiles, print hub and the alert test are the owner's.
+  const isStaff = useSecurity().role === "staff";
   usePageTitle("Printer & Kertas");
 
   const [data, setData] = useState<PrintersData | null>(null);
@@ -412,14 +415,14 @@ export function AdminPrinterPage() {
               <span>{clearingJobs ? "Membersihkan..." : "Bersihkan Semua Printer"}</span>
             </button>
 
-            <button
+            {!isStaff && <button
               type="button"
               onClick={openCreate}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#c0d0e7] text-[#111b23] hover:bg-[#d2def0] rounded-full text-[12px] font-medium transition-colors cursor-pointer "
             >
               <Plus size={13} />
               <span>Tambah Profil</span>
-            </button>
+            </button>}
 
             <button
               type="button"
@@ -437,7 +440,7 @@ export function AdminPrinterPage() {
           </div>
         </div>
 
-        <PrintHubSettings onSaved={fetchMonitorStatus} />
+        {!isStaff && <PrintHubSettings onSaved={fetchMonitorStatus} />}
 
         <SuppliesPanel
           supplies={monitorData?.supplies}
@@ -679,7 +682,8 @@ export function AdminPrinterPage() {
             })}
           </div>
 
-          {/* Simulator Segmented Controls */}
+          {/* Simulator Segmented Controls (owner) */}
+          {!isStaff && <>
           <div className="p-4 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-[8px] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <p className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">
@@ -714,7 +718,7 @@ export function AdminPrinterPage() {
                 );
               })}
             </div>
-          </div>
+          </div></>}
         </div>
 
         {/* ── 4. PROFILES LIST ── */}
@@ -759,7 +763,7 @@ export function AdminPrinterPage() {
                 >
                   Reset pencarian
                 </button>
-              ) : (
+              ) : isStaff ? null : (
                 <button
                   type="button"
                   onClick={openCreate}
@@ -787,7 +791,7 @@ export function AdminPrinterPage() {
                           {profile.printerName}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      {!isStaff && <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEdit(profile)}
@@ -804,7 +808,7 @@ export function AdminPrinterPage() {
                         >
                           <Trash2 size={12} />
                         </button>
-                      </div>
+                      </div>}
                     </div>
 
                     <div className="flex flex-wrap gap-1 mt-3">

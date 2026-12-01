@@ -41,6 +41,7 @@ import { AdminChangePinModal } from "./AdminChangePinModal";
 import { useBranding } from "../../context/BrandingContext";
 import { useLicense } from "../../context/LicenseContext";
 import { useSecurity } from "../../context/SecurityContext";
+import { canOpenAdminPage } from "../../utils/adminAccess.js";
 
 import { adminThemeClasses, useAdminTheme } from "../../hooks/useAdminTheme";
 
@@ -138,7 +139,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const { branding } = useBranding();
   const { theme, toggleTheme } = useAdminTheme();
   const { isLocked, isWarning } = useLicense();
-  const { logout, isDefaultPin } = useSecurity();
+  const { logout, isDefaultPin, role } = useSecurity();
+  const isStaff = role === "staff";
   const [printerAlert, setPrinterAlert] = useState<any>(null);
   // Low paper/ink: admin-only, calmer than printerAlert (which blocks the customer kiosk).
   const [supplyWarnings, setSupplyWarnings] = useState<{ message: string; level: string }[]>([]);
@@ -189,7 +191,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     let autoStarted = false;
     try { autoStarted = sessionStorage.getItem("pocip_admin_tour_auto") === "1"; } catch {}
-    if (tourStep === null && !autoStarted) {
+    // The menu tour walks the owner's menus; a staff login never starts it.
+    if (tourStep === null && !autoStarted && !isStaff) {
       fetchOnboarding().then((status) => {
         if (cancelled || !status || status.tourDone) return;
         try { sessionStorage.setItem("pocip_admin_tour_auto", "1"); } catch {}
@@ -287,10 +290,13 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     return "Admin";
   };
 
+  // Staff PIN: only the operational menus (src/utils/adminAccess.js; the server blocks the rest too).
   const navGroups = [
     { label: "Workspace", items: NAV_WORKSPACE },
     { label: "Pengaturan studio", items: NAV_PREFERENCES },
-  ];
+  ]
+    .map((group) => ({ ...group, items: group.items.filter((item) => canOpenAdminPage(role, item.path)) }))
+    .filter((group) => group.items.length > 0);
   const iconButton = "inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-[var(--admin-control,#1c1e20)] text-[var(--admin-muted,#92989d)] transition-colors duration-200 hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-focus,#c0d0e7)]";
 
   return (
@@ -320,7 +326,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           ))}
         </div>
         <div className={`mt-auto space-y-2 border-t border-[var(--admin-border,#27292b)] py-5 ${sidebarOpen ? "px-[21px]" : "px-3"}`}>
-          {sidebarOpen && <div className="mb-4 rounded-[19px] bg-[var(--admin-raised,#292b2f)] p-4"><div className="mb-2 flex items-center gap-2 text-[13px]"><ShieldCheck size={16} className={isLocked ? "text-[var(--admin-danger,#f18e9a)]" : "text-[var(--admin-accent-text,#c0d0e7)]"} /><span>Lisensi studio</span></div><p className="text-[12px] leading-5 text-[var(--admin-muted,#92989d)]">{isLocked ? "Perpanjang lisensi untuk melanjutkan." : isWarning ? "Masa aktif segera berakhir." : "Kelola aktivasi dan masa sewa studio."}</p><button type="button" onClick={() => navigate("/admin/license")} className="mt-3 flex items-center gap-1 text-[12px] font-medium text-[var(--admin-accent-text,#c0d0e7)]">Lihat lisensi <ArrowUpRight size={13} /></button></div>}
+          {sidebarOpen && !isStaff && <div className="mb-4 rounded-[19px] bg-[var(--admin-raised,#292b2f)] p-4"><div className="mb-2 flex items-center gap-2 text-[13px]"><ShieldCheck size={16} className={isLocked ? "text-[var(--admin-danger,#f18e9a)]" : "text-[var(--admin-accent-text,#c0d0e7)]"} /><span>Lisensi studio</span></div><p className="text-[12px] leading-5 text-[var(--admin-muted,#92989d)]">{isLocked ? "Perpanjang lisensi untuk melanjutkan." : isWarning ? "Masa aktif segera berakhir." : "Kelola aktivasi dan masa sewa studio."}</p><button type="button" onClick={() => navigate("/admin/license")} className="mt-3 flex items-center gap-1 text-[12px] font-medium text-[var(--admin-accent-text,#c0d0e7)]">Lihat lisensi <ArrowUpRight size={13} /></button></div>}
           <button type="button" onClick={() => navigate("/")} aria-label="Kembali ke Kiosk" title="Kembali ke Kiosk" className={`flex min-h-10 w-full items-center rounded-[13px] text-[13px] text-[var(--admin-muted,#96999b)] hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] ${sidebarOpen ? "gap-3 px-3.5" : "justify-center"}`}><ArrowLeft size={18} />{sidebarOpen && "Kembali ke Kiosk"}</button>
           <button type="button" onClick={() => { logout(); navigate("/"); }} aria-label="Kunci dan keluar" title="Kunci dan keluar" className={`flex min-h-10 w-full items-center rounded-[13px] text-[13px] text-[var(--admin-danger,#f18e9a)] hover:bg-[var(--admin-alert,#3b2d3c)] ${sidebarOpen ? "gap-3 px-3.5" : "justify-center"}`}><Lock size={18} />{sidebarOpen && "Kunci & keluar"}</button>
         </div>
@@ -332,14 +338,14 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setCameraImportOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-full bg-[#f5f5f7] px-4 text-[12px] font-semibold text-[#202124] hover:bg-[#c0d0e7]" title="Tarik foto otomatis dari kamera atau card reader"><Camera size={15} /><span className="hidden sm:inline">Tarik foto kamera</span></button>
-            <button type="button" data-tour="tutorial-button" onClick={startTour} className={iconButton} aria-label="Tutorial menu admin" title="Tutorial menu admin"><CircleHelp size={18} /></button>
+            {!isStaff && <button type="button" data-tour="tutorial-button" onClick={startTour} className={iconButton} aria-label="Tutorial menu admin" title="Tutorial menu admin"><CircleHelp size={18} /></button>}
             <button type="button" onClick={toggleTheme} className={iconButton} aria-label={theme === "dark" ? "Aktifkan light mode" : "Aktifkan dark mode"} title={theme === "dark" ? "Aktifkan light mode" : "Aktifkan dark mode"}>
               {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
             </button>
-            <button type="button" onClick={() => setChangePinOpen(true)} className={iconButton} aria-label="Atur PIN keamanan" title="Atur PIN keamanan"><KeyRound size={18} />{isDefaultPin && <span className="ml-0.5 size-1.5 rounded-full bg-[#d7b8d6]" />}</button>
+            {!isStaff && <button type="button" onClick={() => setChangePinOpen(true)} className={iconButton} aria-label="Atur PIN owner & staf" title="Atur PIN owner & staf"><KeyRound size={18} />{isDefaultPin && <span className="ml-0.5 size-1.5 rounded-full bg-[#d7b8d6]" />}</button>}
             {printerAlert && <button type="button" onClick={() => navigate("/admin/printers")} className={iconButton} aria-label="Peringatan printer" title="Peringatan printer"><Bell size={18} className="text-[var(--admin-danger,#f18e9a)]" /></button>}
             <button type="button" onClick={toggleFullscreen} className={iconButton} aria-label={isFullscreen ? "Keluar layar penuh" : "Layar penuh"} title={isFullscreen ? "Keluar layar penuh" : "Layar penuh"}>{isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
-            <div className="ml-1 flex size-9 items-center justify-center rounded-full border border-[var(--admin-border-strong,#41474e)] bg-[#dfb9de] text-[12px] font-semibold text-[#644362]" title="Admin studio">AD</div>
+            <div className="ml-1 flex size-9 items-center justify-center rounded-full border border-[var(--admin-border-strong,#41474e)] bg-[#dfb9de] text-[12px] font-semibold text-[#644362]" title={isStaff ? "Staf studio (menu operasional)" : "Owner studio"}>{isStaff ? "ST" : "AD"}</div>
           </div>
         </header>
         {printerAlert && <div role="status" className="mx-5 mb-2 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[var(--admin-alert,#3b2d3c)] bg-[var(--admin-alert,#3b2d3c)] px-4 py-3 text-[13px] lg:mx-[34px]"><div className="min-w-0"><strong className="text-[var(--admin-danger,#f18e9a)]">{printerAlert.title}</strong><p className="truncate text-[var(--admin-secondary,#c3c7ca)]">{printerAlert.adminMessage}</p></div><button type="button" onClick={() => navigate("/admin/printers")} className="shrink-0 text-[var(--admin-danger,#f18e9a)]">Periksa printer <ArrowRight size={14} className="inline" /></button></div>}
@@ -361,7 +367,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       </div>
       <CameraImportModal isOpen={cameraImportOpen} onClose={() => setCameraImportOpen(false)} />
       <AdminChangePinModal isOpen={changePinOpen} onClose={() => { setChangePinOpen(false); window.dispatchEvent(new Event(TOUR_EVENTS.onboardingChanged)); }} />
-      {tourStep !== null && (
+      {tourStep !== null && !isStaff && (
         <AdminTour
           step={tourStep}
           onStep={(next) => setTourStep(Math.min(Math.max(next, 0), TOUR_STEPS.length - 1))}

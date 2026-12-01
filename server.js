@@ -40,7 +40,7 @@ import { createStateStore } from "./backend/driveAccount.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
-import { createAdminSessions } from "./backend/security.js";
+import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
@@ -2690,7 +2690,9 @@ app.post("/api/print-hub/cancel-jobs", (req, res, next) => requireHubToken(req, 
 
 // ── Session Sales & Shift Endpoints ──────────────────────
 app.get("/api/sessions", (req, res) => {
-  const { date, all } = req.query;
+  // Staff (Kasir) see today's transactions only; history and other days are for the owner.
+  const staff = req.adminRole === STAFF;
+  const { date, all } = staff ? {} : req.query;
   const allSessions = readSessions();
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -2700,7 +2702,7 @@ app.get("/api/sessions", (req, res) => {
     ? allSessions 
     : allSessions.filter((s) => s.date === targetDate);
 
-  const allAvailableDates = Array.from(new Set(allSessions.map((s) => s.date))).sort().reverse();
+  const allAvailableDates = staff ? [todayStr] : Array.from(new Set(allSessions.map((s) => s.date))).sort().reverse();
 
   res.json({
     success: true,
@@ -3344,7 +3346,7 @@ function writeSecurityRecord(record) {
   }
 }
 
-app.get("/api/security/session", (req, res) => res.json({ authenticated: true }));
+app.get("/api/security/session", (req, res) => res.json({ authenticated: true, role: req.adminRole || OWNER }));
 app.post("/api/security/logout", (req, res) => {
   adminSessions.revoke(req, res);
   res.json({ success: true });
@@ -3393,17 +3395,19 @@ app.post("/api/security/verify-pin", (req, res) => {
 
     if (pinLockoutUntil && now >= pinLockoutUntil) { pinFailedAttempts = 0; pinLockoutUntil = 0; }
     const record = readSecurityRecord();
-    const inputHash = hashPin(pin);
+    // Owner PIN: every menu. Staff PIN (if the owner set one): the operational menus only.
+    const role = roleForPin(record, hashPin(pin));
 
-    if (inputHash === record.pinHash) {
+    if (role) {
       pinFailedAttempts = 0;
       pinLockoutUntil = 0;
-      const sessionToken = adminSessions.issue(res);
+      const sessionToken = adminSessions.issue(res, role);
       return res.json({
         success: true,
-        message: "PIN benar. Akses Admin dibuka.",
+        message: role === STAFF ? "PIN staf benar. Menu operasional dibuka." : "PIN benar. Akses Admin dibuka.",
         token: sessionToken,
-        isDefaultPin: record.isDefaultPin,
+        role,
+        isDefaultPin: role === OWNER ? record.isDefaultPin : false,
       });
     } else {
       pinFailedAttempts++;
@@ -3447,6 +3451,10 @@ app.post("/api/security/change-pin", (req, res) => {
       return res.status(401).json({ success: false, message: "PIN saat ini salah." });
     }
 
+    if (record.staffPinHash && hashPin(cleanNewPin) === record.staffPinHash) {
+      return res.status(400).json({ success: false, message: "PIN owner tidak boleh sama dengan PIN staf." });
+    }
+
     record.pinHash = hashPin(cleanNewPin);
     record.isDefaultPin = false;
     record.updatedAt = new Date().toISOString();
@@ -3462,6 +3470,46 @@ app.post("/api/security/change-pin", (req, res) => {
   }
 });
 
+// ── Staff PIN (owner only: these routes are not in the staff list in backend/security.js) ──
+// GET /api/security/staff-pin
+app.get("/api/security/staff-pin", (req, res) => {
+  try {
+    const record = readSecurityRecord();
+    res.json({ hasStaffPin: Boolean(record.staffPinHash), updatedAt: record.staffUpdatedAt || null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/security/staff-pin  { currentPin, newPin }  sets or changes it; { currentPin, remove: true } removes it.
+app.post("/api/security/staff-pin", (req, res) => {
+  try {
+    const { currentPin, newPin, remove } = req.body || {};
+    if (!currentPin) return res.status(400).json({ success: false, message: "Masukkan PIN owner saat ini." });
+    const record = readSecurityRecord();
+    if (hashPin(currentPin) !== record.pinHash) {
+      return res.status(401).json({ success: false, message: "PIN owner saat ini salah." });
+    }
+    if (remove === true) {
+      delete record.staffPinHash;
+      record.staffUpdatedAt = new Date().toISOString();
+      writeSecurityRecord(record);
+      adminSessions.clear(STAFF);
+      return res.json({ success: true, hasStaffPin: false, message: "PIN staf dihapus. Hanya PIN owner yang bisa membuka admin." });
+    }
+    const cleanNewPin = String(newPin ?? "").trim();
+    const problem = staffPinProblem(record, cleanNewPin, hashPin);
+    if (problem) return res.status(400).json({ success: false, message: problem });
+    record.staffPinHash = hashPin(cleanNewPin);
+    record.staffUpdatedAt = new Date().toISOString();
+    writeSecurityRecord(record);
+    adminSessions.clear(STAFF); // staff log in again with the new PIN
+    res.json({ success: true, hasStaffPin: true, message: "PIN staf disimpan. Staf hanya melihat menu operasional." });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // POST /api/security/reset-pin
 app.post("/api/security/reset-pin", (req, res) => {
   try {
@@ -3470,11 +3518,17 @@ app.post("/api/security/reset-pin", (req, res) => {
       return res.status(403).json({ success: false, message: "Kunci pemulihan master tidak valid." });
     }
 
+    // The staff PIN stays, unless it is 1234: that is now the owner PIN and staff would know it.
+    const previous = (() => { try { return readSecurityRecord(); } catch { return {}; } })();
     const record = {
       pinHash: hashPin("1234"),
       isDefaultPin: true,
       updatedAt: new Date().toISOString(),
     };
+    if (previous.staffPinHash && previous.staffPinHash !== record.pinHash) {
+      record.staffPinHash = previous.staffPinHash;
+      record.staffUpdatedAt = previous.staffUpdatedAt;
+    }
     writeSecurityRecord(record);
     adminSessions.clear();
     pinFailedAttempts = 0;

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Outlet, useNavigate, useLocation } from "react-router";
+import { Navigate, Outlet, useNavigate, useLocation } from "react-router";
+import { canOpenAdminPage, STAFF_HOME } from "../../utils/adminAccess.js";
 import { useSecurity } from "../../context/SecurityContext";
 import { Lock, ArrowLeft, Shield } from "lucide-react";
 import { AdminPinModal } from "./AdminPinModal";
@@ -8,7 +9,7 @@ import { adminThemeClasses, useAdminTheme } from "../../hooks/useAdminTheme";
 
 export function AdminRouteGuard() {
   const { theme } = useAdminTheme();
-  const { isAuthenticated, loading } = useSecurity();
+  const { isAuthenticated, role, loading } = useSecurity();
   const [showPinModal, setShowPinModal] = useState(true);
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,6 +24,8 @@ export function AdminRouteGuard() {
 
   // If already authenticated, allow access to admin routes!
   if (isAuthenticated) {
+    // Staff PIN: only the operational pages; the Dashboard and owner settings send them to Pesan Softcopy.
+    if (!canOpenAdminPage(role, location.pathname)) return <Navigate to={STAFF_HOME} replace />;
     return <Outlet />;
   }
 

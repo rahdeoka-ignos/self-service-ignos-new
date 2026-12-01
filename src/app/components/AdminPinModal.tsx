@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Lock, Delete, X, ShieldAlert, ArrowLeft } from "lucide-react";
 import { useSecurity } from "../../context/SecurityContext";
 import { useNavigate } from "react-router";
+import { adminLandingPath } from "../../utils/adminAccess.js";
 
 interface AdminPinModalProps {
   isOpen: boolean;
@@ -66,7 +67,7 @@ export function AdminPinModal({
           onSuccess();
         } else {
           onClose();
-          navigate(targetPath);
+          navigate(adminLandingPath(result.role, targetPath));
         }
       } else {
         setPin("");

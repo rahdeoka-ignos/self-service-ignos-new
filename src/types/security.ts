@@ -10,6 +10,7 @@ export interface VerifyPinResponse {
   success: boolean;
   message: string;
   token?: string;
+  role?: "owner" | "staff";
   isDefaultPin?: boolean;
   isLockedOut?: boolean;
   remainingSeconds?: number;

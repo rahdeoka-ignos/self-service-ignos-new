@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { OwnerNotifySettings } from "../components/OwnerNotifySettings";
+import { useSecurity } from "../../context/SecurityContext";
 
 const API = "http://localhost:5000";
 const REFRESH_MS = 10_000;
@@ -116,6 +117,7 @@ function BoothCard({ booth, isThis }: { booth: Booth; isThis: boolean }) {
 }
 
 export function AdminBoothStatusPage() {
+  const isStaff = useSecurity().role === "staff";
   usePageTitle("Status Booth");
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -202,7 +204,8 @@ export function AdminBoothStatusPage() {
           ))}
         </div>
 
-        <OwnerNotifySettings />
+        {/* Laporan ke Owner: pairing and settings are the owner's */}
+        {!isStaff && <OwnerNotifySettings />}
       </div>
     </AdminLayout>
   );
