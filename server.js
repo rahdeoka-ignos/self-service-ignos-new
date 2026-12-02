@@ -45,6 +45,7 @@ import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
+import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
 const app = express();
@@ -100,6 +101,10 @@ const PRINTERS_JSON = path.join(DATA_ROOT, "public/printers.json");
 const PRINT_HUB_JSON = path.join(DATA_ROOT, "data/print-hub.json");
 // Laporan ke Owner: notification server URL + this branch's token (per machine, git-ignored).
 const OWNER_NOTIFY_JSON = path.join(DATA_ROOT, "data/owner-notify.json");
+// Transaksi online (backend/transactionSync.js): what this booth already sent, and the server
+// connection a booth (kiosk role) got from its print hub. Both per machine, git-ignored.
+const TRANSACTION_SYNC_JSON = path.join(DATA_ROOT, "data/transaction-sync.json");
+const TRANSACTION_NOTIFY_JSON = path.join(DATA_ROOT, "data/transaction-notify.json");
 const PRINT_HUB_JOBS_DIR = path.join(DATA_ROOT, "storage/print-hub");
 // Branches (cabang): the shared list (tracked, like pricing.json) and the
 // branch of THIS computer (git-ignored, like print-hub.json).
@@ -2407,7 +2412,10 @@ app.post("/api/print-hub/heartbeat", requireHubToken, (req, res) => {
   boothRegistry.report(req.body, req.ip);
   // Pass a renewed license on to kiosks that still have the older one.
   const license = licenseOfferFor(req.body?.licenseExp);
-  res.json({ success: true, ...(license ? { license } : {}) });
+  // Booths send their own transactions to the owner server with this hub's branch connection.
+  const notify = readOwnerNotifyConfig(OWNER_NOTIFY_JSON);
+  const ownerNotify = notify.enabled ? { url: notify.url, token: notify.token } : null;
+  res.json({ success: true, ownerNotify, ...(license ? { license } : {}) });
 });
 
 app.get("/api/print-hub/booths", requireHubToken, (req, res) => {
@@ -2432,6 +2440,38 @@ app.get("/api/booths", async (req, res) => {
 });
 
 // ── Laporan ke Owner (online notifications: Telegram / email) ──────────────
+/** This booth's name as Status Booth and Transaksi show it. */
+function boothName() {
+  let hub = { role: "off" };
+  try { hub = readHubConfig(PRINT_HUB_JSON); } catch { /* standalone */ }
+  return hub.role === "kiosk" ? hub.name : hub.role === "hub" ? "Pusat Print" : activeBranch()?.name || os.hostname();
+}
+
+/** Where this booth sends transactions: its own connection (hub / standalone) or the one its hub passed on. */
+function transactionNotifyConfig() {
+  if (currentHubRole() === "kiosk") {
+    try { return JSON.parse(fs.readFileSync(TRANSACTION_NOTIFY_JSON, "utf8")); } catch { return null; }
+  }
+  const config = readOwnerNotifyConfig(OWNER_NOTIFY_JSON);
+  return config.enabled ? config : null;
+}
+
+/** A booth keeps the owner server connection its hub reports (or drops it when the hub has none). */
+function adoptHubOwnerNotify(ownerNotify) {
+  let current = null;
+  try { current = JSON.parse(fs.readFileSync(TRANSACTION_NOTIFY_JSON, "utf8")); } catch { /* none yet */ }
+  if (!ownerNotify?.url || !ownerNotify?.token) {
+    if (current) {
+      fs.rmSync(TRANSACTION_NOTIFY_JSON, { force: true });
+      console.log("[transaksi] Pusat print tidak tersambung ke server owner; kirim transaksi berhenti.");
+    }
+    return;
+  }
+  if (current?.url === ownerNotify.url && current?.token === ownerNotify.token) return;
+  writeJsonAtomic(TRANSACTION_NOTIFY_JSON, { url: String(ownerNotify.url), token: String(ownerNotify.token) });
+  console.log("[transaksi] Sambungan server owner diterima dari pusat print.");
+}
+
 function currentHubRole() {
   try { return readHubConfig(PRINT_HUB_JSON).role; } catch { return "off"; }
 }
@@ -3651,7 +3691,15 @@ app.listen(5000, () => {
     send: async (hub, report) => {
       const reply = await sendHeartbeat({ hub, report });
       if (reply?.license) adoptOfferedLicense(reply.license, "pusat print");
+      if (reply && "ownerNotify" in reply) adoptHubOwnerNotify(reply.ownerNotify);
     },
+  });
+  // Every booth: send its sessions to the owner server (Transaksi online).
+  startTransactionSync({
+    sync: createTransactionSync(TRANSACTION_SYNC_JSON),
+    getConfig: transactionNotifyConfig,
+    getSessions: () => { try { return readSessions(); } catch { return []; } },
+    getBooth: boothName,
   });
   // Print hub / standalone: report the studio's status to the owner's notification server every minute.
   ownerReporter = startOwnerReporter({

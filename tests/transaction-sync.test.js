@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildTransaction, cleanPhone, createTransactionSync, startTransactionSync, BATCH_SIZE, SYNC_DAYS } from "../backend/transactionSync.js";
+
+const NOW = Date.parse("2026-12-03T07:00:00Z");
+const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tx-sync-")), "state.json");
+const kiosk = (over = {}) => ({
+  id: "KIOSK-1", timestamp: "2026-12-03T05:00:00Z", source: "kiosk", customerName: "Dewa", customerPhone: "6281234567890",
+  peopleCount: 3, joinedBonus: true, makeStory: false, softcopyType: "paid", softcopyCharge: 25000,
+  prints: { regular: 3, bonus: 3, total: 6 }, a4Count: 1, miscAddons: [{ name: "Keychain", qty: 2, price: 15000, photoUrl: "data:image/png;base64,AAAA" }],
+  basePrice: 60000, totalAddonsPrice: 30000, totalPrice: 115000, driveStatus: "ready", driveWebViewLink: "https://drive.google.com/x",
+  files: ["a.jpg"], stagingDir: "KIOSK-1", ...over,
+});
+
+test("a session becomes the record the server expects, without photos or local paths", () => {
+  const tx = buildTransaction(kiosk(), { booth: "Booth 1" });
+  assert.deepEqual(tx, {
+    id: "KIOSK-1", timestamp: "2026-12-03T05:00:00Z", booth: "Booth 1", source: "kiosk", customerName: "Dewa", customerPhone: "6281234567890",
+    peopleCount: 3, coupleMode: false, joinedBonus: true, softcopyType: "paid", softcopyCharge: 25000,
+    prints: { regular: 3, bonus: 3 }, a4Count: 1, addons: [{ name: "Keychain", qty: 2, price: 15000 }],
+    basePrice: 60000, addonsTotal: 30000, totalPrice: 115000, paymentMethod: null, driveStatus: "waiting", driveLink: "https://drive.google.com/x",
+  });
+  const cashier = buildTransaction({ id: "SES-1", timestamp: "2026-12-03T05:00:00Z", source: "cashier", customerName: "Budi", customerPhone: "0812 3456 7890", paymentMethod: "cash", totalPrice: 50000 });
+  assert.equal(cashier.customerPhone, "6281234567890");
+  assert.equal(cashier.softcopyType, null);
+  assert.equal(cashier.driveStatus, null);
+  assert.equal(buildTransaction(kiosk({ customerName: "Customer" })).customerName, null);
+  assert.equal(cleanPhone("021-555"), null);
+});
+
+test("only new or changed sessions are sent, deleted ones are reported once", () => {
+  const sync = createTransactionSync(tmp(), { now: () => NOW });
+  const sessions = [kiosk(), kiosk({ id: "KIOSK-2" }), kiosk({ id: "OLD", timestamp: new Date(NOW - (SYNC_DAYS + 1) * 86_400_000).toISOString() })];
+  let batch = sync.pending(sessions, { booth: "Booth 1" });
+  assert.deepEqual(batch.changed.map((c) => c.tx.id), ["KIOSK-1", "KIOSK-2"]); // too old: not sent
+  sync.markSent(batch);
+  assert.equal(sync.pending(sessions, { booth: "Booth 1" }).changed.length, 0);
+
+  sessions[0] = kiosk({ driveStatus: "uploaded", paymentMethod: "qris" }); // upload done, payment recorded
+  batch = sync.pending(sessions, { booth: "Booth 1" });
+  assert.deepEqual(batch.changed.map((c) => [c.tx.id, c.tx.driveStatus, c.tx.paymentMethod]), [["KIOSK-1", "uploaded", "qris"]]);
+  sync.markSent(batch);
+
+  sessions.splice(1, 1); // KIOSK-2 deleted on the kiosk
+  batch = sync.pending(sessions, { booth: "Booth 1" });
+  assert.deepEqual([batch.changed.length, batch.deleted], [0, ["KIOSK-2"]]);
+  sync.markSent(batch);
+  assert.deepEqual(sync.pending(sessions, { booth: "Booth 1" }).deleted, []);
+});
+
+test("the runner sends batches until done, keeps state only after the server accepts", async () => {
+  const sessions = Array.from({ length: BATCH_SIZE + 5 }, (_, i) => kiosk({ id: `K-${i}` }));
+  const sync = createTransactionSync(tmp(), { now: () => NOW });
+  const sent = [];
+  let fail = true;
+  const send = async ({ config, transactions }) => {
+    assert.equal(config.token, "tok");
+    if (fail) throw new Error("offline");
+    sent.push(transactions.length);
+  };
+  const logs = [];
+  const runner = startTransactionSync({
+    sync, getConfig: () => ({ url: "https://notif.test", token: "tok" }), getSessions: () => sessions, getBooth: () => "Booth 1",
+    send, setRepeat: () => 0, log: { log: (m) => logs.push(m), warn: (m) => logs.push(m) },
+  });
+  await runner.runNow();
+  assert.match(logs[0], /offline/);
+  assert.equal(sync.pending(sessions).changed.length, BATCH_SIZE); // nothing marked as sent
+
+  fail = false;
+  await runner.runNow();
+  assert.deepEqual(sent, [BATCH_SIZE, 5]);
+  assert.equal(sync.pending(sessions, { booth: "Booth 1" }).changed.length, 0);
+  assert.match(logs.at(-1), /kembali normal/);
+});
+
+test("without a server connection nothing is sent", async () => {
+  let called = false;
+  const runner = startTransactionSync({
+    sync: createTransactionSync(tmp()), getConfig: () => null, getSessions: () => [kiosk()], getBooth: () => "x",
+    send: async () => { called = true; }, setRepeat: () => 0,
+  });
+  await runner.runNow();
+  assert.equal(called, false);
+});
