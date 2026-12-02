@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { OwnerNotifySettings } from "../components/OwnerNotifySettings";
+import { ConfigSyncStatus } from "../components/ConfigSyncStatus";
 import { useSecurity } from "../../context/SecurityContext";
 
 const API = "http://localhost:5000";
@@ -206,6 +207,7 @@ export function AdminBoothStatusPage() {
 
         {/* Laporan ke Owner: pairing and settings are the owner's */}
         {!isStaff && <OwnerNotifySettings />}
+        {!isStaff && <ConfigSyncStatus />}
       </div>
     </AdminLayout>
   );

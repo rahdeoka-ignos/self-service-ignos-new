@@ -42,6 +42,7 @@ import { SecurityProvider } from "../context/SecurityContext";
 import { KioskLockoutGuard } from "./components/KioskLockoutGuard";
 import { AdminRouteGuard } from "./components/AdminRouteGuard";
 import { CameraPlugWatcher } from "./components/CameraPlugWatcher";
+import { SettingsReloader } from "./components/SettingsReloader";
 
 function ThemedOutlet({ isAdmin }: { isAdmin: boolean }) {
   const { theme } = useKioskTheme();
@@ -60,6 +61,7 @@ function RootLayout() {
               <ThemedOutlet isAdmin={isAdmin} />
               {!isAdmin && <KioskPrinterAlertModal />}
               {!isAdmin && <KioskLockoutGuard />}
+              {!isAdmin && <SettingsReloader />}
               <CameraPlugWatcher />
             </LicenseProvider>
           </BrandingProvider>

@@ -46,7 +46,8 @@ import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
-import { readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
+import { createConfigSync, startConfigSync } from "./backend/configSync.js";
+import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
 const app = express();
 const adminSessions = createAdminSessions();
@@ -66,6 +67,19 @@ app.use((req, res, next) => {
 app.use(cors({ origin: (origin, done) => done(null, !origin || allowedOrigins.has(origin)), credentials: true }));
 app.use(express.json({ limit: "30mb" }));
 app.use("/api", adminSessions.middleware);
+app.use("/api", (req, res, next) => {
+  if (req.method !== "GET" && /^\/(pricing|branding|kiosk-theme|branches|softcopy-flow)(\/|$)/.test(req.path)) {
+    res.on("finish", () => { if (res.statusCode < 400) configSyncRunner?.runSoon(); });
+  }
+  next();
+});
+
+// Customer screen: reload on Home when settings changed (Pengaturan cloud).
+app.get("/api/config-sync/stamp", (req, res) => res.json({ stamp: settingsStamp }));
+// Admin: when this computer last matched the studio's settings on the owner server.
+app.get("/api/config-sync/status", (req, res) => {
+  res.json({ connected: Boolean(transactionNotifyConfig()), ...(configSync ? configSync.status() : { lastSyncAt: null, lastError: null, versions: {} }) });
+});
 
 let cameraImporter;
 let manualUploadBusy = false;
@@ -105,6 +119,12 @@ const OWNER_NOTIFY_JSON = path.join(DATA_ROOT, "data/owner-notify.json");
 // connection a booth (kiosk role) got from its print hub. Both per machine, git-ignored.
 const TRANSACTION_SYNC_JSON = path.join(DATA_ROOT, "data/transaction-sync.json");
 const TRANSACTION_NOTIFY_JSON = path.join(DATA_ROOT, "data/transaction-notify.json");
+// Pengaturan cloud (backend/configSync.js): which server version of each setting this computer has.
+const CONFIG_SYNC_JSON = path.join(DATA_ROOT, "data/config-sync.json");
+let configSyncRunner = null;
+let configSync = null;
+// Changes when settings arrive from the server; the customer screen reloads on Home when it does.
+let settingsStamp = Date.now();
 const PRINT_HUB_JOBS_DIR = path.join(DATA_ROOT, "storage/print-hub");
 // Branches (cabang): the shared list (tracked, like pricing.json) and the
 // branch of THIS computer (git-ignored, like print-hub.json).
@@ -3694,6 +3714,42 @@ app.listen(5000, () => {
       if (reply && "ownerNotify" in reply) adoptHubOwnerNotify(reply.ownerNotify);
     },
   });
+  // Every booth: same settings as the rest of the studio (Pengaturan cloud).
+  const fileTime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } };
+  const logoDir = path.join(DATA_ROOT, "public/img/branding");
+  configSync = createConfigSync({
+    stateFile: CONFIG_SYNC_JSON,
+    booth: boothName,
+    docs: {
+      pricing: { read: readPricing, write: writePricing, mtime: () => fileTime(PRICING_JSON) },
+      branding: { read: readBranding, write: writeBranding, mtime: () => fileTime(BRANDING_JSON) },
+      kiosk_theme: { read: readKioskTheme, write: writeKioskTheme, mtime: () => fileTime(KIOSK_THEME_JSON) },
+      branches: {
+        read: () => readBranches(BRANCHES_JSON, readBranding()),
+        write: (data) => {
+          if (!Array.isArray(data?.branches)) throw new Error("Daftar cabang dari server tidak valid.");
+          writeBranches(BRANCHES_JSON, data);
+        },
+        mtime: () => fileTime(BRANCHES_JSON),
+      },
+      softcopy_flow: {
+        read: () => readSoftcopyFlow(SOFTCOPY_FLOW_JSON),
+        write: (data) => writeJsonAtomic(SOFTCOPY_FLOW_JSON, parseSoftcopyFlow(data)),
+        mtime: () => fileTime(SOFTCOPY_FLOW_JSON),
+      },
+    },
+    assets: {
+      has: (name) => fs.existsSync(path.join(logoDir, name)),
+      read: (name) => fs.readFileSync(path.join(logoDir, name)),
+      write: (name, buf) => { fs.mkdirSync(logoDir, { recursive: true }); fs.writeFileSync(path.join(logoDir, name), buf); },
+    },
+  });
+  const syncWithStamp = { ...configSync, syncOnce: async (api) => {
+    const changes = await configSync.syncOnce(api);
+    if (changes.some((c) => /diperbarui|digabung/.test(c))) settingsStamp = Date.now();
+    return changes;
+  } };
+  configSyncRunner = startConfigSync({ sync: syncWithStamp, getConfig: transactionNotifyConfig });
   // Every booth: send its sessions to the owner server (Transaksi online).
   startTransactionSync({
     sync: createTransactionSync(TRANSACTION_SYNC_JSON),

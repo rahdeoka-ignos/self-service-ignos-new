@@ -14,6 +14,8 @@ const publicRoutes = new Set([
   "POST /save-print", "POST /upload-session-gdrive",
   // Alur Softcopy: the kiosk reads the flow and sends a just-finished session's link (checks in server.js).
   "GET /softcopy-flow", "POST /softcopy/send",
+  // Pengaturan cloud: the customer screen checks whether settings changed (a number only).
+  "GET /config-sync/stamp",
   // Print hub routes check their own shared token (backend/printHub.js).
   "POST /print-hub/jobs", "GET /print-hub/status", "POST /print-hub/cancel-jobs",
   "POST /print-hub/heartbeat", "GET /print-hub/booths",
