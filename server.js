@@ -47,6 +47,7 @@ import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync } from "./backend/configSync.js";
+import { revealFile } from "./backend/revealFile.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
 const app = express();
@@ -2601,6 +2602,28 @@ app.get("/api/print-log/:id/thumb", async (req, res) => {
     res.set("Cache-Control", "private, max-age=600").type("jpeg").send(thumb);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// The print file itself, full size ("Lihat"): images and PDFs open in a new window.
+app.get("/api/print-log/:id/file", (req, res) => {
+  const entry = printLog.get(req.params.id);
+  const filePath = entry && findPrintFiles(printFileDirs()).get(entry.filename);
+  if (!filePath) return res.status(404).json({ success: false, error: "File cetak sudah tidak ada di komputer ini." });
+  res.set("Cache-Control", "private, no-store");
+  res.sendFile(filePath, { headers: { "Content-Disposition": `inline; filename="${path.basename(filePath).replace(/"/g, "")}"` } });
+});
+
+// "Tunjukkan di folder": File Explorer / Finder opens on THIS computer with the file selected.
+app.post("/api/print-log/:id/reveal", (req, res) => {
+  const entry = printLog.get(req.params.id);
+  const filePath = entry && findPrintFiles(printFileDirs()).get(entry.filename);
+  if (!filePath) return res.status(404).json({ success: false, error: "File cetak sudah tidak ada di komputer ini." });
+  try {
+    revealFile(filePath);
+    res.json({ success: true, computer: os.hostname(), folder: path.dirname(filePath) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: `Folder tidak bisa dibuka: ${err.message}` });
   }
 });
 

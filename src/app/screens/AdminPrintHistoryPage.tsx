@@ -1,7 +1,7 @@
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { useEffect, useState } from "react";
-import { FileText, Minus, Plus, Printer, RefreshCw, X } from "lucide-react";
+import { Eye, FileText, FolderOpen, Minus, Plus, Printer, RefreshCw, X } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { usePageTitle } from "../../hooks/usePageTitle";
 
@@ -124,6 +124,35 @@ export function AdminPrintHistoryPage() {
     load(tab);
   }, [tab]);
 
+  // "Lihat": the print file full size in a new window (works from any device that opens this admin).
+  const viewFile = async (entry: Entry) => {
+    try {
+      const res = await fetch(`${API}/api/print-log/${entry.id}/file`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Server menolak (HTTP ${res.status}).`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const win = window.open(url, "_blank");
+      if (!win) notify.warning("Jendela Diblokir", "Izinkan pop-up untuk halaman admin ini, lalu klik Lihat lagi.");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      notify.error("File Tidak Bisa Dibuka", err);
+    }
+  };
+
+  // "Tunjukkan di folder": File Explorer / Finder on the kiosk computer, with the file selected.
+  const revealInFolder = async (entry: Entry) => {
+    try {
+      const res = await fetch(`${API}/api/print-log/${entry.id}/reveal`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.success) throw new Error(body.error || `Server menolak (HTTP ${res.status}).`);
+      notify.success("Folder Dibuka", `File Explorer terbuka di komputer ${body.computer}.`);
+    } catch (err) {
+      notify.error("Folder Tidak Bisa Dibuka", err);
+    }
+  };
+
   const openReprint = (entry: Entry) => {
     setTarget(entry);
     setCopies(entry.copies && entry.copies > 0 ? entry.copies : 1);
@@ -225,16 +254,28 @@ export function AdminPrintHistoryPage() {
                       </span>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openReprint(e)}
-                    disabled={!e.fileAvailable}
-                    title={e.fileAvailable ? "Cetak ulang file ini" : "File sudah dihapus (melewati masa simpan arsip)"}
-                    className={`${secondaryButton} shrink-0`}
-                  >
-                    <Printer size={13} />
-                    {e.fileAvailable ? "Cetak Ulang" : "File sudah dihapus"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {e.fileAvailable && (
+                      <>
+                        <button type="button" onClick={() => viewFile(e)} title="Lihat file cetak ukuran penuh" className={secondaryButton}>
+                          <Eye size={13} /> Lihat
+                        </button>
+                        <button type="button" onClick={() => revealInFolder(e)} title="Buka File Explorer / Finder di komputer kiosk ini, dengan file ini terpilih" className={secondaryButton}>
+                          <FolderOpen size={13} /> Tunjukkan di folder
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openReprint(e)}
+                      disabled={!e.fileAvailable}
+                      title={e.fileAvailable ? "Cetak ulang file ini" : "File sudah dihapus (melewati masa simpan arsip)"}
+                      className={secondaryButton}
+                    >
+                      <Printer size={13} />
+                      {e.fileAvailable ? "Cetak Ulang" : "File sudah dihapus"}
+                    </button>
+                  </div>
                 </div>
               );
             })}

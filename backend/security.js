@@ -39,6 +39,7 @@ const staffRoutes = [
   /^(PUT|DELETE) \/paper-stock\/[^/]+$/,
   // Riwayat Cetak
   "GET /print-log", /^GET \/print-log\/[^/]+\/thumb$/, /^POST \/print-log\/[^/]+\/reprint$/,
+  /^GET \/print-log\/[^/]+\/file$/, /^POST \/print-log\/[^/]+\/reveal$/,
   // Status Booth
   "GET /booths",
 ];
