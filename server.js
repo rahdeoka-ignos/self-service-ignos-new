@@ -24,6 +24,7 @@ import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./
 import { createBoothRegistry, summarizeBoothSessions, startHeartbeat } from "./backend/boothStatus.js";
 import { readOwnerNotifyConfig, writeOwnerNotifyConfig, buildOwnerNotifyConfig, publicOwnerNotifyConfig, buildOwnerReport, sendOwnerReport, startOwnerReporter, pairWithLicense, DEFAULT_NOTIFY_URL } from "./backend/ownerReport.js";
 import { verifyLicenseKey as verifyLicenseKeyWith, chooseNewerLicense, installedLicenseExp } from "./backend/license.js";
+import { LICENSE_PUBLIC_KEY } from "./backend/licensePublicKey.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
@@ -3096,7 +3097,7 @@ app.post("/api/branding/logo", uploadBrandingLogo.single("logo"), (req, res) => 
 // POCIP RENTAL LICENSE SYSTEM (B2B Offline Cryptographic Verification)
 // ─────────────────────────────────────────────────────────────
 const LICENSE_FILE = path.join(DATA_ROOT, "data/license.json");
-const LICENSE_SECRET = process.env.POCIP_LICENSE_SECRET || "pocip-02c1e6926bed3cb654f279816905a04b519539aeb2d54cea";
+// Licenses are signed by the notification server; this computer only holds the public key.
 const VENDOR_SUPPORT_PHONE = process.env.POCIP_VENDOR_PHONE || process.env.IGNOS_VENDOR_PHONE || "6281234567890";
 
 function readLicenseRecord() {
@@ -3122,12 +3123,12 @@ function writeLicenseRecord(record) {
 }
 
 function verifyLicenseKey(keyStr) {
-  return verifyLicenseKeyWith(keyStr, LICENSE_SECRET);
+  return verifyLicenseKeyWith(keyStr, LICENSE_PUBLIC_KEY);
 }
 
 /** Expiry (ms) of this computer's valid license, or null. */
 function currentLicenseExp() {
-  return installedLicenseExp(readLicenseRecord(), LICENSE_SECRET);
+  return installedLicenseExp(readLicenseRecord(), LICENSE_PUBLIC_KEY);
 }
 
 /**
@@ -3136,7 +3137,7 @@ function currentLicenseExp() {
  */
 function adoptOfferedLicense(key, source) {
   if (!key) return false;
-  const record = chooseNewerLicense({ current: readLicenseRecord(), offeredKey: key, secret: LICENSE_SECRET, source });
+  const record = chooseNewerLicense({ current: readLicenseRecord(), offeredKey: key, publicKey: LICENSE_PUBLIC_KEY, source });
   if (!record) return false;
   writeLicenseRecord(record);
   console.log(`[license] Lisensi diperpanjang otomatis dari ${source}: berlaku sampai ${new Date(record.expiresAt).toLocaleDateString("id-ID")}.`);
