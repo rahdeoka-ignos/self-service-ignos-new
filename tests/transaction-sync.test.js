@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildTransaction, cleanPhone, createTransactionSync, startTransactionSync, BATCH_SIZE, SYNC_DAYS } from "../backend/transactionSync.js";
+import { buildTransaction, cleanPhone, createTransactionSync, startTransactionSync, targetOf, BATCH_SIZE, SYNC_DAYS } from "../backend/transactionSync.js";
 
 const NOW = Date.parse("2026-12-03T07:00:00Z");
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tx-sync-")), "state.json");
@@ -51,6 +51,27 @@ test("only new or changed sessions are sent, deleted ones are reported once", ()
   assert.deepEqual(sync.pending(sessions, { booth: "Booth 1" }).deleted, []);
 });
 
+test("moving to another server (or a new branch token) sends every session again", () => {
+  const file = tmp();
+  const sync = createTransactionSync(file, { now: () => NOW });
+  const sessions = [kiosk(), kiosk({ id: "KIOSK-2" })];
+  const local = targetOf({ url: "http://localhost:8000/", token: "dev" });
+  const online = targetOf({ url: "https://notif.example.com", token: "prod" });
+  assert.equal(local, targetOf({ url: "http://localhost:8000", token: "dev" })); // trailing slash does not matter
+  sync.markSent(sync.pending(sessions, { target: local }));
+  assert.equal(sync.pending(sessions, { target: local }).changed.length, 0);
+
+  const batch = sync.pending(sessions, { target: online });
+  assert.deepEqual([batch.changed.map((c) => c.tx.id), batch.deleted], [["KIOSK-1", "KIOSK-2"], []]);
+  sync.markSent(batch);
+  assert.equal(sync.pending(sessions, { target: online }).changed.length, 0);
+  assert.ok(!fs.readFileSync(file, "utf8").includes("prod")); // the token itself is never stored
+
+  // state written before targets existed belongs to no server: sent again once
+  fs.writeFileSync(file, JSON.stringify({ sent: { "KIOSK-1": "x", "KIOSK-2": "y" } }));
+  assert.equal(sync.pending(sessions, { target: online }).changed.length, 2);
+});
+
 test("the runner sends batches until done, keeps state only after the server accepts", async () => {
   const sessions = Array.from({ length: BATCH_SIZE + 5 }, (_, i) => kiosk({ id: `K-${i}` }));
   const sync = createTransactionSync(tmp(), { now: () => NOW });
@@ -73,7 +94,8 @@ test("the runner sends batches until done, keeps state only after the server acc
   fail = false;
   await runner.runNow();
   assert.deepEqual(sent, [BATCH_SIZE, 5]);
-  assert.equal(sync.pending(sessions, { booth: "Booth 1" }).changed.length, 0);
+  const target = targetOf({ url: "https://notif.test", token: "tok" });
+  assert.equal(sync.pending(sessions, { booth: "Booth 1", target }).changed.length, 0);
   assert.match(logs.at(-1), /kembali normal/);
 });
 

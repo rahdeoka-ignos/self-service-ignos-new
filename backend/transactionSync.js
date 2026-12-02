@@ -63,19 +63,25 @@ export function buildTransaction(s, { booth = null } = {}) {
 
 const hashOf = (tx) => crypto.createHash("sha256").update(JSON.stringify(tx)).digest("hex").slice(0, 24);
 
+/** Which server (and branch token) the sync state belongs to; the token itself is not stored. */
+export const targetOf = (config) =>
+  crypto.createHash("sha256").update(`${String(config.url).replace(/\/+$/, "")}\n${config.token}`).digest("hex").slice(0, 24);
+
 export function createTransactionSync(file, { now = Date.now } = {}) {
-  const read = () => {
+  // `sent` only describes the server it was sent to (`target`). Another server (moved from a test
+  // server, reconnected with a new branch token) starts empty, so every session is sent again.
+  const read = (target) => {
+    let state = null;
     try {
-      const state = JSON.parse(fs.readFileSync(file, "utf8"));
-      return state && typeof state.sent === "object" ? state : { sent: {} };
-    } catch {
-      return { sent: {} };
-    }
+      state = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {}
+    if (!state || typeof state.sent !== "object" || state.target !== target) return { target, sent: {} };
+    return state;
   };
   return {
     /** What has to be sent now: changed/new records (at most BATCH_SIZE) and deleted ids. */
-    pending(sessions, { booth } = {}) {
-      const { sent } = read();
+    pending(sessions, { booth, target } = {}) {
+      const { sent } = read(target);
       const since = now() - SYNC_DAYS * 86_400_000;
       const current = new Map();
       const changed = [];
@@ -88,11 +94,11 @@ export function createTransactionSync(file, { now = Date.now } = {}) {
       }
       const all = new Set(sessions.map((s) => s?.id && String(s.id)));
       const deleted = Object.keys(sent).filter((id) => !all.has(id));
-      return { changed: changed.slice(0, BATCH_SIZE), deleted: deleted.slice(0, BATCH_SIZE), more: changed.length > BATCH_SIZE };
+      return { target, changed: changed.slice(0, BATCH_SIZE), deleted: deleted.slice(0, BATCH_SIZE), more: changed.length > BATCH_SIZE };
     },
     /** Remember what the server accepted. */
-    markSent({ changed, deleted }) {
-      const state = read();
+    markSent({ target, changed, deleted }) {
+      const state = read(target);
       for (const { tx, hash } of changed) state.sent[tx.id] = hash;
       for (const id of deleted) delete state.sent[id];
       writeJsonAtomic(file, state);
@@ -126,7 +132,7 @@ export function startTransactionSync({ sync, getConfig, getSessions, getBooth, s
       const config = getConfig();
       if (!config?.url || !config?.token) return;
       for (let round = 0; round < 20; round++) {
-        const batch = sync.pending(getSessions(), { booth: getBooth() });
+        const batch = sync.pending(getSessions(), { booth: getBooth(), target: targetOf(config) });
         if (!batch.changed.length && !batch.deleted.length) break;
         await send({ config, transactions: batch.changed.map((c) => c.tx), deleted: batch.deleted });
         sync.markSent(batch);
