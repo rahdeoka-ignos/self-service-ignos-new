@@ -7,7 +7,7 @@ import { Navigation } from "../../components/Navigation";
 import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
 import { SlotImage } from "../../components/SlotImage";
 import type { KeychainOrder } from "./Keychainoptions";
-import { generatePrintKeychain } from "../../../utils/printKeychain";
+import { generatePrintKeychain, printKotakPlastikSheets } from "../../../utils/printKeychain";
 import { preloadGallery, subscribeToProgress, type PreloadProgress } from "../../../utils/photoPreloader";
 
 // Expand orders jadi flat list slot
@@ -166,12 +166,17 @@ export function KeychainArrangement() {
   const handlePrint = async () => {
     try {
       setPrinting(true);
+      // Kotak plastik (bolak-balik): all keychains of this order as pairs on 4R sheets, 5 per sheet.
+      const kotakPlastik = slots.filter((s) => s.orderId === "kotak-plastik" && filledSlots[s.globalIndex]);
+      if (kotakPlastik.length > 0) {
+        await printKotakPlastikSheets(
+          kotakPlastik.map((s) => ({ photoUrl: filledSlots[s.globalIndex], transform: transforms[s.globalIndex] })),
+          { uiSlotW: uiSlotSize?.w, uiSlotH: (uiSlotSize?.h ?? 0) * 0.92 }, // photo area: 92% of the slot, above the name strip
+        );
+      }
       for (const slot of slots) {
-        if (!filledSlots[slot.globalIndex]) continue;
-        const isKotakPlastik = slot.orderId === "kotak-plastik";
-        const effectiveSlotH = isKotakPlastik
-          ? (uiSlotSize?.h ?? 0) * 0.92
-          : uiSlotSize?.h;
+        if (!filledSlots[slot.globalIndex] || slot.orderId === "kotak-plastik") continue;
+        const effectiveSlotH = uiSlotSize?.h;
         await generatePrintKeychain(filledSlots[slot.globalIndex], {
           transform: transforms[slot.globalIndex],
           uiSlotW: uiSlotSize?.w,
@@ -191,7 +196,7 @@ export function KeychainArrangement() {
   const getSlotAspectRatio = (orderId: string) => {
     switch (orderId) {
       case "kotak-plastik":
-        return "633/1023";
+        return "614/1004"; // 2.60 × 4.25cm
       case "kotak-metal":
         return "661/709";
       case "oval-metal":

@@ -23,10 +23,18 @@ const KOTAK_METAL_W = 661; // 2.8cm × 236dpi
 const KOTAK_METAL_H = 709; // 3.0cm × 236dpi
 
 // ─────────────────────────────────────────
-// Kotak Plastik: 2.68cm x 4.33cm @ 600 DPI
+// Kotak Plastik (bolak-balik): one piece 2.60cm × 4.25cm @ 600 DPI, the size the studio's Word
+// template prints. Each keychain is a pair: the same piece twice (front and back), touching.
+// Per order, all pairs go on 4R sheets (10.16 × 15.24cm), max 5 pairs per sheet, laid sideways.
 // ─────────────────────────────────────────
-const KOTAK_PLASTIK_W = 633; // 2.68cm × 236dpi
-const KOTAK_PLASTIK_H = 1023; // 4.33cm × 236dpi
+const DPI = 600;
+const cm = (v: number) => Math.round((v / 2.54) * DPI);
+const KOTAK_PLASTIK_W = cm(2.6); // 614
+const KOTAK_PLASTIK_H = cm(4.25); // 1004
+export const KOTAK_PLASTIK_PAIRS_PER_SHEET = 5;
+const SHEET_4R_W = 2400; // 10.16cm @ 600 DPI, same canvas as the 4R photo print
+const SHEET_4R_H = 3600; // 15.24cm
+const SHEET_ROW_GAP = cm(0.3); // room to cut between pairs
 
 // ─────────────────────────────────────────
 // Default keychain: square 1000x1000px
@@ -54,102 +62,10 @@ export async function generatePrintKeychain(
   // KOTAK PLASTIK layout
   // ─────────────────────────────────────────
   if (keychainType === "kotak-plastik") {
-    const W = KOTAK_PLASTIK_W;
-    const H = KOTAK_PLASTIK_H;
-
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d")!;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-
-    // Background putih
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, W, H);
-
-    // Border tipis
-    ctx.strokeStyle = "#000000";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, W - 2, H - 2);
-
-    // Area foto: atas, sisakan bawah untuk teks
-    // Teks area = ~15% dari total tinggi
-    const textAreaH = Math.round(H * 0.08);
-    const photoAreaH = H - textAreaH;
-    const photoAreaW = W;
-
-    // Draw foto (object-cover di photo area)
-    const img = await loadImage(photoUrl);
-    const imgAspect = img.width / img.height;
-    const frameAspect = photoAreaW / photoAreaH;
-
-    let drawW: number, drawH: number;
-    if (imgAspect > frameAspect) {
-      drawH = photoAreaH;
-      drawW = imgAspect * photoAreaH;
-    } else {
-      drawW = photoAreaW;
-      drawH = photoAreaW / imgAspect;
-    }
-
-    const ratioX = options.uiSlotW ? photoAreaW / options.uiSlotW : 1;
-    const ratioY = options.uiSlotH ? photoAreaH / options.uiSlotH : 1;
-
-    const scaledW = drawW * transform.scale;
-    const scaledH = drawH * transform.scale;
-
-    const drawX = (photoAreaW - scaledW) / 2 + transform.x * ratioX;
-    const drawY = (photoAreaH - scaledH) / 2 + transform.y * ratioY;
-
-    // Clip ke area foto
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, photoAreaW, photoAreaH);
-    ctx.clip();
-    ctx.drawImage(img, drawX, drawY, scaledW, scaledH);
-    ctx.restore();
-
-    // Garis pemisah antara foto dan teks
-    ctx.strokeStyle = "#000000";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, photoAreaH);
-    ctx.lineTo(W, photoAreaH);
-    ctx.stroke();
-
-    // Teks "IGNOS STUDIO"
-    const fontSize = Math.round(textAreaH * 0.8);
-    ctx.fillStyle = "#000000";
-    ctx.font = `900 ${fontSize}px Arial, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("IGNOS STUDIO", W / 2, photoAreaH + textAreaH / 2);
-
-    // Export
-    const blob: Blob = await new Promise((resolve, reject) =>
-      canvas.toBlob(
-        (b) => {
-          if (!b) reject("Failed to generate image");
-          else resolve(b);
-        },
-        "image/png",
-        1,
-      ),
-    );
-
-    const url = URL.createObjectURL(blob);
-    if (options.preview) return url;
-
-    const formData = new FormData();
-    formData.append("file", blob, `keychain-kotak-plastik-${Date.now()}.png`);
-    await fetch(
-      "http://localhost:5000/api/save-print?printProfile=keychain-kotak-plastik",
-      {
-        method: "POST",
-        body: formData,
-      },
-    );
+    const piece = await drawKotakPlastikPiece(photoUrl, transform, options.uiSlotW, options.uiSlotH);
+    if (options.preview) return URL.createObjectURL(await canvasToPng(piece));
+    // Printed on its own (one keychain): a 4R sheet with one pair.
+    await printKotakPlastikSheets([{ photoUrl, transform }], { uiSlotW: options.uiSlotW, uiSlotH: options.uiSlotH });
     return;
   }
 
@@ -445,4 +361,143 @@ export async function generatePrintKeychain(
       body: formData,
     },
   );
+}
+
+// ─────────────────────────────────────────
+// Kotak Plastik helpers
+// ─────────────────────────────────────────
+const loadImageEl = (src: string): Promise<HTMLImageElement> =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.referrerPolicy = "no-referrer";
+    img.src = src;
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+  });
+
+const canvasToPng = (canvas: HTMLCanvasElement): Promise<Blob> =>
+  new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Gambar keychain gagal dibuat."))), "image/png", 1));
+
+/** One keychain face: photo on top, studio name strip at the bottom, thin border. */
+async function drawKotakPlastikPiece(photoUrl: string, transform: SlotTransform, uiSlotW?: number, uiSlotH?: number): Promise<HTMLCanvasElement> {
+  const W = KOTAK_PLASTIK_W;
+  const H = KOTAK_PLASTIK_H;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, W, H);
+
+  // Studio name strip: 8% of the height, like the kiosk preview.
+  const textAreaH = Math.round(H * 0.08);
+  const photoAreaH = H - textAreaH;
+  const photoAreaW = W;
+
+  const img = await loadImageEl(photoUrl);
+  const imgAspect = img.width / img.height;
+  const frameAspect = photoAreaW / photoAreaH;
+  let drawW: number, drawH: number;
+  if (imgAspect > frameAspect) {
+    drawH = photoAreaH;
+    drawW = imgAspect * photoAreaH;
+  } else {
+    drawW = photoAreaW;
+    drawH = photoAreaW / imgAspect;
+  }
+  // The customer's zoom / position from the arrangement screen, scaled to print pixels.
+  const ratioX = uiSlotW ? photoAreaW / uiSlotW : 1;
+  const ratioY = uiSlotH ? photoAreaH / uiSlotH : 1;
+  const scaledW = drawW * transform.scale;
+  const scaledH = drawH * transform.scale;
+  const drawX = (photoAreaW - scaledW) / 2 + transform.x * ratioX;
+  const drawY = (photoAreaH - scaledH) / 2 + transform.y * ratioY;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, photoAreaW, photoAreaH);
+  ctx.clip();
+  ctx.drawImage(img, drawX, drawY, scaledW, scaledH);
+  ctx.restore();
+
+  const line = Math.max(2, Math.round(DPI / 150)); // ~0.17mm
+  ctx.strokeStyle = "#000000";
+  ctx.lineWidth = line;
+  ctx.beginPath();
+  ctx.moveTo(0, photoAreaH);
+  ctx.lineTo(W, photoAreaH);
+  ctx.stroke();
+  ctx.strokeRect(line / 2, line / 2, W - line, H - line);
+
+  ctx.fillStyle = "#000000";
+  ctx.font = `900 ${Math.round(textAreaH * 0.8)}px Arial, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("IGNOS STUDIO", W / 2, photoAreaH + textAreaH / 2);
+  return canvas;
+}
+
+/**
+ * Where each pair goes on a 4R sheet: pieces laid sideways (4.25 × 2.60cm), the two faces of a
+ * pair side by side and touching, one pair per row, 3mm between rows, centred on the sheet.
+ */
+export function kotakPlastikSheetLayout(pairs: number) {
+  const pieceW = KOTAK_PLASTIK_H; // sideways
+  const pieceH = KOTAK_PLASTIK_W;
+  const rows = Math.min(pairs, KOTAK_PLASTIK_PAIRS_PER_SHEET);
+  const fullH = KOTAK_PLASTIK_PAIRS_PER_SHEET * pieceH + (KOTAK_PLASTIK_PAIRS_PER_SHEET - 1) * SHEET_ROW_GAP;
+  const x0 = Math.round((SHEET_4R_W - 2 * pieceW) / 2);
+  const y0 = Math.round((SHEET_4R_H - fullH) / 2); // same place as on a full sheet, so cutting is always the same
+  return Array.from({ length: rows }, (_, r) => ({
+    front: { x: x0, y: y0 + r * (pieceH + SHEET_ROW_GAP) },
+    back: { x: x0 + pieceW, y: y0 + r * (pieceH + SHEET_ROW_GAP) },
+    w: pieceW,
+    h: pieceH,
+  }));
+}
+
+/**
+ * Prints the kotak plastik keychains of one order: every keychain as a pair on 4R sheets, at most
+ * 5 pairs per sheet (more keychains → more sheets). Printer profile: "Keychain Kotak Plastik".
+ */
+export async function printKotakPlastikSheets(
+  items: { photoUrl: string; transform?: SlotTransform }[],
+  { uiSlotW, uiSlotH }: { uiSlotW?: number; uiSlotH?: number } = {},
+): Promise<void> {
+  const stamp = Date.now();
+  let firstError: unknown = null; // every sheet is saved even when the printer refuses one
+  for (let start = 0, sheet = 1; start < items.length; start += KOTAK_PLASTIK_PAIRS_PER_SHEET, sheet++) {
+    const chunk = items.slice(start, start + KOTAK_PLASTIK_PAIRS_PER_SHEET);
+    const canvas = document.createElement("canvas");
+    canvas.width = SHEET_4R_W;
+    canvas.height = SHEET_4R_H;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, SHEET_4R_W, SHEET_4R_H);
+    const slots = kotakPlastikSheetLayout(chunk.length);
+    for (let i = 0; i < chunk.length; i++) {
+      const piece = await drawKotakPlastikPiece(chunk[i].photoUrl, chunk[i].transform || { scale: 1, x: 0, y: 0 }, uiSlotW, uiSlotH);
+      for (const at of [slots[i].front, slots[i].back]) {
+        // Sideways: the top of the photo points left.
+        ctx.save();
+        ctx.translate(at.x, at.y + slots[i].h);
+        ctx.rotate(-Math.PI / 2);
+        ctx.drawImage(piece, 0, 0);
+        ctx.restore();
+      }
+    }
+    const formData = new FormData();
+    formData.append("file", await canvasToPng(canvas), `keychain-kotak-plastik-${stamp}-lembar${sheet}.png`);
+    try {
+      await fetch(`http://localhost:5000/api/save-print?printProfile=keychain-kotak-plastik&label=${encodeURIComponent(`keychain-kotak-plastik-${chunk.length}-pasang`)}`, {
+        method: "POST",
+        body: formData,
+      });
+    } catch (err) {
+      firstError ??= err;
+    }
+  }
+  if (firstError) throw firstError;
 }
