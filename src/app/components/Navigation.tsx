@@ -8,6 +8,7 @@ import { useKioskTheme } from "../../context/KioskThemeContext";
 import { CameraImportModal } from "./CameraImportModal";
 
 import { WosetArtwork, type WosetScene } from "./WosetArtwork";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 interface NavigationProps {
   currentStep: number;
@@ -25,7 +26,7 @@ export function Navigation({
   const [cameraImportOpen, setCameraImportOpen] = useState(false);
 
   let illustrated = false;
-  let studioName = "IGNOS STUDIO";
+  let studioName = FALLBACK_STUDIO_NAME;
   let logoUrl = "";
   try {
     const { theme } = useKioskTheme();

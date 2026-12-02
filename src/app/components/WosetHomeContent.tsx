@@ -1,5 +1,6 @@
 import { isIllustratedPack } from "../../utils/illustratedTheme";
 import type { KioskThemeConfig } from "../../types/kioskTheme";
+import { shortStudioName } from "../../utils/studioIdentity";
 import { WosetChoiceCard } from "./WosetChoiceCard";
 import { WosetArtwork } from "./WosetArtwork";
 
@@ -10,6 +11,7 @@ export function WosetHomeContent({ theme, onSelectService, onStaffImport }: {
 }) {
   const artPack = isIllustratedPack(theme.assetPack) ? theme.assetPack : undefined;
   const riso = theme.assetPack === "riso-zine";
+  const shortName = shortStudioName(theme.studioName);
   return (
     <div className="illustrated-home mx-auto flex min-h-[calc(100dvh-48px)] w-full max-w-[1280px] flex-col">
       <header className="flex items-center justify-between gap-4 text-sm">
@@ -21,7 +23,7 @@ export function WosetHomeContent({ theme, onSelectService, onStaffImport }: {
       </header>
 
       <div className="flex flex-1 flex-col items-center justify-center pb-6 pt-10 text-center">
-        <p className="mb-2 text-xs uppercase tracking-[0.2em]">{riso ? "Ignos Photo Club / Vol. 01" : "Selamat datang di dunia Ignos"}</p>
+        <p className="mb-2 text-xs uppercase tracking-[0.2em]">{riso ? `${shortName} Photo Club / Vol. 01` : `Selamat datang di dunia ${shortName}`}</p>
         <h1 className="woset-display max-w-[780px] text-[42px] font-bold leading-[1.05] sm:text-[60px]">{theme.homeHeadline}</h1>
         <p className="mt-3 max-w-[560px] text-[15px] leading-6 opacity-75">{theme.homeSubheadline}</p>
         <WosetArtwork scene="welcome" pack={artPack} className="mt-3 h-[min(34vh,340px)] min-h-[190px] w-full max-w-[760px]" />

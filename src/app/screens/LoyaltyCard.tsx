@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Check } from "lucide-react";
+import { useBranding } from "../../context/BrandingContext";
+import { memberCodePrefix, socialLine, studioNameOr } from "../../utils/studioIdentity";
 
 const CARD_W = 1004;
 const CARD_H = 626;
@@ -28,8 +30,8 @@ const MONTHS_ID = [
   "Desember",
 ];
 
-function formatId(n) {
-  return "IGNOS/CUST-" + String(n).padStart(3, "0");
+function formatId(n, studioName) {
+  return memberCodePrefix(studioName) + "/CUST-" + String(n).padStart(3, "0");
 }
 
 function draw4Star(ctx, cx, cy, size) {
@@ -75,7 +77,7 @@ function draw4Star(ctx, cx, cy, size) {
   ctx.restore();
 }
 
-function drawCardToCanvas(canvas, { counter, checkedRewards, rewardDates }) {
+function drawCardToCanvas(canvas, { counter, checkedRewards, rewardDates, studioName, socials }) {
   canvas.width = CARD_W;
   canvas.height = CARD_H;
   const ctx = canvas.getContext("2d");
@@ -112,7 +114,7 @@ function drawCardToCanvas(canvas, { counter, checkedRewards, rewardDates }) {
   ctx.fillStyle = "#000";
   ctx.font = "bold 26px 'Times New Roman', Georgia, serif";
   ctx.textAlign = "center";
-  ctx.fillText(formatId(counter), CARD_W / 2, 180);
+  ctx.fillText(formatId(counter, studioName), CARD_W / 2, 180);
 
   const circleR = 70;
   const cols = 3;
@@ -223,16 +225,14 @@ function drawCardToCanvas(canvas, { counter, checkedRewards, rewardDates }) {
   ctx.fillStyle = "#000";
   ctx.font = "bold 28px 'Times New Roman', Georgia, serif";
   ctx.textAlign = "center";
-  ctx.fillText("IGNOS STUDIO", CARD_W / 2, footerY + 26);
+  ctx.fillText(studioName.toUpperCase(), CARD_W / 2, footerY + 26);
 
-  ctx.fillStyle = "#777";
-  ctx.font = "15px Arial, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(
-    "instagram : @ignos.studio  |  tiktok : @ignosstudio  |  website : ignosstudio.com",
-    CARD_W / 2,
-    footerY + 50,
-  );
+  if (socials) {
+    ctx.fillStyle = "#777";
+    ctx.font = "15px Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(socials, CARD_W / 2, footerY + 50);
+  }
 }
 
 // ─── Helper storage (window.storage dengan fallback ke localStorage) ───────
@@ -270,6 +270,9 @@ export function LoyaltyCard() {
   const [rewardDates, setRewardDates] = useState({ 1: "" });
   const [storageReady, setStorageReady] = useState(false);
   const previewRef = useRef(null);
+  const { effectiveBranding } = useBranding();
+  const studioName = studioNameOr(effectiveBranding?.studioName);
+  const socials = socialLine(effectiveBranding);
 
   // Load counter dari storage saat mount
   useEffect(() => {
@@ -286,8 +289,10 @@ export function LoyaltyCard() {
       counter,
       checkedRewards,
       rewardDates,
+      studioName,
+      socials,
     });
-  }, [counter, checkedRewards, rewardDates]);
+  }, [counter, checkedRewards, rewardDates, studioName, socials]);
 
   const toggleReward = (id) => {
     if (id === 1) return;
@@ -311,9 +316,9 @@ export function LoyaltyCard() {
   const handleDownload = async () => {
     setDownloading(true);
     try {
-      const currentId = formatId(counter);
+      const currentId = formatId(counter, studioName);
       const canvas = document.createElement("canvas");
-      drawCardToCanvas(canvas, { counter, checkedRewards, rewardDates });
+      drawCardToCanvas(canvas, { counter, checkedRewards, rewardDates, studioName, socials });
 
       const link = document.createElement("a");
       link.download = `loyalty-card-${currentId.replace(/\//g, "-")}.png`;
@@ -334,7 +339,7 @@ export function LoyaltyCard() {
         <div className="text-center mb-10">
           <h1 className="text-6xl font-bold mb-3">Loyalty Card</h1>
           <p className="text-2xl text-gray-600">
-            Generator kartu member Ignos Studio
+            Generator kartu member {studioName}
           </p>
         </div>
 
@@ -350,7 +355,7 @@ export function LoyaltyCard() {
                 </label>
                 <div data-kiosk-ui="surface" className="w-full border-4 border-black rounded-xl px-4 py-3 text-center bg-gray-50">
                   <span className="text-2xl font-bold tracking-widest font-mono">
-                    {formatId(counter)}
+                    {formatId(counter, studioName)}
                   </span>
                 </div>
                 <p className="text-sm text-gray-400 mt-1">

@@ -240,7 +240,7 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
   y += 4;
   pdf.setFillColor(0, 0, 0);
   pdf.roundedRect(margin, y, contentW, 18, 4, 4, "F");
-  addText("Terima kasih sudah datang ke Ignos Studio", W / 2, y + 7, { fontSize: 10, fontStyle: "bold", color: [255, 255, 255], align: "center" });
+  addText(`Terima kasih sudah datang ke ${sum.studioName}`, W / 2, y + 7, { fontSize: 10, fontStyle: "bold", color: [255, 255, 255], align: "center" });
   addText("jangan lupa datang kembali ya!", W / 2, y + 14, { fontSize: 9, color: [180, 180, 180], align: "center" });
 
   const formData = new FormData();

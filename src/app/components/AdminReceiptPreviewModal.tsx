@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Download, ExternalLink, Share2, Check, X, RotateCcw } from "lucide-react";
 import type { ReceiptData } from "../../utils/generateReceiptPdf";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 interface AdminReceiptPreviewModalProps {
   isOpen: boolean;
@@ -63,7 +64,7 @@ export function AdminReceiptPreviewModal({
         : "";
 
     const message = `*BUKTI TRANSAKSI & E-RECEIPT DIGITAL*
-*${(receiptData.studioName || "IGNOS STUDIO").toUpperCase()}*
+*${(receiptData.studioName || FALLBACK_STUDIO_NAME).toUpperCase()}*
 ----------------------------------------
 No. Invoice : *${receiptData.invoiceNumber}*
 Waktu       : ${receiptData.dateStr} ${receiptData.timeStr}
@@ -77,7 +78,7 @@ Subtotal    : ${formatRupiah(receiptData.subtotal)}${receiptData.discount ? `\nP
 *TOTAL BAYAR: ${formatRupiah(receiptData.total)}*
 Metode      : ${methodLabel}${cashDetail}
 ----------------------------------------
-_Terima kasih telah berfoto bersama kami di ${receiptData.studioName || "IGNOS STUDIO"}! Simpan pesan ini sebagai bukti transaksi & pengambilan softcopy/cetakan._`;
+_Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK_STUDIO_NAME}! Simpan pesan ini sebagai bukti transaksi & pengambilan softcopy/cetakan._`;
 
     const encoded = encodeURIComponent(message);
     const waUrl = cleanPhone
@@ -117,7 +118,7 @@ _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || "IGNOS S
             {/* Studio Header */}
             <div className="text-center space-y-1.5">
               <h3 className="text-[17px] font-bold tracking-tight text-[#171717]">
-                {(receiptData.studioName || "IGNOS STUDIO").toUpperCase()}
+                {(receiptData.studioName || FALLBACK_STUDIO_NAME).toUpperCase()}
               </h3>
               {receiptData.studioTagline && (
                 <p className="text-[11.5px] text-[#777]">{receiptData.studioTagline}</p>

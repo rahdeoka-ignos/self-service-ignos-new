@@ -23,6 +23,7 @@ import { useBranding } from "../../context/BrandingContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { generateReceiptPdf, ReceiptData, ReceiptItem } from "../../utils/generateReceiptPdf";
 import type { SessionRecord, SessionsResponse } from "../../types/session";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 const API = "http://localhost:5000";
 
@@ -511,7 +512,7 @@ export function AdminCashierPage() {
         paymentMethod,
         cashReceived: paymentMethod === "cash" ? cashReceivedNum : undefined,
         cashChange: paymentMethod === "cash" ? cashChange : undefined,
-        studioName: branding?.receipt?.headerTitle || branding?.studioName || "IGNOS STUDIO",
+        studioName: branding?.receipt?.headerTitle || branding?.studioName || FALLBACK_STUDIO_NAME,
         studioTagline: branding?.receipt?.headerSub || branding?.tagline || "Self-Service Photobooth",
         studioAddress: [branding?.receipt?.addressLine1, branding?.receipt?.addressLine2].filter(Boolean).join(", ") || branding?.address,
         studioPhone: branding?.receipt?.phoneContact || branding?.phone,
@@ -568,7 +569,7 @@ export function AdminCashierPage() {
       paymentMethod: s.paymentMethod || "cash",
       cashReceived: s.cashReceived,
       cashChange: s.cashChange,
-      studioName: branding?.receipt?.headerTitle || branding?.studioName || "IGNOS STUDIO",
+      studioName: branding?.receipt?.headerTitle || branding?.studioName || FALLBACK_STUDIO_NAME,
       studioTagline: branding?.receipt?.headerSub || branding?.tagline,
       studioAddress: [branding?.receipt?.addressLine1, branding?.receipt?.addressLine2].filter(Boolean).join(", ") || branding?.address,
       studioPhone: branding?.receipt?.phoneContact || branding?.phone,

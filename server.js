@@ -493,7 +493,8 @@ function updateDriveSession(id, changes) {
 }
 const uploadQueuedSession = createQueueUploader({
   queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR,
-  createFolder: createCustomerFolder, uploadFiles: uploadMultipleFiles, updateSession: updateDriveSession,
+  createFolder: (name, options) => createCustomerFolder(name, { ...options, studioName: readBranding().studioName }),
+  uploadFiles: uploadMultipleFiles, updateSession: updateDriveSession,
 });
 
 app.post("/api/gdrive-upload-pending", async (req, res) => {
@@ -810,7 +811,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
 
     try {
       console.log(`[GDrive] Mencoba membuat folder Google Drive untuk sesi: "${cleanCustomerName || "Tanpa Nama"}"...`);
-      folderResult = await createCustomerFolder(cleanCustomerName, { branch: sessionMeta.branch });
+      folderResult = await createCustomerFolder(cleanCustomerName, { branch: sessionMeta.branch, studioName: readBranding().studioName });
       console.log(`[GDrive] Folder dibuat: ${folderResult.folderName} (${folderResult.webViewLink})`);
     } catch (err) {
       driveError = err?.message || "Gagal menghubungkan Google Drive";
@@ -2887,7 +2888,7 @@ const DEFAULT_KIOSK_THEME = {
   borderWidth: "thick",
   shadowStyle: "none",
   fontFamily: "space-grotesk",
-  studioName: "IGNOS STUDIO",
+  studioName: "NAMA STUDIO",
   homeHeadline: "Kamu Habis Fotoan Dimana?",
   homeSubheadline: "Pilih studio untuk mulai sesi foto kamu",
   logoUrl: "",
@@ -2931,8 +2932,11 @@ app.put("/api/kiosk-theme", saveKioskThemeHandler);
 app.post("/api/kiosk-theme", saveKioskThemeHandler);
 
 app.post("/api/kiosk-theme/reset", (req, res) => {
-  writeKioskTheme(DEFAULT_KIOSK_THEME);
-  res.json({ success: true, theme: DEFAULT_KIOSK_THEME });
+  // Back to the default look, but keep the studio's own name and logo (Identitas Studio).
+  const branding = readBranding();
+  const theme = { ...DEFAULT_KIOSK_THEME, studioName: branding.studioName || DEFAULT_KIOSK_THEME.studioName, logoUrl: branding.logoUrl || "" };
+  writeKioskTheme(theme);
+  res.json({ success: true, theme });
 });
 
 // ─── PRICING CONFIG API ──────────────────────────────────────────
@@ -3025,35 +3029,35 @@ app.post("/api/pricing/reset", (req, res) => {
 const BRANDING_JSON = path.join(DATA_ROOT, "data/branding.json");
 
 const DEFAULT_BRANDING = {
-  studioName: "IGNOS STUDIO",
+  studioName: "NAMA STUDIO",
   tagline: "Self-Service Photobooth Station",
   logoUrl: "",
   logoDarkUrl: "",
-  address: "Jl. Raya Abiansemal No. 12, Badung, Bali",
-  phone: "081234567890",
-  instagram: "@ignos.studio",
-  tiktok: "@ignos.photobooth",
-  website: "https://ignos.id",
+  address: "",
+  phone: "",
+  instagram: "",
+  tiktok: "",
+  website: "",
   receipt: {
-    headerTitle: "IGNOS STUDIO",
+    headerTitle: "NAMA STUDIO",
     headerSub: "Self-Service Photobooth Station",
-    addressLine1: "Jl. Raya Abiansemal No. 12",
-    addressLine2: "Badung, Bali",
-    phoneContact: "WA: 0812-3456-7890",
+    addressLine1: "",
+    addressLine2: "",
+    phoneContact: "",
     footerNote: "Terima kasih telah berfoto bersama kami!",
-    socialNote: "Tag IG kami: @ignos.studio",
+    socialNote: "",
   },
   whatsapp: {
     headerGreeting: "Halo Kakak {customerName}",
     introText: "Berikut kami kirimkan link Google Drive softcopy foto hari ini, silahkan dicek ya kak.",
-    instagramTag: "@ignos.studio",
+    instagramTag: "",
     footerDisclaimer:
       "Mohon segera disimpan dikarenakan link akan expired dalam waktu 7 hari. Terima kasih kak, ditunggu kedatangannya yang selanjutnya!",
     expiryDays: 7,
   },
   watermark: {
     enabled: false,
-    text: "IGNOS PHOTOBOOTH",
+    text: "",
     position: "bottom-right",
     opacity: 0.6,
   },

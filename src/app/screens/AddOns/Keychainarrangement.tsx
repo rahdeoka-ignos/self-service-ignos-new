@@ -8,6 +8,8 @@ import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
 import { SlotImage } from "../../components/SlotImage";
 import type { KeychainOrder } from "./Keychainoptions";
 import { generatePrintKeychain, printKotakPlastikSheets } from "../../../utils/printKeychain";
+import { useBranding } from "../../../context/BrandingContext";
+import { studioNameOr } from "../../../utils/studioIdentity";
 import { preloadGallery, subscribeToProgress, type PreloadProgress } from "../../../utils/photoPreloader";
 
 // Expand orders jadi flat list slot
@@ -23,6 +25,8 @@ type SlotItem = {
 export function KeychainArrangement() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { effectiveBranding } = useBranding();
+  const keychainLabel = studioNameOr(effectiveBranding?.studioName).toUpperCase();
 
   const orders: KeychainOrder[] = location.state?.orders || [];
   // Earlier keychain rounds (see Keychainoptions) plus this round, so nothing paid for is lost.
@@ -171,7 +175,7 @@ export function KeychainArrangement() {
       if (kotakPlastik.length > 0) {
         await printKotakPlastikSheets(
           kotakPlastik.map((s) => ({ photoUrl: filledSlots[s.globalIndex], transform: transforms[s.globalIndex] })),
-          { uiSlotW: uiSlotSize?.w, uiSlotH: (uiSlotSize?.h ?? 0) * 0.92 }, // photo area: 92% of the slot, above the name strip
+          { uiSlotW: uiSlotSize?.w, uiSlotH: (uiSlotSize?.h ?? 0) * 0.92, label: keychainLabel }, // photo area: 92% of the slot, above the name strip
         );
       }
       for (const slot of slots) {
@@ -438,19 +442,19 @@ export function KeychainArrangement() {
                               </button>
                             </div>
 
-                            {/* Area teks IGNOS STUDIO — hanya untuk kotak-plastik */}
+                            {/* Strip nama studio — hanya untuk kotak-plastik */}
                             {activeSlotItem.orderId === "kotak-plastik" && (
                               <div
                                 className="flex items-center justify-center border-t-2 border-black bg-white"
                                 style={{ height: "7%" }}
                               >
                                 <span
-                                  className="font-black text-black tracking-tight"
+                                  className="max-w-full truncate px-1 font-black text-black tracking-tight"
                                   style={{
                                     fontSize: "clamp(70px, 2.5cqw, 14px)",
                                   }}
                                 >
-                                  IGNOS STUDIO
+                                  {keychainLabel}
                                 </span>
                               </div>
                             )}
@@ -492,6 +496,7 @@ export function KeychainArrangement() {
                             uiSlotW: uiSlotSize?.w,
                             uiSlotH: effectiveSlotH,
                             keychainType: activeSlotItem.orderId,
+                            label: keychainLabel,
                           },
                         );
                         if (url) {

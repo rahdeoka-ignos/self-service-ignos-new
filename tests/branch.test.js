@@ -150,12 +150,12 @@ test('Drive session folder goes under the branch folder; existing branch folder 
   const now = new Date();
   const month = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'][now.getMonth()];
 
-  const tabanan = await createCustomerFolder('budi', { branch: 'Tabanan' });
+  const tabanan = await createCustomerFolder('budi', { branch: 'Tabanan', studioName: 'Lumen Photo' });
   const [branchName, monthName, dateName, sessionName] = chain(tabanan.folderId);
   assert.equal(branchName, 'Tabanan');
   assert.equal(monthName, month);
   assert.match(dateName, /^\d{1,2} - [A-Z]{3}$/);
-  assert.match(sessionName, /^IGNOS STUDIO - \d{2}\.\d{2} \(budi\)$/);
+  assert.match(sessionName, /^LUMEN PHOTO - \d{2}\.\d{2} \(budi\)$/); // the studio's own name (white-label)
   assert.equal(folders.find((f) => f.name === 'Tabanan').parent, 'ROOT');
 
   // "abiansemal" already exists in Drive (different case): reused, not duplicated

@@ -14,6 +14,7 @@ import { CameraImportModal } from "../components/CameraImportModal";
 import { AdminPinModal } from "../components/AdminPinModal";
 
 import { WosetHomeContent } from "../components/WosetHomeContent";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 export function Home() {
   const navigate = useNavigate();
@@ -53,7 +54,7 @@ export function Home() {
         <div
           onDoubleClick={() => setCameraImportOpen(true)}
           className="text-center mb-16 cursor-default select-none"
-          title={theme.studioName || "IGNOS STUDIO"}
+          title={theme.studioName || FALLBACK_STUDIO_NAME}
         >
           {theme.logoUrl && (
             <img
@@ -63,7 +64,7 @@ export function Home() {
             />
           )}
           <h1 className="text-7xl font-bold mb-6 tracking-tight">
-            {theme.studioName || "IGNOS STUDIO"}
+            {theme.studioName || FALLBACK_STUDIO_NAME}
           </h1>
           <p className="text-3xl opacity-80">
             {theme.homeHeadline || "Kamu Habis Fotoan Dimana?"}

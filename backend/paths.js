@@ -40,7 +40,20 @@ export function seedDataRoot({ appDir = APP_DIR, dataRoot = DATA_ROOT, entries =
     if (!from || fs.existsSync(to)) continue;
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.cpSync(from, to, { recursive: true });
+    if (entry === "public/kiosk-theme.json") neutralizeSeedTheme(to);
     copied.push(entry);
   }
   return copied;
+}
+
+/**
+ * The theme file in the repo is the developer studio's own (name, logo). A new studio starts with a
+ * neutral name until it fills Admin → Identitas Studio, which also writes the name into the theme.
+ */
+export const SEED_STUDIO_NAME = "NAMA STUDIO";
+function neutralizeSeedTheme(file) {
+  try {
+    const theme = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ ...theme, studioName: SEED_STUDIO_NAME, logoUrl: "" }, null, 2), "utf8");
+  } catch {} // unreadable seed: the server falls back to its defaults
 }

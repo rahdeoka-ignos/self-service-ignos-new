@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useBranding } from "../../context/BrandingContext";
+import { instagramTag } from "../../utils/studioIdentity";
 
 interface BonusTutorialProps {
   peopleCount: number;
@@ -13,6 +15,8 @@ const STEPS = [
 ];
 
 export function BonusTutorial({ peopleCount, onClose }: BonusTutorialProps) {
+  const { effectiveBranding } = useBranding();
+  const igTag = instagramTag(effectiveBranding);
   const [step, setStep] = useState(0);
 
   const bonusCount = peopleCount * 2;
@@ -118,7 +122,7 @@ export function BonusTutorial({ peopleCount, onClose }: BonusTutorialProps) {
               <div className="flex flex-col gap-3">
                 {[
                   { icon: "📍", text: "Beri ulasan bintang 5 di Google Maps" },
-                  { icon: "📸", text: "Tag @ignos.studio di Instagram Story" },
+                  { icon: "📸", text: igTag ? `Tag ${igTag} di Instagram Story` : "Tag kami di Instagram Story" },
                   { icon: "🎉", text: "Dapat bonus print!", bonus: true },
                 ].map((item, i) => (
                   <div key={i}>

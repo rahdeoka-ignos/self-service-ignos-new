@@ -1,4 +1,5 @@
 import { apiFetch as fetch } from "./api";
+import { studioNameOr } from "./studioIdentity";
 type SlotTransform = {
   scale: number;
   x: number;
@@ -11,6 +12,8 @@ interface PrintKeychainOptions {
   uiSlotW?: number;
   uiSlotH?: number;
   keychainType?: string;
+  /** Studio name on the kotak plastik strip (white-label). */
+  label?: string;
 }
 
 const LOVE_METAL_W = 827; // 3.5cm × 236dpi
@@ -62,7 +65,7 @@ export async function generatePrintKeychain(
   // KOTAK PLASTIK layout
   // ─────────────────────────────────────────
   if (keychainType === "kotak-plastik") {
-    const piece = await drawKotakPlastikPiece(photoUrl, transform, options.uiSlotW, options.uiSlotH);
+    const piece = await drawKotakPlastikPiece(photoUrl, transform, options.uiSlotW, options.uiSlotH, options.label);
     if (options.preview) return URL.createObjectURL(await canvasToPng(piece));
     // Printed on its own (one keychain): a 4R sheet with one pair.
     await printKotakPlastikSheets([{ photoUrl, transform }], { uiSlotW: options.uiSlotW, uiSlotH: options.uiSlotH });
@@ -380,7 +383,7 @@ const canvasToPng = (canvas: HTMLCanvasElement): Promise<Blob> =>
   new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Gambar keychain gagal dibuat."))), "image/png", 1));
 
 /** One keychain face: photo on top, studio name strip at the bottom, thin border. */
-async function drawKotakPlastikPiece(photoUrl: string, transform: SlotTransform, uiSlotW?: number, uiSlotH?: number): Promise<HTMLCanvasElement> {
+async function drawKotakPlastikPiece(photoUrl: string, transform: SlotTransform, uiSlotW?: number, uiSlotH?: number, label?: string): Promise<HTMLCanvasElement> {
   const W = KOTAK_PLASTIK_W;
   const H = KOTAK_PLASTIK_H;
   const canvas = document.createElement("canvas");
@@ -432,10 +435,18 @@ async function drawKotakPlastikPiece(photoUrl: string, transform: SlotTransform,
   ctx.strokeRect(line / 2, line / 2, W - line, H - line);
 
   ctx.fillStyle = "#000000";
-  ctx.font = `900 ${Math.round(textAreaH * 0.8)}px Arial, sans-serif`;
+  const text = studioNameOr(label).toUpperCase();
+  let size = Math.round(textAreaH * 0.8);
+  ctx.font = `900 ${size}px Arial, sans-serif`;
+  const maxW = W - line * 8; // long studio names shrink to fit the strip
+  const measured = ctx.measureText(text).width;
+  if (measured > maxW) {
+    size = Math.max(8, Math.floor((size * maxW) / measured));
+    ctx.font = `900 ${size}px Arial, sans-serif`;
+  }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("IGNOS STUDIO", W / 2, photoAreaH + textAreaH / 2);
+  ctx.fillText(text, W / 2, photoAreaH + textAreaH / 2);
   return canvas;
 }
 
@@ -464,7 +475,7 @@ export function kotakPlastikSheetLayout(pairs: number) {
  */
 export async function printKotakPlastikSheets(
   items: { photoUrl: string; transform?: SlotTransform }[],
-  { uiSlotW, uiSlotH }: { uiSlotW?: number; uiSlotH?: number } = {},
+  { uiSlotW, uiSlotH, label }: { uiSlotW?: number; uiSlotH?: number; label?: string } = {},
 ): Promise<void> {
   const stamp = Date.now();
   let firstError: unknown = null; // every sheet is saved even when the printer refuses one
@@ -478,7 +489,7 @@ export async function printKotakPlastikSheets(
     ctx.fillRect(0, 0, SHEET_4R_W, SHEET_4R_H);
     const slots = kotakPlastikSheetLayout(chunk.length);
     for (let i = 0; i < chunk.length; i++) {
-      const piece = await drawKotakPlastikPiece(chunk[i].photoUrl, chunk[i].transform || { scale: 1, x: 0, y: 0 }, uiSlotW, uiSlotH);
+      const piece = await drawKotakPlastikPiece(chunk[i].photoUrl, chunk[i].transform || { scale: 1, x: 0, y: 0 }, uiSlotW, uiSlotH, label);
       for (const at of [slots[i].front, slots[i].back]) {
         // Sideways: the top of the photo points left.
         ctx.save();

@@ -128,7 +128,7 @@ test('invalid colors cannot be saved; malformed cached fields fall back safely',
   const value = h.utils.normalizeTheme({ borderRadius: 'unknown', freeEventMode: 'false', studioName: null });
   assert.equal(value.borderRadius, 'lg');
   assert.equal(value.freeEventMode, false);
-  assert.equal(value.studioName, 'IGNOS STUDIO');
+  assert.equal(value.studioName, 'NAMA STUDIO'); // neutral default (white-label)
   for (const preset of Object.values(h.presets)) {
     const vars = h.utils.themeVariables(preset);
     assert.equal(vars['--kiosk-radius'], h.utils.radiusMap[preset.borderRadius]);

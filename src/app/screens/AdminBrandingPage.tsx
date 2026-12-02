@@ -21,6 +21,7 @@ import { useBranding } from "../../context/BrandingContext";
 import { useSecurity } from "../../context/SecurityContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import type { StudioBrandingConfig } from "../../types/branding";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 export function AdminBrandingPage() {
   usePageTitle("Identitas Studio & Branding");
@@ -127,7 +128,7 @@ export function AdminBrandingPage() {
       isOpen: true,
       title: "Reset Identitas ke Bawaan?",
       category: "Konfirmasi Reset Identitas",
-      description: "Seluruh nama studio, alamat, pengaturan struk kasir, dan template pesan WhatsApp akan dikembalikan ke setelan awal Ignos Studio.",
+      description: "Seluruh nama studio, alamat, pengaturan struk kasir, dan template pesan WhatsApp akan dikembalikan ke setelan awal (kosong).",
       confirmText: "Reset Bawaan",
       cancelText: "Batal",
       isDangerous: true,
@@ -254,7 +255,7 @@ export function AdminBrandingPage() {
             <span className="text-[12px] font-medium text-[var(--admin-muted,#92989d)]">Nama Studio Aktif</span>
             <div>
               <div className="text-[18px] font-semibold text-[var(--admin-text,#f4f4f5)] truncate tracking-tight">
-                {branding.studioName || "Ignos Studio"}
+                {branding.studioName || FALLBACK_STUDIO_NAME}
               </div>
               <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 truncate">
                 {branding.tagline || "Self-Service Photobooth Station"}
@@ -422,7 +423,7 @@ export function AdminBrandingPage() {
                   type="text"
                   value={branding.studioName}
                   onChange={(e) => updateBrandingField("studioName", e.target.value)}
-                  placeholder="Contoh: IGNOS STUDIO atau LUMEN PHOTO LAB"
+                  placeholder="Contoh: LUMEN PHOTO LAB"
                   className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors"
                 />
               </div>
@@ -478,7 +479,7 @@ export function AdminBrandingPage() {
                   type="text"
                   value={branding.instagram}
                   onChange={(e) => updateBrandingField("instagram", e.target.value)}
-                  placeholder="@ignos.studio"
+                  placeholder="@namastudio"
                   className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors font-mono"
                 />
               </div>
@@ -491,7 +492,7 @@ export function AdminBrandingPage() {
                   type="text"
                   value={branding.tiktok}
                   onChange={(e) => updateBrandingField("tiktok", e.target.value)}
-                  placeholder="@ignos.photobooth"
+                  placeholder="@namastudio"
                   className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors font-mono"
                 />
               </div>
@@ -504,7 +505,7 @@ export function AdminBrandingPage() {
                   type="url"
                   value={branding.website}
                   onChange={(e) => updateBrandingField("website", e.target.value)}
-                  placeholder="https://ignos.id"
+                  placeholder="https://namastudio.com"
                   className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors font-mono"
                 />
               </div>
@@ -653,7 +654,7 @@ export function AdminBrandingPage() {
                     type="text"
                     value={branding.receipt.headerTitle}
                     onChange={(e) => updateReceiptField("headerTitle", e.target.value)}
-                    placeholder="IGNOS STUDIO"
+                    placeholder="NAMA STUDIO"
                     className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none font-medium bg-[var(--admin-canvas,#111114)]"
                   />
                 </div>
@@ -733,7 +734,7 @@ export function AdminBrandingPage() {
                     type="text"
                     value={branding.receipt.socialNote}
                     onChange={(e) => updateReceiptField("socialNote", e.target.value)}
-                    placeholder="Tag Instagram kami: @ignos.studio"
+                    placeholder="Tag Instagram kami: @namastudio"
                     className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] font-mono"
                   />
                 </div>
@@ -853,7 +854,7 @@ export function AdminBrandingPage() {
                     type="text"
                     value={branding.whatsapp.instagramTag}
                     onChange={(e) => updateWhatsappField("instagramTag", e.target.value)}
-                    placeholder="@ignos.studio"
+                    placeholder="@namastudio"
                     className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none font-mono bg-[var(--admin-canvas,#111114)]"
                   />
                 </div>
@@ -890,7 +891,7 @@ export function AdminBrandingPage() {
                   </div>
                   <div>
                     <p className="font-semibold text-[13px] text-[var(--admin-text,#f4f4f5)] leading-tight">
-                      {branding.studioName || "Ignos Studio"}
+                      {branding.studioName || FALLBACK_STUDIO_NAME}
                     </p>
                     <p className="text-[12px] text-[var(--admin-muted,#92989d)]">WhatsApp Business</p>
                   </div>
@@ -965,7 +966,7 @@ export function AdminBrandingPage() {
                         type="text"
                         value={branding.watermark.text}
                         onChange={(e) => updateWatermarkField("text", e.target.value)}
-                        placeholder="Contoh: IGNOS PHOTOBOOTH atau #SARAHANDI2026"
+                        placeholder="Contoh: LUMEN PHOTOBOOTH atau #SARAHANDI2026"
                         className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none font-mono bg-[var(--admin-canvas,#111114)]"
                       />
                     </div>

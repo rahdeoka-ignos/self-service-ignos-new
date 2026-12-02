@@ -40,7 +40,7 @@ export function normalizeBranchInput(body = {}) {
   if (phone.length > 30 || !/^[0-9+()\-. ]*$/.test(phone)) throw new Error("Nomor WA/telepon hanya boleh angka, spasi, +, -, titik, atau tanda kurung.");
   let instagram = clean(body.instagram).replace(/\s/g, "");
   if (instagram && !instagram.startsWith("@")) instagram = `@${instagram}`;
-  if (instagram && !/^@[A-Za-z0-9._]{1,30}$/.test(instagram)) throw new Error("Instagram tidak valid (contoh: @ignos.tabanan).");
+  if (instagram && !/^@[A-Za-z0-9._]{1,30}$/.test(instagram)) throw new Error("Instagram tidak valid (contoh: @namastudio.cabang).");
   return { name, addressLine1, addressLine2, phone, instagram };
 }
 

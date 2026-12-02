@@ -44,6 +44,7 @@ import { useSecurity } from "../../context/SecurityContext";
 import { canOpenAdminPage } from "../../utils/adminAccess.js";
 
 import { adminThemeClasses, useAdminTheme } from "../../hooks/useAdminTheme";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 const NAV_WORKSPACE = [
   {
@@ -308,7 +309,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           ) : (
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#c0d0e7] text-[#111b23]"><Camera size={23} strokeWidth={1.8} /></div>
           ))}
-          {sidebarOpen && <><div className="min-w-0 flex-1"><p className="truncate text-[18px] font-semibold tracking-[-0.3px]" title={branding?.studioName || "IGNOS"}>{branding?.studioName || "IGNOS"}</p><p className="mt-0.5 text-[12px] text-[var(--admin-muted,#92989d)]">Self service workspace</p></div><button type="button" onClick={toggleSidebar} aria-label="Ciutkan sidebar" aria-expanded={sidebarOpen} aria-controls="admin-sidebar" className="rounded-lg p-1 text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"><PanelLeftClose size={19} /></button></>}
+          {sidebarOpen && <><div className="min-w-0 flex-1"><p className="truncate text-[18px] font-semibold tracking-[-0.3px]" title={branding?.studioName || FALLBACK_STUDIO_NAME}>{branding?.studioName || FALLBACK_STUDIO_NAME}</p><p className="mt-0.5 text-[12px] text-[var(--admin-muted,#92989d)]">Self service workspace</p></div><button type="button" onClick={toggleSidebar} aria-label="Ciutkan sidebar" aria-expanded={sidebarOpen} aria-controls="admin-sidebar" className="rounded-lg p-1 text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"><PanelLeftClose size={19} /></button></>}
         </div>
         {!sidebarOpen && <button type="button" onClick={toggleSidebar} aria-label="Perluas sidebar" aria-expanded={sidebarOpen} aria-controls="admin-sidebar" className="mx-auto mb-5 rounded-lg p-2 text-[var(--admin-muted,#92989d)] hover:bg-[var(--admin-raised,#292b2f)]"><PanelLeftOpen size={19} /></button>}
         <div className={`flex-1 space-y-7 pb-6 ${sidebarOpen ? "px-[21px]" : "px-3"}`}>

@@ -11,6 +11,8 @@ import { WosetArtwork } from "../components/WosetArtwork";
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { useKioskTheme } from "../../context/KioskThemeContext";
+import { useBranding } from "../../context/BrandingContext";
+import { studioNameOr } from "../../utils/studioIdentity";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import {
   THEME_PRESETS,
@@ -29,6 +31,7 @@ export function AdminKioskThemePage() {
 
   const { theme: activeTheme, saveTheme, resetTheme, saving, loading } = useKioskTheme();
   const [theme, setTheme] = useState(activeTheme);
+  const { branding } = useBranding();
   const dirty = useRef(false);
   const [saveError, setSaveError] = useState("");
   const successTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -68,7 +71,8 @@ export function AdminKioskThemePage() {
   const handleApplyPreset = (presetId: ThemePresetId) => {
     if (loading || saving) return;
     markDirty();
-    setTheme({ ...THEME_PRESETS[presetId] });
+    // A preset changes the look only: the studio's own name and logo stay.
+    setTheme(prev => ({ ...THEME_PRESETS[presetId], studioName: prev.studioName, logoUrl: prev.logoUrl }));
   };
 
   const handleSave = async () => {
@@ -94,7 +98,7 @@ export function AdminKioskThemePage() {
       isOpen: true,
       title: "Kembalikan ke Preset Bawaan?",
       category: "Konfirmasi Reset Tema",
-      description: "Seluruh konfigurasi warna, geometri sudut, identitas studio, dan alur kiosk akan dikembalikan ke tema standar Pop Studio (Neo-Brutalism).",
+      description: "Seluruh konfigurasi warna, geometri sudut, dan alur kiosk akan dikembalikan ke tema standar Pop Studio (Neo-Brutalism).",
       confirmText: "Reset Bawaan",
       cancelText: "Batal",
       isDangerous: true,
@@ -103,7 +107,7 @@ export function AdminKioskThemePage() {
         const ok = await resetTheme();
         if (ok) {
           dirty.current = false;
-          setTheme({ ...THEME_PRESETS["neo-brutalism"] });
+          setTheme({ ...THEME_PRESETS["neo-brutalism"], studioName: studioNameOr(branding?.studioName), logoUrl: branding?.logoUrl || "" });
           setSaveSuccess(false);
           setSaveError("");
         } else {
@@ -259,7 +263,7 @@ export function AdminKioskThemePage() {
               </p>
             </div>
             <div className="pt-2  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between text-[12px] text-[var(--admin-muted,#92989d)]">
-              <span>Branding: {theme.studioName || "Ignos Studio"}</span>
+              <span>Branding: {studioNameOr(theme.studioName)}</span>
             </div>
           </div>
         </div>
@@ -653,7 +657,7 @@ export function AdminKioskThemePage() {
                       type="text"
                       value={theme.studioName}
                       onChange={(e) => updateThemeField("studioName", e.target.value)}
-                      placeholder="Contoh: IGNOS STUDIO atau SARAH & ANDI WEDDING"
+                      placeholder="Contoh: LUMEN PHOTO LAB atau SARAH & ANDI WEDDING"
                       className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors"
                     />
                   </div>
@@ -873,7 +877,7 @@ export function AdminKioskThemePage() {
                       />
                     )}
                     <h4 className="text-[16px] font-bold tracking-tight leading-none">
-                      {theme.studioName || "IGNOS STUDIO"}
+                      {studioNameOr(theme.studioName)}
                     </h4>
                     <p className="text-[12px] opacity-75 mt-1 leading-snug">
                       {theme.homeHeadline || "Kamu Habis Fotoan Dimana?"}

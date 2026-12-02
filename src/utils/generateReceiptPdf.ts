@@ -1,4 +1,5 @@
 import type { jsPDF } from "jspdf";
+import { FALLBACK_STUDIO_NAME } from "./studioIdentity";
 
 export interface ReceiptItem {
   name: string;
@@ -74,7 +75,7 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<{
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(13.5);
   pdf.setTextColor(23, 23, 23);
-  const studioTitle = (data.studioName || "IGNOS STUDIO").toUpperCase();
+  const studioTitle = (data.studioName || FALLBACK_STUDIO_NAME).toUpperCase();
   pdf.text(studioTitle, W / 2, y, { align: "center" });
   y += 5.5;
 

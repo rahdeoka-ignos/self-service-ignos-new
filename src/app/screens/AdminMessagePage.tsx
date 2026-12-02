@@ -19,6 +19,7 @@ import { CameraImportModal } from "../components/CameraImportModal";
 import { useBranding } from "../../context/BrandingContext";
 import { SoftcopyFlowSettings } from "../components/SoftcopyFlowSettings";
 import { useSecurity } from "../../context/SecurityContext";
+import { FALLBACK_STUDIO_NAME, instagramTag } from "../../utils/studioIdentity";
 
 const API = "http://localhost:5000";
 
@@ -29,17 +30,6 @@ const getSapaan = () => {
   if (hour >= 15 && hour < 19) return "Selamat Sore";
   return "Selamat Malam";
 };
-
-const generateMessage = (name: string, driveLink: string) =>
-  `Halo Kakak ${name} ${getSapaan()}✨
-Berikut kami kirimkan link G-Drive softcopy foto hari ini, silahkan dicek ya kak.
-
-${driveLink}
-
-Jangan lupa tag kami yaa kak @ignos.studio
-Kami meminta izin kedepanya jika kita posting foto kakak yaa🙏😊
-Mohon segera disimpan dikarenakan link akan expired dalam waktu 7 hari
-Terima kasih kak, ditunggu kedatangannya yang selanjutnya🙏😊`;
 
 export function AdminMessagePage() {
   // Staff PIN: send softcopies and pull photos; connecting Drive and the storage page are the owner's.
@@ -306,7 +296,7 @@ export function AdminMessagePage() {
     const greeting = (branding?.whatsapp?.headerGreeting || "Halo Kakak {customerName}")
       .replace("{customerName}", name.trim());
     const intro = branding?.whatsapp?.introText || "Berikut kami kirimkan link Google Drive softcopy foto hari ini, silahkan dicek ya kak.";
-    const igTag = branding?.whatsapp?.instagramTag || "@ignos.studio";
+    const igTag = instagramTag(branding);
     const disclaimer = branding?.whatsapp?.footerDisclaimer || "Mohon segera disimpan dikarenakan link akan expired dalam waktu 7 hari. Terima kasih kak, ditunggu kedatangannya yang selanjutnya!";
 
     const msg = `${greeting} ${getSapaan()}✨
@@ -314,8 +304,8 @@ ${intro}
 
 ${driveLink.trim()}
 
-Jangan lupa tag kami yaa kak ${igTag}
-Kami meminta izin kedepannya jika kita posting foto kakak yaa🙏😊
+${igTag ? `Jangan lupa tag kami yaa kak ${igTag}
+` : ""}Kami meminta izin kedepannya jika kita posting foto kakak yaa🙏😊
 ${disclaimer}`;
 
     setMessage(msg.normalize("NFC"));
@@ -787,7 +777,7 @@ ${disclaimer}`;
                     </div>
                     <div>
                       <p className="font-semibold text-[13px] text-[var(--admin-text,#f4f4f5)] leading-tight">
-                        {branding?.studioName || "Ignos Studio"}
+                        {branding?.studioName || FALLBACK_STUDIO_NAME}
                       </p>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)]">Pesan Keluar</p>
                     </div>

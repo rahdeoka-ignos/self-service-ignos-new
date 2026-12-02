@@ -249,13 +249,13 @@ export async function getOrCreateSubfolder(drive, folderName, parentId, alternat
  * Membuat subfolder khusus untuk sesi customer dengan struktur hirarki:
  * Root -> [Folder Cabang (contoh: "Tabanan")] -> Folder Bulan (contoh: "oktober") -> Folder Tanggal (contoh: "26 - OKT") -> Folder Sesi Customer
  * Format folder sesi customer:
- * - Jika ada nama: IGNOS STUDIO - 16.37 (arikulantariiii)
- * - Jika nama kosong: IGNOS STUDIO - 16.37
+ * - Jika ada nama: <NAMA STUDIO> - 16.37 (arikulantariiii)
+ * - Jika nama kosong: <NAMA STUDIO> - 16.37
  * @param {string} customerName - Nama customer (opsional)
- * @param {{ branch?: string|null, parentFolderId?: string }} [options] - cabang komputer ini & ID folder induk root
+ * @param {{ branch?: string|null, parentFolderId?: string, studioName?: string }} [options] - cabang komputer ini, ID folder induk root, nama studio (Identitas Studio)
  * @returns {Promise<{ folderId: string, folderName: string, webViewLink: string }>}
  */
-export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = null } = {}) {
+export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = null, studioName = "" } = {}) {
   const drive = await getDriveClient();
   parentFolderId ??= await rootFolderId(drive); // this studio's "Pocip Softcopy" folder
 
@@ -288,9 +288,10 @@ export async function createCustomerFolder(customerName = "", { branch = null, p
 
   // 3. Tentukan nama folder sesi customer
   const cleanName = customerName ? customerName.trim() : "";
+  const label = String(studioName || "").trim().toUpperCase() || "SESI FOTO";
   const folderName = cleanName
-    ? `IGNOS STUDIO - ${timeStr} (${cleanName})`
-    : `IGNOS STUDIO - ${timeStr}`;
+    ? `${label} - ${timeStr} (${cleanName})`
+    : `${label} - ${timeStr}`;
 
   // 4. Buat folder sesi customer di dalam folder tanggal
   const folderMetadata = {

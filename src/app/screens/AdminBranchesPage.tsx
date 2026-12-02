@@ -6,6 +6,7 @@ import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { useBranding } from "../../context/BrandingContext";
+import { studioNameOr } from "../../utils/studioIdentity";
 
 const API = "http://localhost:5000";
 const MONTHS = ["januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"];
@@ -121,7 +122,7 @@ export function AdminBranchesPage() {
 
   const now = new Date();
   const selected = branches.find((b) => b.id === selectedId);
-  const drivePath = ["Folder Induk", ...(selected ? [selected.name] : []), MONTHS[now.getMonth()], `${now.getDate()} - ${MONTH_SHORTS[now.getMonth()]}`, "IGNOS STUDIO - 14.05 (nama)"];
+  const drivePath = ["Folder Induk", ...(selected ? [selected.name] : []), MONTHS[now.getMonth()], `${now.getDate()} - ${MONTH_SHORTS[now.getMonth()]}`, `${studioNameOr(branding.studioName).toUpperCase()} - 14.05 (nama)`];
   const renaming = dialog?.mode === "edit" && branches.find((b) => b.id === dialog.id)?.name.toLowerCase() !== form.name.trim().toLowerCase();
 
   return (
@@ -250,7 +251,7 @@ export function AdminBranchesPage() {
                     ["addressLine1", "Alamat baris 1", "contoh: Jl. Raya Tabanan No. 5"],
                     ["addressLine2", "Alamat baris 2", "contoh: Tabanan, Bali"],
                     ["phone", "Nomor WA / telepon", branding.phone ? `kosong = ${branding.phone}` : "contoh: 081234567890"],
-                    ["instagram", "Instagram", branding.instagram ? `kosong = ${branding.instagram}` : "contoh: @ignos.tabanan"],
+                    ["instagram", "Instagram", branding.instagram ? `kosong = ${branding.instagram}` : "contoh: @namastudio.cabang"],
                   ] as [keyof Form, string, string][]
                 ).map(([key, label, placeholder]) => (
                   <label key={key} className="block">

@@ -26,6 +26,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useKioskTheme } from "../../../context/KioskThemeContext";
 import { usePricing } from "../../../context/PricingContext";
 import { inDesktopKiosk } from "../../../utils/desktopApp.js";
+import { FALLBACK_STUDIO_NAME } from "../../../utils/studioIdentity";
 
 export function CompletePage() {
   const location = useLocation();
@@ -33,7 +34,7 @@ export function CompletePage() {
   const { t } = useTranslation();
 
   const receiptRef = useRef<HTMLDivElement>(null);
-  let studioName = "IGNOS STUDIO";
+  let studioName = FALLBACK_STUDIO_NAME;
   let theme: any = null;
   try {
     const ctx = useKioskTheme();

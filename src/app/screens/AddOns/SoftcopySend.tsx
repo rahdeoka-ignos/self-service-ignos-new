@@ -14,6 +14,7 @@ import { isIllustratedPack } from "../../../utils/illustratedTheme";
 import { inDesktopKiosk } from "../../../utils/desktopApp.js";
 import { SOFTCOPY_SEND_KEY, RECEIPT_DONE_KEY, DRIVE_LINK_KEY } from "../../../utils/sessionTracker";
 import { buildSessionSummary, finishSession, maskPhone } from "../../../utils/sessionFinish";
+import { FALLBACK_STUDIO_NAME } from "../../../utils/studioIdentity";
 
 type Flow = { askPhone: "off" | "optional" | "required"; method: "manual" | "gateway" };
 
@@ -57,7 +58,7 @@ export function SoftcopySend() {
   const summaryFor = (phone?: string) =>
     buildSessionSummary(
       { ...location.state, customerPhone: phone },
-      { studioName: theme.studioName || "IGNOS STUDIO", softcopyCharge: pricing?.session?.softcopyCharge ?? 25000 },
+      { studioName: theme.studioName || FALLBACK_STUDIO_NAME, softcopyCharge: pricing?.session?.softcopyCharge ?? 25000 },
     );
   const customerName = useMemo(() => summaryFor().customerName, [location.state]);
 

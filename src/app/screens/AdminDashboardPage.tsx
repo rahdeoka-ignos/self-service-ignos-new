@@ -25,6 +25,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { generateReceiptPdf, ReceiptData, ReceiptItem } from "../../utils/generateReceiptPdf";
 import type { SessionsResponse, SessionRecord } from "../../types/session";
 import { OnboardingChecklist } from "../components/admin-tour/OnboardingChecklist";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 const API = "http://localhost:5000";
 
@@ -158,7 +159,7 @@ export function AdminDashboardPage() {
     if (!data) return;
     const { summary, sessions, date } = data;
 
-    let text = `*REKAP PENJUALAN ${(branding?.studioName || "IGNOS STUDIO").toUpperCase()}*\n`;
+    let text = `*REKAP PENJUALAN ${(branding?.studioName || FALLBACK_STUDIO_NAME).toUpperCase()}*\n`;
     text += `Tanggal: ${formatDateIndo(date)}\n`;
     text += `------------------------------------\n`;
     text += `👥 Total Sesi: ${summary.totalSessions} Sesi (${summary.totalPeople} Orang)\n`;
@@ -206,7 +207,7 @@ export function AdminDashboardPage() {
 
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(13);
-      pdf.text(branding?.receipt?.headerTitle || branding?.studioName || "IGNOS STUDIO", W / 2, y, { align: "center" });
+      pdf.text(branding?.receipt?.headerTitle || branding?.studioName || FALLBACK_STUDIO_NAME, W / 2, y, { align: "center" });
       y += 5.5;
 
       pdf.setFont("helvetica", "normal");
@@ -345,7 +346,7 @@ export function AdminDashboardPage() {
       paymentMethod: s.paymentMethod || "cash",
       cashReceived: s.cashReceived,
       cashChange: s.cashChange,
-      studioName: branding?.receipt?.headerTitle || branding?.studioName || "IGNOS STUDIO",
+      studioName: branding?.receipt?.headerTitle || branding?.studioName || FALLBACK_STUDIO_NAME,
       studioTagline: branding?.receipt?.headerSub || branding?.tagline,
       studioAddress: [branding?.receipt?.addressLine1, branding?.receipt?.addressLine2].filter(Boolean).join(", ") || branding?.address,
       studioPhone: branding?.receipt?.phoneContact || branding?.phone,

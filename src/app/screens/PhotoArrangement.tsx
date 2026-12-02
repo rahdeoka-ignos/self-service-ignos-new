@@ -19,6 +19,7 @@ import { useKioskTheme } from "../../context/KioskThemeContext";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
 
 import { preloadGallery, subscribeToProgress, type PreloadProgress } from "../../utils/photoPreloader";
+import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 
 type Template = {
   background: string;
@@ -115,7 +116,7 @@ export function PhotoArrangement() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  let studioName = "IGNOS STUDIO";
+  let studioName = FALLBACK_STUDIO_NAME;
   let themeConfig: any = null;
   try {
     const { theme } = useKioskTheme();
