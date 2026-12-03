@@ -75,8 +75,30 @@ const winSsh = (name) => {
 const ssh = (script) => run(winSsh("ssh"), [...sshBase, "-p", SSH_PORT, SSH_TARGET, script]);
 const scp = (from, to) => run(winSsh("scp"), [...sshBase, "-P", SSH_PORT, "-q", from, `${SSH_TARGET}:${to}`]);
 
+// Rules for the updates folder only (the site's own .htaccess stays untouched): no listing, and
+// no caching of the manifest by the browser or Hostinger's CDN, so kiosks see a release at once.
+const UPDATES_HTACCESS = `# Pocip Kiosk updates (written by scripts/publish-update.mjs)
+Options -Indexes
+<IfModule mod_mime.c>
+    AddType application/json .json
+    AddType application/gzip .gz
+</IfModule>
+<Files "latest.json">
+    <IfModule mod_expires.c>
+        ExpiresActive Off
+    </IfModule>
+    <IfModule mod_headers.c>
+        Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    </IfModule>
+</Files>
+<FilesMatch "\\.part$">
+    Require all denied
+</FilesMatch>
+`;
+
 console.log(`Mengunggah ${manifest.version} (${platform}, ${Math.round(manifest.size / 1048576)} MB) ke ${PUBLIC_URL}/${platform}/`);
 ssh(`mkdir -p '${remote}'`);
+run(winSsh("ssh"), [...sshBase, "-p", SSH_PORT, SSH_TARGET, `cat > '${REMOTE_DIR}/.htaccess.part' && mv -f '${REMOTE_DIR}/.htaccess.part' '${REMOTE_DIR}/.htaccess'`], { input: UPDATES_HTACCESS });
 scp(archive, `${remote}/${manifest.file}.part`);
 ssh(`cd '${remote}' && mv -f '${manifest.file}.part' '${manifest.file}'`);
 scp(manifestFile, `${remote}/latest.json.part`);
