@@ -206,7 +206,7 @@ export function AdminKioskThemePage() {
                       ? "Romantic Champagne"
                       : theme.presetId === "dark-studio"
                         ? "Cyber Noir"
-                        : theme.presetId === "woset-play" ? "Woset Play" : theme.presetId === "riso-zine" ? "Riso Zine" : theme.presetId === "analog-archive" ? "Analog Archive" : theme.presetId === "studio-cats" ? "Studio Cats" : "Custom Style"}
+                        : theme.presetId === "woset-play" ? "Woset Play" : theme.presetId === "riso-zine" ? "Riso Zine" : theme.presetId === "analog-archive" ? "Analog Archive" : theme.presetId === "studio-cats" ? "Studio Cats" : theme.presetId === "pocip-vector" ? "Pocip Vector" : "Custom Style"}
               </div>
               <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">
                 {theme.presetId === "custom" ? "Penyesuaian manual" : "Preset siap pakai"}
@@ -366,7 +366,7 @@ export function AdminKioskThemePage() {
                   <label htmlFor="kiosk-asset-pack" className="block text-[13px] font-medium">Paket ilustrasi</label>
                   <p className="mt-1 text-[12px] leading-5 text-[var(--admin-muted,#92989d)]">Paket aset tetap mengikuti tema saat warna dan teks dikustomisasi. Pilih Tanpa ilustrasi untuk kembali ke tampilan biasa.</p>
                   <select id="kiosk-asset-pack" value={theme.assetPack} onChange={event => updateThemeField("assetPack", event.target.value as KioskThemeConfig["assetPack"])} className="mt-3 w-full rounded-lg border border-[var(--admin-border-strong,#41474e)] bg-[var(--admin-canvas,#111114)] px-3 py-2 text-[13px]">
-                    <option value="none">Tanpa ilustrasi</option><option value="woset-play">Woset Play — illustrated studio</option><option value="riso-zine">Riso Zine — photo club</option><option value="analog-archive">Analog Archive — contact sheet</option><option value="studio-cats">Studio Cats — cat photo club</option>
+                    <option value="pocip-vector">Pocip Vector — orange illustration</option><option value="none">Tanpa ilustrasi</option><option value="woset-play">Woset Play — illustrated studio</option><option value="riso-zine">Riso Zine — photo club</option><option value="analog-archive">Analog Archive — contact sheet</option><option value="studio-cats">Studio Cats — cat photo club</option>
                   </select>
                 </div>
               </div>
@@ -833,7 +833,12 @@ export function AdminKioskThemePage() {
                     fontFamily: fontMap[theme.fontFamily] || "sans-serif",
                   }}
                 >
-                  {theme.assetPack === "studio-cats" ? (
+                  {theme.assetPack === "pocip-vector" ? (
+                    <div className="flex h-full flex-col justify-center gap-4 p-2 text-center" style={{ backgroundColor: theme.backgroundColor, color: theme.textColor, fontFamily: fontMap[theme.fontFamily] }}>
+                      <div><p className="text-[19px] font-semibold leading-tight tracking-tight">{theme.homeHeadline}</p><p className="mt-2 text-[8px]">{theme.homeSubheadline}</p></div>
+                      <div className="grid grid-cols-2 gap-3">{(["studio", "booth"] as const).map((scene, index) => <div key={scene} className="rounded-2xl p-2" style={{ backgroundColor: theme.cardBackgroundColor }}><div className="rounded-xl" style={{ backgroundColor: theme.accentColor }}><WosetArtwork scene={scene} pack="pocip-vector" className="h-28 w-full" /></div><p className="mt-3 text-[16px] font-bold tracking-tight">{index ? "Photo Box" : "Photo Studio"}</p><span className="mx-auto mb-1 mt-3 block max-w-[120px] rounded-full px-3 py-2 text-[9px]" style={{ backgroundColor: theme.primaryColor, color: theme.primaryTextColor }}>Pilih {index ? "Photo Box" : "Photo Studio"}</span></div>)}</div>
+                    </div>
+                  ) : theme.assetPack === "studio-cats" ? (
                     <div className="flex h-full flex-col overflow-hidden rounded-xl px-5 py-4 text-center" style={{ backgroundColor: theme.primaryColor, color: theme.primaryTextColor }}>
                       <span className="text-left text-[9px] font-medium">{theme.studioName} / STUDIO CATS</span>
                       <div className="flex flex-1 flex-col justify-center gap-4">

@@ -195,6 +195,30 @@ export const THEME_PRESETS = {
     enableStoryQuestion: true,
     freeEventMode: false
   },
+  "pocip-vector": {
+      "presetId": "pocip-vector",
+      "name": "Pocip Vector (Orange Studio)",
+      "assetPack": "pocip-vector",
+      "backgroundColor": "#fff5e7",
+      "cardBackgroundColor": "#fffcf5",
+      "primaryColor": "#1e1e1b",
+      "primaryTextColor": "#fffcf5",
+      "textColor": "#24231f",
+      "accentColor": "#ff5000",
+      "borderColor": "#24231f",
+      "borderRadius": "full",
+      "borderWidth": "thin",
+      "shadowStyle": "soft",
+      "fontFamily": "manrope",
+      "studioName": "NAMA STUDIO",
+      "homeHeadline": "Sesi selesai. Cerita berlanjut.",
+      "homeSubheadline": "Pilih asal sesi fotomu, susun foto favorit, lalu bawa pulang kenangannya.",
+      "logoUrl": "",
+      "enableBonusTutorial": true,
+      "enableAddonsStep": true,
+      "enableStoryQuestion": true,
+      "freeEventMode": false
+  },
   custom: {
     presetId: "custom",
     assetPack: "none",
@@ -274,5 +298,12 @@ export const PRESET_INFO = [
     tag: "Cat photo club",
     description: "Poster cobalt-krem, kucing fotografer, dan ilustrasi garis di setiap langkah.",
     thumbnail: "/themes/studio-cats/welcome.svg"
+  },
+  {
+    id: "pocip-vector",
+    title: "Pocip Vector",
+    tag: "Orange illustration",
+    description: "Karakter vektor bergaris hitam, baju oranye Pocip, panel krem dan tombol hitam.",
+    thumbnail: "/themes/pocip-vector/welcome.svg"
   }
 ];

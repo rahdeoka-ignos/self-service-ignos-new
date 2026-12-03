@@ -266,3 +266,30 @@ test('Studio Cats applies from draft and retains its illustration pack after cus
   const legacy = { ...h.presets['studio-cats'] }; delete legacy.assetPack;
   assert.equal(h.utils.normalizeTheme(legacy).assetPack, 'studio-cats');
 });
+
+test('Pocip Vector applies from draft, survives customization, and includes all illustrated scenes', async () => {
+  const h = harness();
+  h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => h.presets['neo-brutalism'] });
+  h.render(); h.runEffects(); await flush(); h.render();
+  h.renderEditor(); h.runEffects();
+  const preset = nodes(h.renderEditor()).find(node => node.props?.['data-preset'] === 'pocip-vector');
+  assert.ok(preset);
+  preset.props.onClick();
+  assert.equal(h.render().theme.assetPack, 'none');
+  const save = nodes(h.renderEditor()).find(node => node.type === 'button' && label(node).includes('Terapkan ke Kiosk'));
+  await save.props.onClick();
+  assert.equal(h.render().theme.presetId, 'pocip-vector');
+  assert.equal(h.render().theme.accentColor, '#ff5000');
+  await h.render().saveTheme({ ...h.render().theme, presetId: 'custom', homeHeadline: 'Kenangan studio kita' });
+  const reloaded = h.utils.normalizeTheme(h.writes.at(-1));
+  assert.equal(reloaded.assetPack, 'pocip-vector');
+  assert.equal(reloaded.homeHeadline, 'Kenangan studio kita');
+  const legacy = { ...h.presets['pocip-vector'] }; delete legacy.assetPack;
+  assert.equal(h.utils.normalizeTheme(legacy).assetPack, 'pocip-vector');
+  for (const scene of ['welcome', 'studio', 'booth', 'friends', 'frames', 'keepsake', 'ready']) {
+    const svg = fs.readFileSync(`public/themes/pocip-vector/${scene}.svg`, 'utf8');
+    assert.match(svg, /<svg/);
+    assert.match(svg, /#ff5000/);
+    assert.doesNotMatch(svg, /<script|<foreignObject/);
+  }
+});

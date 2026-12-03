@@ -66,7 +66,9 @@ export function BrutalistCard({
       borderRadius: theme.assetPack === "studio-cats" ? "12px" : theme.assetPack === "analog-archive" ? "8px" : theme.assetPack === "riso-zine" ? "10px" : "28px",
       borderWidth: "1px",
       borderColor: selected || props["data-kiosk-selected"] ? "var(--kiosk-primary)" : theme.assetPack === "studio-cats" ? "var(--woset-line)" : "#25282059",
-      backgroundColor: theme.assetPack === "studio-cats"
+      backgroundColor: theme.assetPack === "pocip-vector"
+        ? (selected || props["data-kiosk-selected"] ? "var(--woset-selected)" : "var(--kiosk-card-bg)")
+        : theme.assetPack === "studio-cats"
         ? (selected || props["data-kiosk-selected"] ? "#12388b10" : "var(--kiosk-card-bg)")
         : theme.assetPack === "analog-archive"
         ? (selected || props["data-kiosk-selected"] ? "#3e3b2e" : "#232723")
