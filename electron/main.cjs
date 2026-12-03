@@ -186,6 +186,7 @@ async function startBestPayload() {
       note(`server ${payload.version} siap dalam ${((Date.now() - startedAt) / 1000).toFixed(1)} detik`);
       if (pendingVersion && updater?.compareVersions(payload.version, pendingVersion) >= 0) pendingVersion = null;
       try { updater?.cleanupVersions(VERSIONS_DIR, payload.version); } catch {}
+      writeUpdateStatus();
       return true;
     }
     // Only a server that stops while starting, or never answers, is a broken version; slow is fine.
@@ -226,9 +227,56 @@ function bundledPayload() {
 }
 
 // --- Updates ---------------------------------------------------------------------------------
+//
+// Admin → Lisensi & Versi shows what happens here: this shell writes UPDATE_STATUS_FILE into the
+// data folder, the kiosk server reads it (backend/appUpdate.js) and drops UPDATE_REQUEST_FILE when
+// the owner clicks "Cek sekarang" / "Pasang sekarang". Keep the file names in sync with that module.
+
+const UPDATE_STATUS_FILE = path.join(DATA_DIR, "app-update-status.json");
+const UPDATE_REQUEST_FILE = path.join(DATA_DIR, "app-update-request.json");
+const REQUEST_MAX_AGE_MS = 2 * 60_000; // an older request (e.g. from before a restart) is ignored
+const updateInfo = { checking: false, applying: false, lastCheckAt: null, lastResult: null, lastError: null };
+
+function writeUpdateStatus() {
+  const status = {
+    shell: 1,
+    updatesOn: UPDATES_ON && Boolean(updater),
+    running: current?.version ?? null,
+    bundled: Boolean(current?.bundled),
+    pending: pendingVersion,
+    nightHours: NIGHT_HOURS,
+    everyHours: UPDATE_EVERY_MS / 3_600_000,
+    ...updateInfo,
+    writtenAt: new Date().toISOString(),
+  };
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${UPDATE_STATUS_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(status, null, 2));
+    fs.renameSync(tmp, UPDATE_STATUS_FILE);
+  } catch (err) {
+    note(`status update tidak bisa ditulis: ${err.message}`);
+  }
+}
+
+function takeUpdateRequest() {
+  let request;
+  try {
+    request = JSON.parse(fs.readFileSync(UPDATE_REQUEST_FILE, "utf8"));
+  } catch {
+    return; // no request (or a half-written one, read again next round)
+  }
+  try { fs.rmSync(UPDATE_REQUEST_FILE, { force: true }); } catch {}
+  if (!(Date.now() - Date.parse(request?.at) < REQUEST_MAX_AGE_MS)) return;
+  note(`permintaan dari Admin: ${request.action}`);
+  if (request.action === "check") checkUpdates();
+  else if (request.action === "apply") applyUpdate();
+}
 
 async function checkUpdates() {
-  if (!UPDATES_ON || !current || !updater) return;
+  if (!UPDATES_ON || !current || !updater || updateInfo.checking) return;
+  updateInfo.checking = true;
+  writeUpdateStatus();
   try {
     const result = await updater.checkForUpdate({
       baseUrl: UPDATE_BASE_URL,
@@ -237,27 +285,46 @@ async function checkUpdates() {
       publicKeyPem: PUBLIC_KEY,
       log: note,
     });
+    updateInfo.lastResult = result;
+    updateInfo.lastError = null;
     if (result.status === "installed" && updater.compareVersions(result.version, current.version) > 0) {
       pendingVersion = result.version;
       note(`update ${result.version} menunggu dipakai (malam hari, saat aplikasi dibuka lagi, atau Ctrl+Shift+U)`);
     }
   } catch (err) {
+    updateInfo.lastError = err.message;
     note(`cek update gagal: ${err.message}`);
+  } finally {
+    updateInfo.checking = false;
+    updateInfo.lastCheckAt = new Date().toISOString();
+    writeUpdateStatus();
   }
 }
 
 /** Switch the running server to the newest installed payload. */
 async function applyUpdate() {
-  if (!pendingVersion) return;
-  note(`memakai update ${pendingVersion}`);
-  await win?.loadFile(path.join(__dirname, "loading.html"));
-  setStatus(`Memasang pembaruan ${pendingVersion}…`);
-  await stopServer();
-  restarts = [];
-  if (await startBestPayload()) await win?.loadURL(`${ORIGIN}/`);
+  if (!pendingVersion || updateInfo.applying) return;
+  updateInfo.applying = true;
+  writeUpdateStatus();
+  try {
+    note(`memakai update ${pendingVersion}`);
+    await win?.loadFile(path.join(__dirname, "loading.html"));
+    setStatus(`Memasang pembaruan ${pendingVersion}…`);
+    await stopServer();
+    restarts = [];
+    if (await startBestPayload()) {
+      await win?.loadURL(`${ORIGIN}/`);
+      if (adminWin && !adminWin.isDestroyed()) adminWin.reload();
+    }
+  } finally {
+    updateInfo.applying = false;
+    writeUpdateStatus();
+  }
 }
 
 function scheduleUpdates() {
+  writeUpdateStatus();
+  setInterval(takeUpdateRequest, 3_000);
   if (!UPDATES_ON) return;
   setTimeout(checkUpdates, FIRST_CHECK_MS);
   setInterval(checkUpdates, UPDATE_EVERY_MS);

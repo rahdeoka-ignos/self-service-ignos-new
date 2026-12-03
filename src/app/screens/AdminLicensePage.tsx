@@ -12,6 +12,7 @@ import {
   ClipboardPaste,
 } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
+import { AppUpdateCard } from "../components/AppUpdateCard";
 import { notify } from "../../utils/notify";
 import { useLicense } from "../../context/LicenseContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
@@ -331,6 +332,8 @@ export function AdminLicensePage() {
 
           {/* Kolom Kanan: Panduan Perpanjangan & Kontak Vendor (5 Cols) */}
           <div className="lg:col-span-5 space-y-6">
+            <AppUpdateCard />
+
             {/* Box Kontak Vendor */}
             <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-xl p-6 md:p-8 space-y-5">
               <div>

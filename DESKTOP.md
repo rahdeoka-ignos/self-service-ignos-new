@@ -97,13 +97,23 @@ rahasia penjual; aplikasi menolak paket yang tanda tangannya tidak cocok.
    npm run release:update
    ```
    Hasilnya di `release/updates/<platform>/`: `latest.json` dan `pocip-kiosk-<versi>-<platform>.tar.gz`.
-3. Unggah kedua file ke hosting, di folder `updates/<platform>/`
-   (alamat bawaan: `https://pocip.ignosstudio.com/updates/win32-x64/latest.json`, dst.).
-   Unggah file `.tar.gz` **dulu**, baru `latest.json`.
+3. Unggah ke hosting (buka kunci SSH dulu: `ssh-add ~/.ssh/ignos_deploy`):
+   ```
+   npm run publish:update
+   ```
+   Skrip mengunggah `.tar.gz` dulu lalu `latest.json`, masing-masing dengan nama sementara yang
+   baru diganti setelah lengkap, menyimpan satu arsip versi sebelumnya, lalu mengecek bahwa
+   `https://pocip.ignosstudio.com/updates/<platform>/latest.json` sudah menyajikan versi baru.
+   `--dry-run` hanya menampilkan perintahnya.
+
+   > `pocip.ignosstudio.com` adalah project photobooth klien. Yang boleh disentuh **hanya folder
+   > `updates/`**; jangan ubah apa pun di luar itu.
 
 Kiosk mengecek 1 menit setelah dibuka lalu setiap 6 jam, mengunduh di latar belakang, dan
-memakai versi baru **antara pukul 02.00–05.00**, saat aplikasi dibuka lagi, atau dengan
-Ctrl+Shift+U. Kalau versi baru tidak menyala atau terus berhenti, kiosk kembali ke versi
+memakai versi baru **antara pukul 02.00–05.00**, saat aplikasi dibuka lagi, dengan
+Ctrl+Shift+U, atau lewat **Admin → Lisensi → Versi Aplikasi** (Cek sekarang / Pasang sekarang).
+Kartu itu butuh installer versi ini atau lebih baru (shell lama tetap update otomatis, hanya tidak
+bisa menampilkan statusnya). Kalau versi baru tidak menyala atau terus berhenti, kiosk kembali ke versi
 sebelumnya dan versi itu tidak dicoba lagi di komputer tersebut (`versions/bad-versions.json`);
 perbaiki lalu terbitkan dengan nomor versi baru.
 

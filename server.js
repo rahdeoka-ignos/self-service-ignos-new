@@ -48,6 +48,7 @@ import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync } from "./backend/configSync.js";
 import { revealFile } from "./backend/revealFile.js";
+import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
 const app = express();
@@ -3393,6 +3394,36 @@ app.post("/api/license/activate", (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 });
+
+// ─────────────────────────────────────────────────────────────
+// Versi & update aplikasi desktop (owner only; backend/appUpdate.js ↔ electron/main.cjs)
+// ─────────────────────────────────────────────────────────────
+const IS_DESKTOP = process.env.POCIP_DESKTOP === "1";
+const APP_VERSION = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(APP_DIR, "package.json"), "utf8")).version || null; } catch { return null; }
+})();
+
+app.get("/api/app-update", (req, res) => {
+  res.json(readAppUpdateStatus({ desktop: IS_DESKTOP, appVersion: APP_VERSION }));
+});
+
+for (const action of APP_UPDATE_ACTIONS) {
+  app.post(`/api/app-update/${action}`, (req, res) => {
+    const status = readAppUpdateStatus({ desktop: IS_DESKTOP, appVersion: APP_VERSION });
+    if (!status.shellReady || !status.updatesOn) {
+      return res.status(409).json({ success: false, error: "Update otomatis hanya ada di aplikasi Pocip Kiosk versi installer terbaru." });
+    }
+    if (action === "apply" && !status.pending) {
+      return res.status(409).json({ success: false, error: "Belum ada update yang siap dipasang." });
+    }
+    try {
+      requestAppUpdate(action);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+}
 
 // ─────────────────────────────────────────────────────────────
 // IGNOS ADMIN PIN SECURITY SYSTEM (Kiosk Protection & Access Guard)

@@ -20,6 +20,7 @@
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:dir": "npm run build && electron-builder --dir",
     "release:update": "node scripts/release-payload.mjs",
+    "publish:update": "node scripts/publish-update.mjs",
     "update:keygen": "node scripts/update-keygen.mjs"
   },
   "dependencies": {
