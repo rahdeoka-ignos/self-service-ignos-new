@@ -46,7 +46,8 @@ import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
-import { createConfigSync, startConfigSync } from "./backend/configSync.js";
+import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
+import { applyPresetRequest, presetCatalog } from "./backend/themePresetRequest.js";
 import { revealFile } from "./backend/revealFile.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
@@ -3786,10 +3787,20 @@ app.listen(5000, () => {
   configSync = createConfigSync({
     stateFile: CONFIG_SYNC_JSON,
     booth: boothName,
+    catalog: () => ({ appVersion: APP_VERSION, items: presetCatalog() }),
     docs: {
       pricing: { read: readPricing, write: writePricing, mtime: () => fileTime(PRICING_JSON) },
       branding: { read: readBranding, write: writeBranding, mtime: () => fileTime(BRANDING_JSON) },
-      kiosk_theme: { read: readKioskTheme, write: writeKioskTheme, mtime: () => fileTime(KIOSK_THEME_JSON) },
+      kiosk_theme: {
+        read: readKioskTheme,
+        write: (data) => {
+          // A style picked in the owner panel arrives as a request; this kiosk applies its own preset.
+          const { theme, resolved } = applyPresetRequest(data);
+          writeKioskTheme(theme);
+          return resolved ? RESOLVED : undefined;
+        },
+        mtime: () => fileTime(KIOSK_THEME_JSON),
+      },
       branches: {
         read: () => readBranches(BRANCHES_JSON, readBranding()),
         write: (data) => {

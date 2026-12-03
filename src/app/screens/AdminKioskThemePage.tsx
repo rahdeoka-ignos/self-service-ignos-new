@@ -22,6 +22,7 @@ import {
   BorderWidthType,
   ShadowStyleType,
   FontFamilyType,
+  PRESET_INFO,
 } from "../../types/kioskTheme";
 
 import { radiusMap, borderWMap, fontMap, getShadowMap, isValidTheme } from "../../utils/kioskTheme";
@@ -336,20 +337,11 @@ export function AdminKioskThemePage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {[
-                    { id: "neo-brutalism", title: "Pop Studio (Default)", tag: "Brutalist", description: "Border tebal, warna pop berani, dan font Space Grotesk.", onClick: () => handleApplyPreset("neo-brutalism") },
-                    { id: "clean-minimal", title: "Amara / Clean Minimal", tag: "Editorial", description: "Latar off-white, garis tipis, dan tipografi Manrope yang tenang.", onClick: () => handleApplyPreset("clean-minimal") },
-                    { id: "luxury-wedding", title: "Romantic Champagne", tag: "Wedding", description: "Linen krem, aksen emas, sudut halus, dan mode sewa gratis.", onClick: () => handleApplyPreset("luxury-wedding") },
-                    { id: "dark-studio", title: "Cyber Noir (Dark Studio)", tag: "Dark mode", description: "Latar gelap sinematik dengan panel kontras dan aksen cyan.", onClick: () => handleApplyPreset("dark-studio") },
-                    { id: "woset-play", title: "Woset Play", tag: "Illustrated", description: "Karakter kamera dan dunia studio bergambar dalam tujuh ilustrasi.", thumbnail: "/themes/woset-play/welcome.svg", onClick: () => handleApplyPreset("woset-play") },
-                    { id: "riso-zine", title: "Riso Zine", tag: "Photo club", description: "Kolase coral-cobalt, tekstur halftone, dan ilustrasi bergaya cetak.", thumbnail: "/themes/riso-zine/welcome.svg", onClick: () => handleApplyPreset("riso-zine") },
-                    { id: "analog-archive", title: "Analog Archive", tag: "Contact sheet", description: "Dua card layanan di tengah layar, aset film, dan aksen amber.", thumbnail: "/themes/analog-archive/contact-sheet.png", onClick: () => handleApplyPreset("analog-archive") },
-                    { id: "studio-cats", title: "Studio Cats", tag: "Cat photo club", description: "Poster cobalt-krem, kucing fotografer, dan ilustrasi garis di setiap langkah.", thumbnail: "/themes/studio-cats/welcome.svg", onClick: () => handleApplyPreset("studio-cats") },
-                  ].map(preset => {
+                  {PRESET_INFO.map(preset => {
                     const selected = theme.presetId === preset.id;
                     const palette = THEME_PRESETS[preset.id as ThemePresetId];
                     return (
-                      <button key={preset.id} type="button" onClick={preset.onClick} aria-pressed={selected} className={`relative isolate flex min-h-[220px] flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--admin-card,#1c1f20)] p-5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-focus,#c0d0e7)] ${selected ? "border-[var(--admin-focus,#c0d0e7)]" : "border-[var(--admin-border,#2a2d2f)] hover:border-[var(--admin-border-strong,#41474e)]"}`}>
+                      <button key={preset.id} type="button" data-preset={preset.id} onClick={() => handleApplyPreset(preset.id)} aria-pressed={selected} className={`relative isolate flex min-h-[220px] flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--admin-card,#1c1f20)] p-5 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--admin-focus,#c0d0e7)] ${selected ? "border-[var(--admin-focus,#c0d0e7)]" : "border-[var(--admin-border,#2a2d2f)] hover:border-[var(--admin-border-strong,#41474e)]"}`}>
                         {preset.thumbnail && <>
                           <img src={preset.thumbnail} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center opacity-50" />
                           <span aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: "linear-gradient(110deg, var(--admin-card,#1c1f20) 10%, color-mix(in srgb, var(--admin-card,#1c1f20) 88%, transparent) 50%, color-mix(in srgb, var(--admin-card,#1c1f20) 30%, transparent) 100%)" }} />
