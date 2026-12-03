@@ -4,6 +4,10 @@
 // Release server (static files, e.g. on Hostinger):
 //   <base>/<platform>-<arch>/latest.json   manifest, signed with the seller's Ed25519 key
 //   <base>/<platform>-<arch>/<file>.tar.gz payload archive named in the manifest
+//   <base>/<platform>-<arch>/<slim>.tar.gz  the same payload without the big asset folders (shell 2+)
+//   <base>/<platform>-<arch>/assets/<name>-<hash>.tar.gz  one asset folder (dist/templates, …)
+// A shell that knows "slim" downloads the small archive and only the asset folders whose content
+// hash it does not already have in the running or bundled payload; older shells take the full one.
 // Installed payloads live in <userData>/versions/<version>/; the app runs the newest one that is
 // ready, not marked bad, and made for this shell. The payload shipped inside the installer is the
 // fallback.
@@ -36,14 +40,75 @@ function platformKey(platform = process.platform, arch = process.arch) {
   return `${platform}-${arch}`;
 }
 
+/** Big folders that change rarely and travel apart from the code (see the header). */
+const ASSET_DIRS = ["dist/templates", "dist/addons"];
+const ASSET_PATH_RE = /^dist\/[a-z0-9-]+$/;
+const FILE_RE = /^[\w.-]+\.tar\.gz$/;
+
+/**
+ * Content hash of a folder: every file's path (with /) and sha256, in sorted order. The same on
+ * Windows and macOS and after a tar round trip, so a kiosk can tell it already has an asset.
+ * @returns {string|null} null when the folder does not exist
+ */
+function hashDir(dir) {
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return null;
+  const files = [];
+  (function walk(rel) {
+    for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const child = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(child);
+      else if (entry.isFile()) files.push(child);
+    }
+  })("");
+  files.sort();
+  const total = crypto.createHash("sha256");
+  for (const rel of files) {
+    const digest = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, ...rel.split("/")))).digest("hex");
+    total.update(`${rel}\0${digest}\n`);
+  }
+  return total.digest("hex");
+}
+
 /** The text that is signed: every field that decides what gets installed. */
 function signedText(m) {
   return ["pocip-update-v1", m.version, m.platform, m.sha256, String(m.size), String(m.minShell)].join("\n");
 }
 
+/** Signed text of the slim part: its archive and every asset, tied to the release. */
+function slimSignedText(m) {
+  const slim = m.slim || {};
+  const assets = (Array.isArray(slim.assets) ? slim.assets : []).map((a) => [a.path, a.hash, a.file, a.sha256, String(a.size)].join(" "));
+  return ["pocip-update-slim-v1", m.version, m.platform, String(m.minShell), slim.file, slim.sha256, String(slim.size), ...assets].join("\n");
+}
+
 function signManifest(manifest, privateKeyPem) {
-  const signature = crypto.sign(null, Buffer.from(signedText(manifest)), privateKeyPem).toString("base64");
-  return { ...manifest, signature };
+  const out = { ...manifest, signature: crypto.sign(null, Buffer.from(signedText(manifest)), privateKeyPem).toString("base64") };
+  if (manifest.slim) {
+    out.slim = { ...manifest.slim, signature: crypto.sign(null, Buffer.from(slimSignedText(manifest)), privateKeyPem).toString("base64") };
+  }
+  return out;
+}
+
+const isSha = (v) => /^[a-f0-9]{64}$/.test(String(v));
+const isSize = (v) => Number.isInteger(v) && v > 0;
+
+/** @returns {string|null} why the slim part must not be used (the full archive still can be) */
+function checkSlim(m, { publicKeyPem }) {
+  const slim = m.slim;
+  if (!slim || typeof slim !== "object") return "tidak ada paket ramping";
+  if (!FILE_RE.test(String(slim.file)) || !isSha(slim.sha256) || !isSize(slim.size)) return "paket ramping tidak valid";
+  if (!Array.isArray(slim.assets)) return "daftar aset tidak valid";
+  const seen = new Set();
+  for (const a of slim.assets) {
+    if (!a || !ASSET_PATH_RE.test(String(a.path)) || seen.has(a.path)) return "jalur aset tidak valid";
+    if (!isSha(a.hash) || !FILE_RE.test(String(a.file)) || !isSha(a.sha256) || !isSize(a.size)) return `aset ${a.path} tidak valid`;
+    seen.add(a.path);
+  }
+  let ok = false;
+  try {
+    ok = crypto.verify(null, Buffer.from(slimSignedText(m)), publicKeyPem, Buffer.from(String(slim.signature || ""), "base64"));
+  } catch {}
+  return ok ? null : "tanda tangan paket ramping tidak cocok";
 }
 
 /** @returns {string|null} why the manifest must not be used, or null when it is fine */
@@ -191,7 +256,7 @@ async function download(url, file, { expectedSize, timeoutMs = 60_000 }) {
  * payload; the new one is used after the next server restart.
  * @returns {Promise<{status: "none"|"current"|"installed"|"skipped", version?: string, reason?: string}>}
  */
-async function checkForUpdate({ baseUrl, versionsDir, currentVersion, publicKeyPem, platform = platformKey(), shellApi = SHELL_API, log = () => {} }) {
+async function checkForUpdate({ baseUrl, versionsDir, currentVersion, publicKeyPem, platform = platformKey(), shellApi = SHELL_API, reuseDirs = [], log = () => {} }) {
   const folder = `${baseUrl.replace(/\/+$/, "")}/${platform}`;
   const manifest = await fetchManifest(`${folder}/latest.json`);
   if (!manifest) return { status: "none" };
@@ -211,13 +276,18 @@ async function checkForUpdate({ baseUrl, versionsDir, currentVersion, publicKeyP
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.mkdirSync(tmp, { recursive: true });
   try {
-    log(`mengunduh update ${manifest.version} (${Math.round(manifest.size / 1048576)} MB)`);
-    const archive = path.join(tmp, manifest.file);
-    const got = await download(`${folder}/${manifest.file}`, archive, { expectedSize: manifest.size });
-    if (got.size !== manifest.size || got.sha256 !== manifest.sha256) throw new Error("isi unduhan tidak cocok dengan manifest");
     const out = path.join(tmp, "payload");
     fs.mkdirSync(out);
-    await loadTar().x({ file: archive, cwd: out, strict: true });
+    const slimProblem = checkSlim(manifest, { publicKeyPem });
+    if (slimProblem) {
+      if (manifest.slim) log(`paket ramping dilewati: ${slimProblem}`);
+      await fetchArchive({ url: `${folder}/${manifest.file}`, part: manifest, tmp, out, label: `update ${manifest.version}`, log });
+    } else {
+      await fetchArchive({ url: `${folder}/${manifest.slim.file}`, part: manifest.slim, tmp, out, label: `update ${manifest.version} (ramping)`, log });
+      for (const asset of manifest.slim.assets) {
+        await installAsset({ asset, folder, tmp, out, reuseDirs, log });
+      }
+    }
     const info = payloadInfo(out);
     if (!info || info.version !== manifest.version) throw new Error("isi paket tidak sesuai versi manifest");
     fs.writeFileSync(path.join(out, READY), JSON.stringify({ at: new Date().toISOString(), sha256: manifest.sha256 }));
@@ -230,8 +300,45 @@ async function checkForUpdate({ baseUrl, versionsDir, currentVersion, publicKeyP
   }
 }
 
+/** Download one archive, check it against the manifest, and unpack it into `out`. */
+async function fetchArchive({ url, part, tmp, out, label, log }) {
+  log(`mengunduh ${label} (${Math.max(1, Math.round(part.size / 1048576))} MB)`);
+  const archive = path.join(tmp, path.basename(url));
+  const got = await download(url, archive, { expectedSize: part.size });
+  if (got.size !== part.size || got.sha256 !== part.sha256) throw new Error("isi unduhan tidak cocok dengan manifest");
+  fs.mkdirSync(out, { recursive: true });
+  await loadTar().x({ file: archive, cwd: out, strict: true });
+  fs.rmSync(archive, { force: true });
+}
+
+/**
+ * Put one asset folder into the new payload: copied from a payload already on this computer when
+ * its content hash matches, otherwise downloaded. Either way the result is checked by hash.
+ */
+async function installAsset({ asset, folder, tmp, out, reuseDirs, log }) {
+  const dest = path.join(out, ...asset.path.split("/"));
+  fs.rmSync(dest, { recursive: true, force: true });
+  for (const dir of reuseDirs) {
+    const src = dir && path.join(dir, ...asset.path.split("/"));
+    let same = false;
+    try { same = hashDir(src) === asset.hash; } catch {}
+    if (!same) continue;
+    fs.cpSync(src, dest, { recursive: true });
+    if (hashDir(dest) === asset.hash) {
+      log(`aset ${asset.path} sudah ada, tidak diunduh`);
+      return;
+    }
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+  await fetchArchive({ url: `${folder}/assets/${asset.file}`, part: asset, tmp, out: dest, label: `aset ${asset.path}`, log });
+  if (hashDir(dest) !== asset.hash) throw new Error(`isi aset ${asset.path} tidak cocok dengan manifest`);
+}
+
 module.exports = {
   SHELL_API,
+  ASSET_DIRS,
+  hashDir,
+  checkSlim,
   compareVersions,
   platformKey,
   signedText,

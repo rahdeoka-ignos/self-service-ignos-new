@@ -12,9 +12,9 @@ const API = "http://localhost:5000";
 const MONTHS = ["januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"];
 const MONTH_SHORTS = ["JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES"];
 
-type Branch = { id: string; name: string; addressLine1: string; addressLine2: string; phone: string; instagram: string };
-type Form = Omit<Branch, "id">;
-const emptyForm = (): Form => ({ name: "", addressLine1: "", addressLine2: "", phone: "", instagram: "" });
+type Branch = { id: string; name: string; addressLine1: string; addressLine2: string; phone: string; instagram: string; reviewUrl?: string };
+type Form = Required<Omit<Branch, "id">>;
+const emptyForm = (): Form => ({ name: "", addressLine1: "", addressLine2: "", phone: "", instagram: "", reviewUrl: "" });
 
 const card = "bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl";
 const inputClass =
@@ -84,7 +84,7 @@ export function AdminBranchesPage() {
   };
 
   const openEdit = (b: Branch) => {
-    setForm({ name: b.name, addressLine1: b.addressLine1, addressLine2: b.addressLine2, phone: b.phone, instagram: b.instagram });
+    setForm({ name: b.name, addressLine1: b.addressLine1, addressLine2: b.addressLine2, phone: b.phone, instagram: b.instagram, reviewUrl: b.reviewUrl || "" });
     setFormError(null);
     setDialog({ mode: "edit", id: b.id });
   };
@@ -221,10 +221,11 @@ export function AdminBranchesPage() {
                   ["Alamat", [b.addressLine1, b.addressLine2].filter(Boolean).join(", "), branding.address],
                   ["WA / Telepon", b.phone, branding.phone],
                   ["Instagram", b.instagram, branding.instagram],
+                  ["Link ulasan", b.reviewUrl || "", branding.reviewUrl ? "sudah diisi" : ""],
                 ].map(([label, value, fallback]) => (
                   <div key={label} className="flex gap-2">
                     <dt className="w-[92px] shrink-0 text-[var(--admin-muted,#92989d)]">{label}</dt>
-                    <dd className={value ? "text-[var(--admin-text,#f4f4f5)]" : "text-[var(--admin-muted,#92989d)] italic"}>
+                    <dd className={`min-w-0 break-all ${value ? "text-[var(--admin-text,#f4f4f5)]" : "text-[var(--admin-muted,#92989d)] italic"}`}>
                       {value || `Ikut Identitas Studio${fallback ? ` (${fallback})` : ""}`}
                     </dd>
                   </div>
@@ -252,6 +253,7 @@ export function AdminBranchesPage() {
                     ["addressLine2", "Alamat baris 2", "contoh: Tabanan, Bali"],
                     ["phone", "Nomor WA / telepon", branding.phone ? `kosong = ${branding.phone}` : "contoh: 081234567890"],
                     ["instagram", "Instagram", branding.instagram ? `kosong = ${branding.instagram}` : "contoh: @namastudio.cabang"],
+                    ["reviewUrl", "Link ulasan Google Maps (QR di layar bonus)", branding.reviewUrl ? "kosong = link di Identitas Studio" : "https://maps.app.goo.gl/..."],
                   ] as [keyof Form, string, string][]
                 ).map(([key, label, placeholder]) => (
                   <label key={key} className="block">

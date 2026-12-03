@@ -18,6 +18,8 @@ import { useKioskTheme } from "../../../context/KioskThemeContext";
 import { WosetChoiceCard } from "../../components/WosetChoiceCard";
 import { WosetArtwork } from "../../components/WosetArtwork";
 import { nextAfterSoftcopyChoice } from "../../../utils/sessionFinish";
+import { useBranding } from "../../../context/BrandingContext";
+import { instagramTag } from "../../../utils/studioIdentity";
 
 export function StoryQuestion() {
   const { theme } = useKioskTheme();
@@ -25,6 +27,8 @@ export function StoryQuestion() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
+  const { effectiveBranding } = useBranding();
+  const igTag = instagramTag(effectiveBranding);
 
   const peopleCount: number = location.state?.peopleCount ?? 1;
   const serviceId: string = location.state?.serviceId ?? "photo-box";
@@ -243,7 +247,7 @@ export function StoryQuestion() {
                     {t("story.instructions.title")}
                   </span>
                   <br />
-                  1. {t("story.instructions.steps.0")}
+                  1. {t("story.instructions.steps.0", { instagram: igTag })}
                   <br />
                   2. {t("story.instructions.steps.1")}
                   <br />

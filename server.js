@@ -27,7 +27,7 @@ import { verifyLicenseKey as verifyLicenseKeyWith, chooseNewerLicense, installed
 import { LICENSE_PUBLIC_KEY } from "./backend/licensePublicKey.js";
 import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
-  readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
+  readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding, normalizeReviewUrl,
 } from "./backend/branch.js";
 import { cancelHubJobs, readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
 // Windows: pdf-to-printer (SumatraPDF) + PowerShell spooler. macOS/Linux: CUPS (lp/lpstat).
@@ -3039,6 +3039,7 @@ const DEFAULT_BRANDING = {
   instagram: "",
   tiktok: "",
   website: "",
+  reviewUrl: "", // Google review link shown as a QR on the bonus screen (a branch may set its own)
   receipt: {
     headerTitle: "NAMA STUDIO",
     headerSub: "Self-Service Photobooth Station",
@@ -3120,6 +3121,13 @@ app.get("/api/branding", (req, res) => {
 const saveBrandingHandler = (req, res) => {
   try {
     const current = readBranding();
+    if ("reviewUrl" in (req.body || {})) {
+      try {
+        req.body.reviewUrl = normalizeReviewUrl(req.body.reviewUrl);
+      } catch (err) {
+        return res.status(400).json({ success: false, error: err.message });
+      }
+    }
     const updated = {
       ...current,
       ...req.body,

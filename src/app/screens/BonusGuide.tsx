@@ -6,12 +6,18 @@ import { BrutalistButton } from "../components/BrutalistButton";
 import { Navigation } from "../components/Navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useTranslation } from "react-i18next";
+import { useBranding } from "../../context/BrandingContext";
+import { instagramTag, shortStudioName } from "../../utils/studioIdentity";
 
 export function BonusGuide() {
   const navigate = useNavigate();
   const location = useLocation();
   const peopleCount = location.state?.peopleCount || 1;
-  const reviewLink = "https://maps.app.goo.gl/UoFiceME5foTegVd9";
+  // Set in Admin → Identitas Studio, or per branch in Admin → Cabang (each branch has its own Maps place).
+  const { effectiveBranding } = useBranding();
+  const reviewLink = (effectiveBranding?.reviewUrl || "").trim();
+  const igTag = instagramTag(effectiveBranding);
+  const studio = shortStudioName(effectiveBranding?.studioName);
   const coupleMode = location.state?.coupleMode ?? false;
   const { t } = useTranslation();
   const [showTimerModal, setShowTimerModal] = useState(false);
@@ -52,23 +58,25 @@ export function BonusGuide() {
           </p>
 
           <BrutalistCard data-kiosk-ui="surface" className="p-12 mb-12">
-            <div className="grid md:grid-cols-2 gap-12 items-center">
-              {/* QR Code */}
-              <div className="flex flex-col items-center">
-                <div data-kiosk-ui="media" className="bg-white p-6 border-4 border-black">
-                  <QRCodeSVG value={reviewLink} size={220} />
+            <div className={`grid gap-12 items-center ${reviewLink ? "md:grid-cols-2" : "max-w-2xl mx-auto"}`}>
+              {/* QR Code (only when the studio has set its review link) */}
+              {reviewLink ? (
+                <div className="flex flex-col items-center">
+                  <div data-kiosk-ui="media" className="bg-white p-6 border-4 border-black">
+                    <QRCodeSVG value={reviewLink} size={220} />
+                  </div>
+                  <p className="text-2xl font-bold mt-6">
+                    {t("bonusGuide.scan")}
+                  </p>
                 </div>
-                <p className="text-2xl font-bold mt-6">
-                  {t("bonusGuide.scan")}
-                </p>
-              </div>
+              ) : null}
 
               {/* Steps */}
               <div className="text-left space-y-8">
                 <div className="flex items-start gap-4">
                   <MapPin size={36} />
                   <p className="text-2xl font-bold">
-                    {t("bonusGuide.steps.step1")}
+                    {t(reviewLink ? "bonusGuide.steps.step1" : "bonusGuide.steps.step1NoQr", { studio })}
                   </p>
                 </div>
                 <div className="flex items-start gap-4">
@@ -77,12 +85,14 @@ export function BonusGuide() {
                     {t("bonusGuide.steps.step2")}
                   </p>
                 </div>
-                <div className="flex items-start gap-4">
-                  <Instagram size={36} />
-                  <p className="text-2xl font-bold">
-                    {t("bonusGuide.steps.step4")}
-                  </p>
-                </div>
+                {igTag ? (
+                  <div className="flex items-start gap-4">
+                    <Instagram size={36} />
+                    <p className="text-2xl font-bold">
+                      {t("bonusGuide.steps.step4", { instagram: igTag })}
+                    </p>
+                  </div>
+                ) : null}
                 <div className="flex items-start gap-4">
                   <TabletSmartphone size={49} />
                   <p className="text-2xl font-bold">

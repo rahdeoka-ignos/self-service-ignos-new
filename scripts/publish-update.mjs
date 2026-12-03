@@ -4,8 +4,9 @@
 // Only the /updates folder is touched: the site that serves it (pocip.ignosstudio.com) is a
 // client's photobooth project and must stay as it is. The archive goes up first and the manifest
 // last, each under a temporary name that is renamed when complete, so a kiosk never sees a
-// manifest whose archive is missing or half uploaded. Older archives are removed except the one
-// before this release.
+// manifest whose archive is missing or half uploaded. Asset archives (assets/<name>-<hash>.tar.gz)
+// are uploaded only when the hosting does not have them yet. Older archives are removed except the
+// ones before this release.
 //
 // Needs the SSH key unlocked in ssh-agent (ssh-add ~/.ssh/ignos_deploy). Override the target with
 // POCIP_UPDATE_SSH ("user@host"), POCIP_UPDATE_SSH_PORT, POCIP_UPDATE_SSH_KEY, POCIP_UPDATE_REMOTE_DIR
@@ -18,7 +19,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { checkManifest, platformKey } = require("../electron/updater.cjs");
+const { checkManifest, checkSlim, platformKey } = require("../electron/updater.cjs");
 const { PUBLIC_KEY } = require("../electron/updateKey.cjs");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,8 +49,15 @@ if (!fs.existsSync(manifestFile)) fail(`Tidak ada ${manifestFile}. Jalankan dulu
 const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
 const problem = checkManifest(manifest, { publicKeyPem: PUBLIC_KEY, platform });
 if (problem) fail(`Manifest ditolak (${problem}); kiosk juga akan menolaknya. Tidak ada yang diunggah.`);
-const archive = path.join(localDir, manifest.file);
-if (!fs.existsSync(archive) || fs.statSync(archive).size !== manifest.size) fail(`Arsip ${archive} tidak ada atau ukurannya beda dengan manifest.`);
+const slimProblem = manifest.slim ? checkSlim(manifest, { publicKeyPem: PUBLIC_KEY }) : null;
+if (slimProblem) fail(`Paket ramping ditolak (${slimProblem}). Tidak ada yang diunggah.`);
+// [local path, remote name relative to the platform folder, size]; names passed checkManifest/checkSlim.
+const uploads = [[path.join(localDir, manifest.file), manifest.file, manifest.size]];
+if (manifest.slim) uploads.push([path.join(localDir, manifest.slim.file), manifest.slim.file, manifest.slim.size]);
+const assetUploads = (manifest.slim?.assets || []).map((a) => [path.join(localDir, "assets", a.file), `assets/${a.file}`, a.size]);
+for (const [local, , size] of [...uploads, ...assetUploads]) {
+  if (!fs.existsSync(local) || fs.statSync(local).size !== size) fail(`Arsip ${local} tidak ada atau ukurannya beda dengan manifest.`);
+}
 
 // Only names the updater itself accepts reach the remote shell.
 if (!/^[\w.-]+\.tar\.gz$/.test(manifest.file) || !/^[\w-]+$/.test(platform)) fail("Nama file atau platform tidak valid.");
@@ -96,14 +104,27 @@ Options -Indexes
 </FilesMatch>
 `;
 
-console.log(`Mengunggah ${manifest.version} (${platform}, ${Math.round(manifest.size / 1048576)} MB) ke ${PUBLIC_URL}/${platform}/`);
-ssh(`mkdir -p '${remote}'`);
+console.log(`Mengunggah ${manifest.version} (${platform}) ke ${PUBLIC_URL}/${platform}/`);
+ssh(`mkdir -p '${remote}/assets'`);
 run(winSsh("ssh"), [...sshBase, "-p", SSH_PORT, SSH_TARGET, `cat > '${REMOTE_DIR}/.htaccess.part' && mv -f '${REMOTE_DIR}/.htaccess.part' '${REMOTE_DIR}/.htaccess'`], { input: UPDATES_HTACCESS });
-scp(archive, `${remote}/${manifest.file}.part`);
-ssh(`cd '${remote}' && mv -f '${manifest.file}.part' '${manifest.file}'`);
+// Asset archives are named by content hash: one already on the hosting with the right size is kept.
+const remoteSize = (name) => Number(String(run(winSsh("ssh"), [...sshBase, "-p", SSH_PORT, SSH_TARGET, `stat -c %s '${remote}/${name}' 2>/dev/null || echo 0`])).trim()) || 0;
+for (const [local, name, size] of [...assetUploads, ...uploads]) {
+  if (name.startsWith("assets/") && remoteSize(name) === size) {
+    console.log(`  ${name} sudah ada di hosting, dilewati`);
+    continue;
+  }
+  console.log(`  ${name} (${Math.max(1, Math.round(size / 1048576))} MB)`);
+  scp(local, `${remote}/${name}.part`);
+  ssh(`cd '${remote}' && mv -f '${name}.part' '${name}'`);
+}
 scp(manifestFile, `${remote}/latest.json.part`);
-// Keep this archive and the newest older one; everything else in the platform folder goes.
-ssh(`cd '${remote}' && mv -f latest.json.part latest.json && ls -t *.tar.gz 2>/dev/null | grep -vx '${manifest.file}' | tail -n +2 | xargs -r rm -f -- && ls -la`);
+// Keep this release's archives and the two newest older ones (the previous full + slim); asset
+// archives of this release plus the two newest others stay too.
+const keep = uploads.map(([, name]) => name);
+const keepAssets = assetUploads.map(([, name]) => name.replace(/^assets\//, ""));
+const notIn = (names) => names.map((n) => `| grep -vx '${n}' `).join("");
+ssh(`cd '${remote}' && mv -f latest.json.part latest.json && ls -t *.tar.gz 2>/dev/null ${notIn(keep)}| tail -n +3 | xargs -r rm -f -- ; cd assets && ls -t *.tar.gz 2>/dev/null ${notIn(keepAssets)}| tail -n +3 | xargs -r rm -f -- ; cd .. && ls -la . assets`);
 
 // --- check what kiosks will see -----------------------------------------------------------
 if (!dryRun) {
@@ -113,8 +134,10 @@ if (!dryRun) {
   if (!served || served.version !== manifest.version || served.sha256 !== manifest.sha256) {
     fail(`Terunggah, tetapi ${url} belum menyajikan manifest ini (HTTP ${res.status}). Cek cache/CDN hosting.`);
   }
-  const head = await fetch(`${PUBLIC_URL}/${platform}/${manifest.file}`, { method: "HEAD" });
-  const size = Number(head.headers.get("content-length"));
-  if (!head.ok || (size && size !== manifest.size)) fail(`Arsip belum bisa diunduh dengan benar (HTTP ${head.status}, ${size} byte).`);
+  for (const [, name, expected] of [...uploads, ...assetUploads]) {
+    const head = await fetch(`${PUBLIC_URL}/${platform}/${name}`, { method: "HEAD" });
+    const size = Number(head.headers.get("content-length"));
+    if (!head.ok || (size && size !== expected)) fail(`${name} belum bisa diunduh dengan benar (HTTP ${head.status}, ${size} byte).`);
+  }
   console.log(`Selesai. Kiosk ${platform} mengambil ${manifest.version} pada cek berikutnya (atau Admin → Lisensi → Cek sekarang).`);
 }

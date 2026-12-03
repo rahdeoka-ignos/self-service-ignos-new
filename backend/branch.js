@@ -6,7 +6,7 @@
 //                       (per machine, git-ignored)
 //
 // The active branch names the Google Drive folder, is stamped on every session, and
-// overrides the address/phone/Instagram of the global branding (applyBranchToBranding).
+// overrides the address/phone/Instagram/review link of the global branding (applyBranchToBranding).
 import fs from "fs";
 import { writeJsonAtomic } from "./safety.js";
 
@@ -29,6 +29,31 @@ export function normalizeBranch(raw) {
 export const slugify = (name) =>
   name.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "cabang";
 
+export const REVIEW_URL_MAX = 600;
+
+/**
+ * Link the bonus screen shows as a QR code for a Google review (or any review page).
+ * "" when empty; "google.com/maps/…" gets https://. Throws when it is not a web link.
+ */
+export function normalizeReviewUrl(raw) {
+  let url = String(raw ?? "").trim();
+  if (!url) return "";
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("Link ulasan tidak valid. Salin link lengkap dari Google Maps (Bagikan → Salin link).");
+  }
+  if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname.includes(".")) {
+    throw new Error("Link ulasan harus berupa alamat web (https://…).");
+  }
+  if (parsed.href.length > REVIEW_URL_MAX) {
+    throw new Error(`Link ulasan terlalu panjang (maks. ${REVIEW_URL_MAX} karakter). Pakai link pendek dari tombol Bagikan di Google Maps.`);
+  }
+  return parsed.href;
+}
+
 /** Validate the editable fields of a branch from the admin form. */
 export function normalizeBranchInput(body = {}) {
   const name = normalizeBranch(body.name);
@@ -41,7 +66,9 @@ export function normalizeBranchInput(body = {}) {
   let instagram = clean(body.instagram).replace(/\s/g, "");
   if (instagram && !instagram.startsWith("@")) instagram = `@${instagram}`;
   if (instagram && !/^@[A-Za-z0-9._]{1,30}$/.test(instagram)) throw new Error("Instagram tidak valid (contoh: @namastudio.cabang).");
-  return { name, addressLine1, addressLine2, phone, instagram };
+  // Left out when the form does not send it (an older admin page), so a saved link is kept.
+  const review = body.reviewUrl === undefined ? {} : { reviewUrl: normalizeReviewUrl(body.reviewUrl) };
+  return { name, addressLine1, addressLine2, phone, instagram, ...review };
 }
 
 /** First-run list: Abiansemal takes the address already in branding, Tabanan starts empty. */
@@ -50,8 +77,8 @@ export function seedBranches(branding = {}) {
   return {
     version: 1,
     branches: [
-      { id: "abiansemal", name: "Abiansemal", addressLine1: clean(receipt.addressLine1), addressLine2: clean(receipt.addressLine2), phone: clean(branding.phone), instagram: "" },
-      { id: "tabanan", name: "Tabanan", addressLine1: "", addressLine2: "", phone: "", instagram: "" },
+      { id: "abiansemal", name: "Abiansemal", addressLine1: clean(receipt.addressLine1), addressLine2: clean(receipt.addressLine2), phone: clean(branding.phone), instagram: "", reviewUrl: "" },
+      { id: "tabanan", name: "Tabanan", addressLine1: "", addressLine2: "", phone: "", instagram: "", reviewUrl: "" },
     ],
   };
 }
@@ -144,6 +171,7 @@ export function applyBranchToBranding(branding, branch) {
     out.instagram = branch.instagram;
     out.whatsapp.instagramTag = branch.instagram;
   }
+  if (branch.reviewUrl) out.reviewUrl = branch.reviewUrl; // each branch has its own Google Maps place
   out.branch = { id: branch.id, name: branch.name };
   return out;
 }

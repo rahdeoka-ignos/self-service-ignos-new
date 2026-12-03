@@ -39,10 +39,11 @@
     "subtitle": "Tiap orang wajib memberikan ulasan di Google Maps untuk mendapatkan bonus!",
     "scan": "Pindai Kode QR ini",
     "steps": {
-      "step1": "Pindai kode QR untuk membuka Ignos di Google Maps",
+      "step1": "Pindai kode QR untuk membuka {{studio}} di Google Maps",
+      "step1NoQr": "Cari {{studio}} di Google Maps",
       "step2": "Berikan penilaian dan tulis ulasan yang menarik",
       "step3": "Tunjukkan bukti sudah follow dan memberikan ulasan untuk mendapatkan bonus kepada staff",
-      "step4": "Follow Instagram @ignos.studio untuk mendapatkan bonus"
+      "step4": "Follow Instagram {{instagram}} untuk mendapatkan bonus"
     },
     "continue": "Lanjutkan"
   },
@@ -186,7 +187,7 @@
     "instructions": {
       "title": "Cara mendapatkan softcopy gratis:",
       "steps": [
-        "Follow akun Instagram kami @ignos.studio",
+        "Follow akun Instagram kami {{instagram}}",
         "Posting story & mention username kami",
         "Masukkan username Instagram kamu di bawah"
       ]

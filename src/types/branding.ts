@@ -33,6 +33,8 @@ export interface StudioBrandingConfig {
   instagram: string;
   tiktok: string;
   website: string;
+  /** Google review link shown as a QR on the bonus screen; a branch may set its own (Cabang). */
+  reviewUrl?: string;
   receipt: ReceiptBrandingConfig;
   whatsapp: WhatsAppBrandingConfig;
   watermark: WatermarkBrandingConfig;
@@ -49,6 +51,7 @@ export const DEFAULT_BRANDING: StudioBrandingConfig = {
   instagram: "",
   tiktok: "",
   website: "",
+  reviewUrl: "",
   receipt: {
     headerTitle: "NAMA STUDIO",
     headerSub: "Self-Service Photobooth Station",

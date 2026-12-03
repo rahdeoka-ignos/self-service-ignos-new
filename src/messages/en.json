@@ -39,10 +39,11 @@
     "subtitle": "Leave us a review on Google Maps to receive a bonus!",
     "scan": "Scan this QR Code",
     "steps": {
-      "step1": "Scan the QR code to open Ignos on Google Maps",
+      "step1": "Scan the QR code to open {{studio}} on Google Maps",
+      "step1NoQr": "Search for {{studio}} on Google Maps",
       "step2": "Give us a rating and write a short review",
       "step3": "Show your review to our staff to claim your bonus",
-      "step4": "Follow Instagram @ignos.studio to claim your bonus"
+      "step4": "Follow Instagram {{instagram}} to claim your bonus"
     },
     "continue": "Continue"
   },
@@ -186,7 +187,7 @@
     "instructions": {
       "title": "How to get free softcopy:",
       "steps": [
-        "Follow our Instagram account",
+        "Follow our Instagram account {{instagram}}",
         "Post a story & mention our username",
         "Enter your Instagram username below"
       ]

@@ -283,6 +283,8 @@ async function checkUpdates() {
       versionsDir: VERSIONS_DIR,
       currentVersion: current.version,
       publicKeyPem: PUBLIC_KEY,
+      // Asset folders (templates, add-on videos) already here are copied instead of downloaded.
+      reuseDirs: [current.dir, BUNDLED_DIR],
       log: note,
     });
     updateInfo.lastResult = result;

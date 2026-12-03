@@ -15,16 +15,19 @@ export const DATA_ROOT = process.env.POCIP_DATA_DIR ? path.resolve(process.env.P
 
 export const dataPath = (...parts) => path.join(DATA_ROOT, ...parts);
 
-/** Files and folders a new data folder starts with, copied from the app when missing. */
+/**
+ * Files and folders a new data folder starts with, copied from the app when missing.
+ * Not public/printers.json: the one in the repo is the developer studio's own printer, so a new
+ * studio starts with no profiles (the server treats a missing file as an empty list).
+ */
 export const SEED_ENTRIES = [
   "public/templates",
   "public/kiosk-theme.json",
-  "public/printers.json",
   "public/img/branding",
 ];
 
 /**
- * Give a fresh data folder the default templates, kiosk theme and printer profiles. Never
+ * Give a fresh data folder the default templates and kiosk theme. Never
  * overwrites: anything already in the data folder is the studio's own. No-op when the data
  * folder is the app folder.
  */

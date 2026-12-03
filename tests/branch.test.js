@@ -189,3 +189,22 @@ test('queued retry creates the Drive folder for the branch recorded on the sessi
   await upload('KIOSK-1');
   assert.deepEqual(calls, [['budi', { branch: 'Tabanan' }]]);
 });
+
+test('review link: a web link (https added when missing), per branch over the studio link', async () => {
+  const { normalizeReviewUrl } = await import('../backend/branch.js');
+  assert.equal(normalizeReviewUrl(''), '');
+  assert.equal(normalizeReviewUrl('  https://maps.app.goo.gl/AbC123 '), 'https://maps.app.goo.gl/AbC123');
+  assert.equal(normalizeReviewUrl('google.com/maps/place/Studio+X'), 'https://google.com/maps/place/Studio+X');
+  assert.throws(() => normalizeReviewUrl('javascript:alert(1)'), /alamat web/);
+  assert.throws(() => normalizeReviewUrl('bukan link'), /tidak valid|alamat web/);
+  assert.throws(() => normalizeReviewUrl(`https://x.com/${'a'.repeat(700)}`), /terlalu panjang/);
+
+  // An older admin page sends no reviewUrl: the saved link stays.
+  const data = { version: 1, branches: [{ id: 'tabanan', name: 'Tabanan', addressLine1: '', addressLine2: '', phone: '', instagram: '', reviewUrl: 'https://maps.app.goo.gl/T' }] };
+  assert.equal(updateBranch(data, 'tabanan', { name: 'Tabanan' }).branch.reviewUrl, 'https://maps.app.goo.gl/T');
+  assert.equal(updateBranch(data, 'tabanan', { name: 'Tabanan', reviewUrl: '' }).branch.reviewUrl, '');
+
+  const studio = { ...BRANDING, reviewUrl: 'https://maps.app.goo.gl/STUDIO' };
+  assert.equal(applyBranchToBranding(studio, data.branches[0]).reviewUrl, 'https://maps.app.goo.gl/T');
+  assert.equal(applyBranchToBranding(studio, { ...data.branches[0], reviewUrl: '' }).reviewUrl, 'https://maps.app.goo.gl/STUDIO');
+});

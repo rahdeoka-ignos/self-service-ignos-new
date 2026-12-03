@@ -97,12 +97,16 @@ rahasia penjual; aplikasi menolak paket yang tanda tangannya tidak cocok.
    npm run release:update
    ```
    Hasilnya di `release/updates/<platform>/`: `latest.json` dan `pocip-kiosk-<versi>-<platform>.tar.gz`.
+   Ada dua paket: yang **lengkap** (~160 MB, untuk kiosk yang aplikasinya dipasang sebelum 1.0.8)
+   dan yang **ramping** (~23 MB) plus `assets/templates-<hash>.tar.gz` dan `assets/addons-<hash>.tar.gz`.
+   Kiosk dengan installer 1.0.8 ke atas hanya mengunduh paket ramping; aset diunduh hanya bila isinya
+   berubah (nama file mengikuti hash isi), selain itu disalin dari versi yang sudah ada di kiosk.
 3. Unggah ke hosting (buka kunci SSH dulu: `ssh-add ~/.ssh/ignos_deploy`):
    ```
    npm run publish:update
    ```
-   Skrip mengunggah `.tar.gz` dulu lalu `latest.json`, masing-masing dengan nama sementara yang
-   baru diganti setelah lengkap, menyimpan satu arsip versi sebelumnya, lalu mengecek bahwa
+   Skrip mengunggah arsip dulu (aset yang sudah ada di hosting dilewati) lalu `latest.json`, masing-masing dengan nama sementara yang
+   baru diganti setelah lengkap, menyimpan arsip versi sebelumnya, lalu mengecek bahwa
    `https://pocip.ignosstudio.com/updates/<platform>/latest.json` sudah menyajikan versi baru.
    `--dry-run` hanya menampilkan perintahnya.
 

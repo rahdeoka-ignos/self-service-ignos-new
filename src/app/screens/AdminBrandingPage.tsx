@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { notify } from "../../utils/notify";
 import { Link } from "react-router";
+import { QRCodeSVG } from "qrcode.react";
 import {
   Check,
   RefreshCw,
@@ -508,6 +509,34 @@ export function AdminBrandingPage() {
                   placeholder="https://namastudio.com"
                   className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors font-mono"
                 />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="font-medium text-[var(--admin-secondary,#c3c7ca)] mb-1.5 block text-[12px]">
+                  Link Ulasan Google Maps (untuk QR di layar bonus)
+                </label>
+                <div className="flex gap-4 items-start">
+                  <div className="flex-1 min-w-0">
+                    <input
+                      type="url"
+                      value={branding.reviewUrl || ""}
+                      onChange={(e) => updateBrandingField("reviewUrl", e.target.value)}
+                      placeholder="https://maps.app.goo.gl/..."
+                      className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors font-mono"
+                    />
+                    <p className="mt-1.5 text-[12px] text-[var(--admin-muted,#92989d)] leading-relaxed">
+                      Buka studio Anda di Google Maps → <strong className="text-[var(--admin-secondary,#c3c7ca)]">Bagikan</strong> → Salin link, lalu tempel di sini.
+                      QR code di layar bonus langsung mengikuti link ini. Tiap cabang bisa punya link sendiri di halaman{" "}
+                      <Link to="/admin/branches" className="underline text-[var(--admin-secondary,#c3c7ca)]">Cabang</Link>.
+                      Kosongkan untuk menyembunyikan QR.
+                    </p>
+                  </div>
+                  {branding.reviewUrl?.trim() ? (
+                    <div className="shrink-0 bg-white p-2 rounded-lg" title="Pratinjau QR">
+                      <QRCodeSVG value={branding.reviewUrl.trim()} size={88} level="M" />
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
           </div>

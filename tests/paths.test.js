@@ -42,6 +42,17 @@ test("a new studio's theme does not carry the developer studio's name or logo", 
   assert.match(fs.readFileSync(path.join(appDir, "public/kiosk-theme.json"), "utf8"), /IGNOS STUDIO/); // the app's own file is untouched
 });
 
+test("a new studio starts without the developer studio's printer profile", (t) => {
+  const appDir = tempDir("app");
+  const dataRoot = tempDir("data");
+  t.after(() => { fs.rmSync(appDir, { recursive: true, force: true }); fs.rmSync(dataRoot, { recursive: true, force: true }); });
+  fs.mkdirSync(path.join(appDir, "dist"), { recursive: true });
+  fs.writeFileSync(path.join(appDir, "dist/printers.json"), JSON.stringify({ version: 1, profiles: [{ id: "4r-mantap", label: "IGNOS ABIANSEMAL" }] }));
+
+  seedDataRoot({ appDir, dataRoot });
+  assert.equal(fs.existsSync(path.join(dataRoot, "public/printers.json")), false);
+});
+
 test("running from the app folder itself (git checkout) copies nothing", () => {
   const dir = tempDir("same");
   try {
