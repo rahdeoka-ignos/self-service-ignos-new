@@ -13,6 +13,8 @@ import { writeJsonAtomic } from "./safety.js";
 
 export const CONFIG_KEYS = ["pricing", "branding", "kiosk_theme", "branches", "softcopy_flow"];
 export const SYNC_EVERY_MS = 60_000;
+/** A doc's write() returns this when it acted on a request in the data (a preset picked in the owner panel): the result goes back to the server. */
+export const RESOLVED = "resolved";
 const TOKEN_HEADER = "X-Pocip-Token";
 const LOGO_RE = /^\/img\/branding\/(logo-[0-9A-Za-z_-]{1,40}\.(?:png|jpe?g|webp|gif|svg))$/;
 
@@ -100,6 +102,7 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
   return {
     get: async () => json(await call("GET", "/config")),
     put: async (key, body) => json(await call("PUT", `/config/${key}`, body)),
+    putCatalog: async (body) => json(await call("PUT", "/config-catalog", body)),
     putAsset: async (name, buf) => json(await call("PUT", `/config/assets/${name}`, buf, true)),
     getAsset: async (name) => {
       const res = await call("GET", `/config/assets/${name}`);
@@ -113,7 +116,21 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
  * docs: { key: { read() → data, write(data), mtime() → ms } }
  * assets: { has(name), read(name) → Buffer, write(name, Buffer) } for logo files.
  */
-export function createConfigSync({ stateFile, docs, assets, booth = () => "Kiosk", log = console, now = Date.now }) {
+/** -1, 0 or 1 for "1.0.9" against "1.0.10"; missing versions count as oldest. */
+export function compareVersions(a, b) {
+  const parts = (v) => String(v || "0").split(".").map((n) => parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+/**
+ * catalog: () => { appVersion, items } — the styles this kiosk can apply, shown in the owner panel.
+ * Sent when the server's copy differs, unless the server already has one from a newer kiosk.
+ */
+export function createConfigSync({ stateFile, docs, assets, catalog, booth = () => "Kiosk", log = console, now = Date.now }) {
   const readState = () => {
     try {
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
@@ -139,10 +156,17 @@ export function createConfigSync({ stateFile, docs, assets, booth = () => "Kiosk
       if (action === "adopt") {
         state.docs[key] = { version: server.version, hash: local.hash, base: data };
       } else if (action === "pull") {
-        doc.write(server.data);
+        const resolved = doc.write(server.data) === RESOLVED;
         const written = doc.read();
         state.docs[key] = { version: server.version, hash: hashOf(written), base: written };
         changes.push(`${key} diperbarui (versi ${server.version}, ${server.updatedBy || "server"})`);
+        if (resolved) {
+          // Acted on a request from the panel: send the result back so every kiosk and the panel see it.
+          const res = await api.put(key, { data: written, baseVersion: server.version, booth: booth() });
+          // Changed elsewhere meanwhile: treat our result as a local edit, merged next round.
+          state.docs[key] = res.status === 409 ? { version: server.version, hash: hashOf(server.data), base: server.data } : { version: res.version, hash: hashOf(written), base: written };
+          if (res.status !== 409) changes.push(`${key} diterapkan dan dikirim (versi ${res.version})`);
+        }
       } else if (action === "merge") {
         const preferLocal = local.mtime > Date.parse(server.updatedAt || 0);
         const merged = mergeSettings(state.docs[key].base, data, server.data, preferLocal);
@@ -169,6 +193,15 @@ export function createConfigSync({ stateFile, docs, assets, booth = () => "Kiosk
         for (const name of logoNames(doc.read())) {
           if (!assets.has(name) && serverAssets.has(name)) assets.write(name, await api.getAsset(name));
         }
+      }
+    }
+    if (catalog) {
+      const { appVersion, items } = catalog();
+      const hash = hashOf(items);
+      const theirs = remote.presetCatalog;
+      if (theirs?.hash !== hash && compareVersions(appVersion, theirs?.appVersion) >= 0) {
+        await api.putCatalog({ appVersion, hash, items });
+        changes.push("daftar gaya tampilan dikirim");
       }
     }
     state.lastSyncAt = new Date(now()).toISOString();

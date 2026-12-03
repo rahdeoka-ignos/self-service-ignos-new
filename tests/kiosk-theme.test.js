@@ -46,7 +46,8 @@ function harness() {
       // Toasts are recorded instead of rendered (src/utils/notify.ts wraps sonner).
       if (name.endsWith('/notify')) return { notify: new Proxy({}, { get: (_t, kind) => (title, detail) => toasts.push({ kind, title, detail }) }) };
       const base = path.resolve(path.dirname(file), name);
-      return load(base + (fs.existsSync(base + '.ts') ? '.ts' : '.tsx'));
+      // A path with its extension (backend/themePresets.js, shared with the server) loads as is.
+      return load(/\.[cm]?js$/.test(name) && fs.existsSync(base) ? base : base + (fs.existsSync(base + '.ts') ? '.ts' : '.tsx'));
     } });
     cache.set(file, module.exports);
     return module.exports;
@@ -175,7 +176,7 @@ test('Woset preset selection is a draft and applies illustrations only after Sav
   h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => h.presets['neo-brutalism'] });
   h.render(); h.runEffects(); await flush(); h.render();
   h.renderEditor(); h.runEffects();
-  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.onClick?.toString().includes('handleApplyPreset("woset-play")'));
+  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.['data-preset'] === 'woset-play');
   assert.ok(preset);
   preset.props.onClick();
   assert.equal(h.render().theme.assetPack, 'none');
@@ -191,7 +192,7 @@ test('editing a preset stays in draft, survives refresh, and only applies after 
   h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => current });
   h.render(); h.runEffects(); await flush(); h.render();
   h.renderEditor(); h.runEffects();
-  const preset = nodes(h.renderEditor()).find(node => node.props?.onClick && node.props.onClick.toString().includes('luxury-wedding'));
+  const preset = nodes(h.renderEditor()).find(node => node.props?.['data-preset'] === 'luxury-wedding');
   assert.ok(preset);
   preset.props.onClick();
   assert.equal(h.render().theme.freeEventMode, false);
@@ -212,7 +213,7 @@ test('Riso Zine can be applied from draft and its assets survive customization a
   h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => h.presets['neo-brutalism'] });
   h.render(); h.runEffects(); await flush(); h.render();
   h.renderEditor(); h.runEffects();
-  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.onClick?.toString().includes('handleApplyPreset("riso-zine")'));
+  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.['data-preset'] === 'riso-zine');
   assert.ok(preset);
   preset.props.onClick();
   assert.equal(h.render().theme.assetPack, 'none');
@@ -233,7 +234,7 @@ test('Analog Archive can be saved from draft and retains its home layout after c
   h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => h.presets['neo-brutalism'] });
   h.render(); h.runEffects(); await flush(); h.render();
   h.renderEditor(); h.runEffects();
-  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.onClick?.toString().includes('handleApplyPreset("analog-archive")'));
+  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.['data-preset'] === 'analog-archive');
   assert.ok(preset);
   preset.props.onClick();
   assert.equal(h.render().theme.assetPack, 'none');
@@ -252,7 +253,7 @@ test('Studio Cats applies from draft and retains its illustration pack after cus
   h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => h.presets['neo-brutalism'] });
   h.render(); h.runEffects(); await flush(); h.render();
   h.renderEditor(); h.runEffects();
-  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.onClick?.toString().includes('handleApplyPreset("studio-cats")'));
+  const preset = nodes(h.renderEditor()).find(node => node.type === 'button' && node.props?.['data-preset'] === 'studio-cats');
   assert.ok(preset);
   preset.props.onClick();
   assert.equal(h.render().theme.assetPack, 'none');
