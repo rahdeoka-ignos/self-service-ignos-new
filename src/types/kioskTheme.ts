@@ -9,6 +9,7 @@ export type ThemePresetId =
   | "riso-zine"
   | "analog-archive"
   | "studio-cats"
+  | "pocip-vector"
   | "custom";
 
 export type BorderRadiusType = "none" | "sm" | "md" | "lg" | "full";
@@ -19,7 +20,7 @@ export type FontFamilyType = "manrope" | "space-grotesk" | "poppins";
 export interface KioskThemeConfig {
   presetId: ThemePresetId;
   name: string;
-  assetPack: "none" | "woset-play" | "riso-zine" | "analog-archive" | "studio-cats";
+  assetPack: "none" | "woset-play" | "riso-zine" | "analog-archive" | "studio-cats" | "pocip-vector";
   // Colors
   backgroundColor: string;
   cardBackgroundColor: string;
