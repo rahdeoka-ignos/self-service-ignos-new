@@ -17,7 +17,7 @@ import multer from "multer";
 import pdfToPrinter from "pdf-to-printer";
 const { print, getPrinters } = pdfToPrinter;
 import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, cupsCancelJobs, resolveQueueName } from "./backend/cupsPrinter.js";
-import { normalizeCancelRequest, windowsCancelScript, cancelMessage, cleanPowerShellError } from "./backend/printCancel.js";
+import { normalizeCancelRequest, windowsCancelScript, cancelMessage, cleanPowerShellError, cupsJobRef, windowsJobIdsFor, printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "./backend/printCancel.js";
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
 import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
@@ -245,6 +245,11 @@ function findPrinterProfile(productType) {
   return data.profiles.find((p) => p.appliesTo.includes(productType)) || null;
 }
 
+/**
+ * Send one file to the printer of its product. Resolves to { printStatus, job }: job points at the
+ * spooler job so Admin → Riwayat Cetak can cancel it while it waits (see backend/printLog.js).
+ * On Windows jobIds is null: SumatraPDF does not report the id, lookupWindowsJobIds() finds it.
+ */
 async function autoPrintFile(filePath, productType, copiesOverride, { title } = {}) {
   // Kiosk mode: the printers live on the print hub (MacBook); send the file there.
   const hub = readHubConfig(PRINT_HUB_JSON);
@@ -254,7 +259,7 @@ async function autoPrintFile(filePath, productType, copiesOverride, { title } = 
   if (!profile) {
     // The receipt printer is optional: a studio without a thermal printer just keeps the PDF,
     // and the customer must not see a print error for it. Photo products still fail loudly.
-    if (productType === "struk") return "skipped";
+    if (productType === "struk") return { printStatus: "skipped", job: null };
     throw new Error(`Profil printer untuk ${productType} belum dikonfigurasi. File tetap tersimpan.`);
   }
   const copies = copiesOverride ?? profile.copies ?? 1;
@@ -264,8 +269,9 @@ async function autoPrintFile(filePath, productType, copiesOverride, { title } = 
     const padded = hasInset(profile.printInset) && /\.(png|jpe?g|webp)$/i.test(filePath)
       ? await applyPrintInset(filePath, profile.printInset, profile.printInset.paperShortMm)
       : null;
+    let requestId;
     try {
-      await cupsPrint(padded || filePath, {
+      requestId = await cupsPrint(padded || filePath, {
         printer: profile.printerName, copies, scale: "fit",
         paperSize: profile.paperSize, cupsOptions: profile.cupsOptions, title,
       });
@@ -274,14 +280,39 @@ async function autoPrintFile(filePath, productType, copiesOverride, { title } = 
       if (padded) removeQuietly(padded);
     }
     paperStock.consume(profile.id, copies); // one sheet per copy
-    return "submitted";
+    const ref = cupsJobRef(requestId);
+    return { printStatus: "submitted", job: ref ? { via: "local", ...ref } : null };
   }
   await print(filePath, {
     printer: profile.printerName, copies, printDialog: false, silent: true, scale: "fit",
     ...(profile.paperSize ? { paperSize: profile.paperSize } : {}),
   });
   paperStock.consume(profile.id, copies); // one sheet per copy
-  return "submitted";
+  return { printStatus: "submitted", job: { via: "local", printerName: profile.printerName, documentName: path.basename(filePath), jobIds: null } };
+}
+
+/**
+ * Windows: find the spooler job ids of a print SumatraPDF just sent (by file name), skipping ids
+ * that another recent history entry already owns. [] when the job has already left the queue.
+ */
+async function lookupWindowsJobIds(job, ownEntryId = null) {
+  const { success, jobs, error } = await fetchWindowsPrinterStatus();
+  if (!success) throw new Error(error || "Antrean Windows tidak terbaca.");
+  const claimed = printLog.list({ status: "submitted", limit: 100 })
+    .filter((e) => e.id !== ownEntryId && e.job?.via === "local" && Array.isArray(e.job.jobIds))
+    .flatMap((e) => e.job.jobIds);
+  return windowsJobIdsFor(jobs, job, claimed);
+}
+
+/** Record a print; on Windows look up its spooler job id afterwards, without slowing the customer down. */
+function recordPrintWithJob(entry, job) {
+  const saved = recordPrint({ ...entry, job });
+  if (saved && job?.via === "local" && job.jobIds === null) {
+    lookupWindowsJobIds(job, saved.id)
+      .then((jobIds) => printLog.update(saved.id, { job: { ...job, jobIds } }))
+      .catch((err) => console.warn("[print-log] ID antrean Windows tidak ditemukan:", err.message));
+  }
+  return saved;
 }
 
 app.post("/api/save-print", upload.single("file"), async (req, res) => {
@@ -291,8 +322,8 @@ app.post("/api/save-print", upload.single("file"), async (req, res) => {
   const saved = { file: `http://localhost:5000/photos/${encodeURIComponent(req.file.filename)}`, filename: req.file.filename, saved: true };
   const logEntry = { filename: req.file.filename, label: req.query.label?.toString(), productType, copies };
   try {
-    const printStatus = productType ? await autoPrintFile(req.file.path, productType, copies) : "saved";
-    if (productType) recordPrint({ ...logEntry, status: printStatus });
+    const { printStatus, job } = productType ? await autoPrintFile(req.file.path, productType, copies) : { printStatus: "saved" };
+    if (productType) recordPrintWithJob({ ...logEntry, status: printStatus }, job);
     res.json({ success: true, ...saved, printStatus });
   } catch (err) {
     recordPrint({ ...logEntry, status: "failed", error: err.message });
@@ -2322,10 +2353,12 @@ app.post("/api/print-hub/jobs", requireHubToken, hubUpload.single("file"), async
   const kiosk = (req.query.kiosk?.toString() || "Kiosk").slice(0, 40);
   try {
     if (!productType) throw new Error("printProfile wajib diisi.");
-    const printStatus = await autoPrintFile(req.file.path, productType, copies, { title: `${kiosk} - ${productType}` });
+    const { printStatus, job } = await autoPrintFile(req.file.path, productType, copies, { title: `${kiosk} - ${productType}` });
     printerStatusCacheTime = 0;
     console.log(`[print-hub] ${kiosk}: ${productType} x${copies ?? "default"} dikirim ke printer`);
-    res.json({ success: true, printStatus });
+    // The kiosk keeps the job reference so its Riwayat Cetak can cancel this print on our queue.
+    if (job?.jobIds === null) job.jobIds = await lookupWindowsJobIds(job).catch(() => null);
+    res.json({ success: true, printStatus, job: job && { printerName: job.printerName, jobIds: job.jobIds, documentName: job.documentName } });
   } catch (err) {
     console.error(`[print-hub] ${kiosk}: gagal cetak ${productType}:`, err.message);
     res.status(502).json({ success: false, printStatus: "failed", error: err.message });
@@ -2586,6 +2619,32 @@ app.delete("/api/paper-stock/:profileId", (req, res) => {
 // ── Print history & reprint (admin only) ────────────────────────────────
 const printFileDirs = () => ({ photosDir: PHOTOS_DIR, queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR });
 
+// Live queues the listed prints went to: this computer's spooler and/or the print hub's.
+// A queue that cannot be read (in time) is null, and its prints show as "unknown".
+async function printQueuesFor(entries, { timeoutMs = 8000 } = {}) {
+  const since = Date.now() - CANCEL_WINDOW_MS;
+  const vias = new Set(entries
+    .filter((e) => e.status === "submitted" && Array.isArray(e.job?.jobIds) && e.job.jobIds.length && Date.parse(e.at) > since)
+    .map((e) => e.job.via));
+  const within = (work) => {
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
+    return Promise.race([work().catch(() => null), timeout]).finally(() => clearTimeout(timer));
+  };
+  const [local, hub] = await Promise.all([
+    vias.has("local") ? within(async () => {
+      const status = await getDetailedPrinterStatus();
+      return status.error && !status.printers?.length ? null : status.printers;
+    }) : null,
+    vias.has("hub") ? within(async () => {
+      const config = readHubConfig(PRINT_HUB_JSON);
+      if (config.role !== "kiosk") return null;
+      return (await fetchHubStatus({ hub: config })).printers || null;
+    }) : null,
+  ]);
+  return { local, hub };
+}
+
 app.get("/api/print-log", (req, res) => {
   const status = PRINT_STATUSES.includes(req.query.status) ? req.query.status : undefined;
   const files = findPrintFiles(printFileDirs());
@@ -2593,6 +2652,60 @@ app.get("/api/print-log", (req, res) => {
   const counts = Object.fromEntries(PRINT_STATUSES.map((s) => [s, all.filter((e) => e.status === s).length]));
   const entries = printLog.list({ status, limit: req.query.limit }).map((e) => ({ ...e, fileAvailable: files.has(e.filename) }));
   res.json({ success: true, entries, counts: { all: all.length, ...counts } });
+});
+
+// Where each tracked print stands in its queue now: { [entryId]: "queued" | "printing" | "done" | "unknown" }.
+// Separate from the list because reading the Windows spooler takes a few seconds.
+app.get("/api/print-log/queue", async (req, res) => {
+  const tracked = printLog.list({ status: "submitted", limit: 200 }).filter((e) => e.job);
+  const queues = await printQueuesFor(tracked);
+  res.json({ success: true, states: Object.fromEntries(tracked.map((e) => [e.id, printQueueState(e, queues[e.job.via]).state])) });
+});
+
+// "Batalkan cetak": remove ONE print from the queue it is waiting in (here or on the print hub).
+// A print that has left the queue is on paper and cannot be taken back.
+const NOT_IN_QUEUE = "Cetakan ini sudah keluar dari antrean printer: sudah dicetak, atau dihapus dari antrean lewat cara lain. Kertas yang sudah keluar tidak bisa dibatalkan.";
+app.post("/api/print-log/:id/cancel", async (req, res) => {
+  const entry = printLog.get(req.params.id);
+  const blocker = cancelBlocker(entry);
+  if (blocker) return res.status(entry ? 409 : 404).json({ success: false, error: blocker });
+  const viaHub = entry.job.via === "hub";
+  try {
+    // A slightly old reading is safe: cancelling reads the queue again and only removes jobs still there.
+    const queues = await printQueuesFor([entry], { timeoutMs: 12000 });
+    const { state, jobIds } = printQueueState(entry, queues[entry.job.via]);
+    if (state === "done") return res.status(409).json({ success: false, queueState: state, error: NOT_IN_QUEUE });
+    if (state !== "queued" && state !== "printing") {
+      return res.status(503).json({
+        success: false,
+        queueState: state,
+        error: viaHub
+          ? "Antrean di pusat print tidak bisa dibaca. Pastikan pusat print menyala dan terhubung, lalu coba lagi."
+          : "Antrean printer tidak bisa dibaca. Coba lagi sebentar, atau batalkan dari Admin → Printer.",
+      });
+    }
+    const request = { printerName: entry.job.printerName, jobIds };
+    let reply;
+    if (viaHub) {
+      const hub = readHubConfig(PRINT_HUB_JSON);
+      if (hub.role !== "kiosk") return res.status(409).json({ success: false, error: "Komputer ini tidak lagi terhubung ke pusat print tempat cetakan ini dikirim." });
+      reply = await cancelHubJobs({ hub, ...request });
+    } else {
+      const local = await cancelLocalJobs(request);
+      if (local.status !== 200) return res.status(local.status).json(local.body);
+      reply = local.body;
+    }
+    if (!reply.cancelled && !reply.remaining) {
+      if (reply.failed) return res.status(502).json({ success: false, error: "Printer menolak pembatalan (butuh hak Administrator?). Coba dari Admin → Printer." });
+      return res.status(409).json({ success: false, queueState: "done", error: NOT_IN_QUEUE });
+    }
+    const updated = printLog.update(entry.id, cancelledRecord({ state, remaining: reply.remaining }));
+    console.log(`[print-log] Cetakan ${entry.filename} dibatalkan (${state === "printing" ? "sedang dicetak" : "masih antre"}) di "${request.printerName}"${viaHub ? " lewat pusat print" : ""}`);
+    res.json({ success: true, entry: updated, message: updated?.cancelNote });
+  } catch (err) {
+    console.error("[print-log] Gagal membatalkan cetakan:", err.message);
+    res.status(502).json({ success: false, error: err.message });
+  }
 });
 
 app.get("/api/print-log/:id/thumb", async (req, res) => {
@@ -2645,8 +2758,8 @@ app.post("/api/print-log/:id/reprint", async (req, res) => {
   }
   const logEntry = { filename: original.filename, label: original.label, productType: original.productType, copies, reprintOf: original.id };
   try {
-    const printStatus = await autoPrintFile(filePath, original.productType, copies);
-    const entry = recordPrint({ ...logEntry, status: printStatus });
+    const { printStatus, job } = await autoPrintFile(filePath, original.productType, copies);
+    const entry = recordPrintWithJob({ ...logEntry, status: printStatus }, job);
     printerStatusCacheTime = 0;
     res.json({ success: true, printStatus, entry });
   } catch (err) {

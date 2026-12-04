@@ -65,3 +65,92 @@ test("PowerShell's CLIXML error becomes one readable line", async () => {
   assert.equal(cleanPowerShellError(clixml), "Get-PrintJob : The specified server does not exist, or the printer name is invalid.");
   assert.equal(cleanPowerShellError("Access denied\nmore"), "Access denied");
 });
+
+// ── "Batalkan cetak" for one print in Riwayat Cetak ─────────────────────────
+import { cupsJobRef, windowsJobIdsFor, printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "../backend/printCancel.js";
+import { hubJobRef } from "../backend/printHub.js";
+import { staffMayCall } from "../backend/security.js";
+
+const AT = "2026-12-04T02:00:00.000Z";
+const NOW = Date.parse(AT) + 60_000;
+const sent = (job, extra = {}) => ({ id: "e1", at: AT, filename: "print-4r-1.png", status: "submitted", job, ...extra });
+
+test("lp's request id becomes the job reference of a print", () => {
+  assert.deepEqual(cupsJobRef("EPSON_L8050_Series-12"), { printerName: "EPSON_L8050_Series", jobIds: [12] });
+  assert.deepEqual(cupsJobRef("Canon-SELPHY-CP1500-7"), { printerName: "Canon-SELPHY-CP1500", jobIds: [7] });
+  assert.equal(cupsJobRef(null), null);
+  assert.equal(cupsJobRef("no id here"), null);
+});
+
+test("Windows: the spooler jobs of one file, never a job another entry already owns", () => {
+  const jobs = [
+    { Id: 4, PrinterName: "EPSON L8050 Series", DocumentName: "C:\kiosk\photos\print-4r-1.png" },
+    { Id: 5, PrinterName: "EPSON L8050 Series", DocumentName: "print-4r-1.png" },
+    { Id: 6, PrinterName: "EPSON L8050 Series", DocumentName: "print-4r-2.png" },
+    { Id: 7, PrinterName: "Microsoft Print to PDF", DocumentName: "print-4r-1.png" },
+  ];
+  const job = { printerName: "epson l8050 series", documentName: "print-4r-1.png" };
+  assert.deepEqual(windowsJobIdsFor(jobs, job), [4, 5]);
+  assert.deepEqual(windowsJobIdsFor(jobs, job, [4]), [5]); // id 4 belongs to the earlier print of the same file
+  assert.deepEqual(windowsJobIdsFor([], job), []); // already printed and gone
+});
+
+test("a print is queued, printing or done depending on the live queue", () => {
+  const local = { via: "local", printerName: "EPSON L8050 Series", documentName: "print-4r-1.png", jobIds: [5] };
+  const win = (JobStatus, PagesPrinted = 0) => [{ name: "EPSON L8050 Series", jobs: [{ Id: 5, DocumentName: "print-4r-1.png", JobStatus, PagesPrinted }] }];
+  assert.deepEqual(printQueueState(sent(local), win(0), { now: NOW }), { state: "queued", jobIds: [5] });
+  assert.equal(printQueueState(sent(local), win("Normal"), { now: NOW }).state, "queued");
+  assert.equal(printQueueState(sent(local), win(0x10), { now: NOW }).state, "printing"); // JOB_STATUS_PRINTING as a number
+  assert.equal(printQueueState(sent(local), win("Printing, Retained"), { now: NOW }).state, "printing");
+  assert.equal(printQueueState(sent(local), win(0, 1), { now: NOW }).state, "printing"); // a page already out
+  assert.equal(printQueueState(sent(local), [{ name: "EPSON L8050 Series", jobs: [] }], { now: NOW }).state, "done");
+  // a reused id on another document after a spooler restart is not this print
+  assert.equal(printQueueState(sent(local), [{ name: "EPSON L8050 Series", jobs: [{ Id: 5, DocumentName: "other.png" }] }], { now: NOW }).state, "done");
+
+  // CUPS has no per-job state: the oldest job of a printing printer is the one on paper
+  const cups = { via: "local", printerName: "EPSON_L8050_Series", jobIds: [13] };
+  const queue = (isPrinting) => [{ name: "EPSON_L8050_Series", isPrinting, jobs: [{ Id: 12 }, { Id: 13 }] }];
+  assert.equal(printQueueState(sent(cups), queue(true), { now: NOW }).state, "queued");
+  assert.equal(printQueueState(sent({ ...cups, jobIds: [12] }), queue(true), { now: NOW }).state, "printing");
+  assert.equal(printQueueState(sent({ ...cups, jobIds: [12] }), queue(false), { now: NOW }).state, "queued");
+});
+
+test("prints that cannot be matched to the queue are never offered for cancelling", () => {
+  const local = { via: "local", printerName: "EPSON L8050 Series", jobIds: [5] };
+  const printers = [{ name: "EPSON L8050 Series", jobs: [{ Id: 5 }] }];
+  assert.equal(printQueueState(sent(null), printers, { now: NOW }).state, "unknown"); // printed before this feature
+  assert.equal(printQueueState(sent({ ...local, jobIds: null }), printers, { now: NOW }).state, "unknown"); // id still being looked up
+  assert.equal(printQueueState(sent(local), null, { now: NOW }).state, "unknown"); // queue unreadable
+  assert.equal(printQueueState(sent(local), [{ name: "Other", jobs: [] }], { now: NOW }).state, "unknown");
+  assert.equal(printQueueState(sent(local), printers, { now: Date.parse(AT) + CANCEL_WINDOW_MS + 1 }).state, "done"); // too old
+  assert.equal(printQueueState(sent({ ...local, jobIds: [] }), printers, { now: NOW }).state, "done"); // already gone when looked up
+  for (const status of ["failed", "skipped", "cancelled"]) assert.equal(printQueueState(sent(local, { status }), printers, { now: NOW }).state, null);
+});
+
+test("only a sent, tracked print may be cancelled", () => {
+  assert.match(cancelBlocker(null), /tidak ditemukan/);
+  assert.match(cancelBlocker(sent({ via: "local" }, { status: "cancelled" })), /sudah dibatalkan/);
+  assert.match(cancelBlocker(sent({ via: "local" }, { status: "failed" })), /Hanya cetakan yang sudah terkirim/);
+  assert.match(cancelBlocker(sent(null)), /sebelum fitur pembatalan/);
+  assert.equal(cancelBlocker(sent({ via: "local", jobIds: [1] })), null);
+});
+
+test("the history says when it was cancelled and, honestly, what may still come out", () => {
+  const now = new Date("2026-12-04T02:05:00.000Z");
+  const queued = cancelledRecord({ state: "queued", now });
+  assert.deepEqual(queued, { status: "cancelled", cancelledAt: "2026-12-04T02:05:00.000Z", cancelledWhile: "queued", cancelNote: "Dihapus dari antrean sebelum dicetak." });
+  assert.match(cancelledRecord({ state: "printing", now }).cancelNote, /bisa tetap keluar/);
+  assert.match(cancelledRecord({ state: "queued", remaining: 1, now }).cancelNote, /Menghapus/);
+});
+
+test("a hub's job reference is checked before the kiosk stores it", () => {
+  assert.deepEqual(hubJobRef({ printerName: "EPSON_L8050_Series", jobIds: [12, "x", -1] }), { via: "hub", printerName: "EPSON_L8050_Series", jobIds: [12] });
+  assert.deepEqual(hubJobRef({ printerName: "EPSON L8050", jobIds: null, documentName: "hub-1.png" }), { via: "hub", printerName: "EPSON L8050", jobIds: null, documentName: "hub-1.png" });
+  assert.equal(hubJobRef(undefined), null); // older hub
+  assert.equal(hubJobRef({ jobIds: [1] }), null);
+});
+
+test("staff (Kasir) may cancel a print from Riwayat Cetak", () => {
+  assert.equal(staffMayCall("POST /print-log/0d6c1d3e-1111-4222-8333-944455556666/cancel"), true);
+  assert.equal(staffMayCall("GET /print-log/queue"), true);
+});

@@ -78,7 +78,7 @@ test('kiosk forwards the print file to a real hub over HTTP multipart', async (t
   const file = path.join(dir, 'print-4r.png');
   fs.writeFileSync(file, 'PNGDATA');
 
-  assert.equal(await forwardPrintJob({ hub, filePath: file, productType: '4r', copies: 2 }), 'submitted');
+  assert.deepEqual(await forwardPrintJob({ hub, filePath: file, productType: '4r', copies: 2 }), { printStatus: 'submitted', job: null });
   assert.deepEqual(received[0], { query: { printProfile: '4r', kiosk: 'Booth 2', copies: '2' }, name: 'print-4r.png', bytes: 'PNGDATA' });
 
   // hub-side failure message reaches the kiosk unchanged
