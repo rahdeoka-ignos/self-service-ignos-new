@@ -50,6 +50,8 @@ export function normalizeReport(raw = {}) {
     supplyWarnings: num(raw.supplyWarnings) ?? 0,
     // Kirim ke booth (backend/photoSend.js): the booth's server port and its customer screen.
     port: num(raw.port),
+    // App version of the booth (from 1.0.15; a 1.0.14 booth is known by its `port`).
+    appVersion: str(raw.appVersion, 20),
     screen: raw.screen && typeof raw.screen === "object"
       ? { busy: raw.screen.busy === true, label: str(raw.screen.label, 40), agoSec: num(raw.screen.agoSec) }
       : null,

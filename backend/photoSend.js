@@ -20,6 +20,28 @@ const PHOTO_EXT = /\.(jpe?g|png|webp)$/i;
 /** A customer screen away from Home this recently counts as "in use". */
 export const SCREEN_FRESH_MS = 2 * 60_000;
 
+/** First version whose booths take photos from the hub. */
+export const PHOTO_SEND_MIN_VERSION = "1.0.14";
+
+/** true when version a ≥ b ("1.0.14" style; missing parts count as 0). */
+export function versionAtLeast(a, b) {
+  const pa = String(a || "").split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
+  const pb = String(b || "").split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return true;
+}
+
+/**
+ * Whether a booth (registry entry) can take photos from the hub. Booths from 1.0.15 report their
+ * version; a 1.0.14 booth does not, but it is the first to report its server `port`.
+ */
+export function boothCanReceive(booth) {
+  if (booth?.appVersion) return versionAtLeast(booth.appVersion, PHOTO_SEND_MIN_VERSION);
+  return Number(booth?.port) > 0;
+}
+
 const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
 
 /** "http://<booth ip>:<port>" from a booth registry entry; null when the hub never saw its address. */
@@ -169,6 +191,10 @@ export async function sendPhotosToBooth({ url, token, files, clearExisting = tru
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body.success === false) {
       if (res.status === 404 && !body.error) throw fail(502, "Booth belum mendukung kiriman foto. Perbarui aplikasi booth ke versi terbaru.");
+      // An old booth guards the route with its admin PIN ("Sesi admin berakhir…"), not the hub token.
+      if (res.status === 401 && !/token/i.test(body.error || "")) {
+        throw fail(502, `Booth belum memakai versi terbaru Pocip (perlu ${PHOTO_SEND_MIN_VERSION} atau lebih baru). Perbarui aplikasi di booth itu.`, { outdated: true });
+      }
       throw fail(res.status === 409 ? 409 : 502, body.error || `Booth menolak kiriman (HTTP ${res.status}).`, { busy: body.busy === true, screen: body.screen || null });
     }
     return body;

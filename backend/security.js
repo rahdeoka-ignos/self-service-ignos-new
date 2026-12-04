@@ -44,6 +44,8 @@ const staffRoutes = [
   // Riwayat Cetak
   "GET /print-log", "GET /print-log/queue", /^GET \/print-log\/[^/]+\/thumb$/, /^POST \/print-log\/[^/]+\/reprint$/,
   /^GET \/print-log\/[^/]+\/file$/, /^POST \/print-log\/[^/]+\/reveal$/, /^POST \/print-log\/[^/]+\/cancel$/,
+  // Hasil booth on the print hub: see and open the backup folder (changing it stays with the owner)
+  "GET /booth-results", "POST /booth-results/open",
   // Status Booth
   "GET /booths",
 ];

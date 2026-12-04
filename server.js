@@ -19,7 +19,8 @@ const { print, getPrinters } = pdfToPrinter;
 import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, cupsCancelJobs, resolveQueueName } from "./backend/cupsPrinter.js";
 import { normalizeCancelRequest, windowsCancelScript, cancelMessage, cleanPowerShellError, cupsJobRef, windowsJobIdsFor, printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "./backend/printCancel.js";
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
-import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from "./backend/printLog.js";
+import { createPrintLog, findPrintFiles, reprintCopies, printFileOf, PRINT_STATUSES, THIS_COMPUTER } from "./backend/printLog.js";
+import { createBoothResults } from "./backend/boothResults.js";
 import { createPaperStock, paperWarnings, inkWarnings, readInkMarkers } from "./backend/supplies.js";
 import { createBoothRegistry, summarizeBoothSessions, startHeartbeat } from "./backend/boothStatus.js";
 import { readOwnerNotifyConfig, writeOwnerNotifyConfig, buildOwnerNotifyConfig, publicOwnerNotifyConfig, buildOwnerReport, sendOwnerReport, startOwnerReporter, pairWithLicense, DEFAULT_NOTIFY_URL } from "./backend/ownerReport.js";
@@ -49,8 +50,8 @@ import { createTransactionSync, startTransactionSync } from "./backend/transacti
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { applyPresetRequest, presetCatalog } from "./backend/themePresetRequest.js";
 import { createAddonMedia } from "./backend/addonMedia.js";
-import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl } from "./backend/photoSend.js";
-import { revealFile } from "./backend/revealFile.js";
+import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
+import { revealFile, openFolder } from "./backend/revealFile.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
@@ -143,6 +144,8 @@ const printLog = createPrintLog({ file: path.join(DATA_ROOT, "data/print-log.jso
 function recordPrint(entry) {
   return printLog.record({ ...entry, branch: activeBranch()?.name || null });
 }
+// Print hub: backup copy of every print a booth sends (folder chosen in Admin → Riwayat Cetak).
+const boothResults = createBoothResults({ configFile: path.join(DATA_ROOT, "data/booth-results.json") });
 // Paper counted per printer profile on the machine that prints (git-ignored).
 const paperStock = createPaperStock({ file: path.join(DATA_ROOT, "data/paper-stock.json") });
 // Ink levels from CUPS (macOS). Printer status is polled every few seconds — also by
@@ -1971,6 +1974,7 @@ function photoTargets() {
   const targets = boothRegistry.list().filter((b) => b.role === "kiosk").map((b) => ({
     id: b.hostname, name: b.name, branch: b.branch, online: b.online, reachable: Boolean(boothUrl(b)),
     busy: b.screen?.busy === true, screen: b.screen?.label || null,
+    appVersion: b.appVersion || null, canReceive: boothCanReceive(b),
   }));
   return { role: "hub", targets };
 }
@@ -1983,6 +1987,9 @@ async function sendToBooth(hostname, files, { clearExisting = true, force = fals
   const booth = boothRegistry.list().find((b) => b.hostname === hostname);
   if (!booth) throw Object.assign(new Error("Booth tidak dikenal. Muat ulang daftar booth."), { status: 400 });
   if (!booth.online) throw Object.assign(new Error(`${booth.name} sedang offline. Nyalakan booth atau periksa jaringannya.`), { status: 400 });
+  if (!boothCanReceive(booth)) {
+    throw Object.assign(new Error(`${booth.name} masih memakai versi lama${booth.appVersion ? ` (${booth.appVersion})` : ""}. Perbarui aplikasi di booth itu ke ${PHOTO_SEND_MIN_VERSION} atau lebih baru.`), { status: 400 });
+  }
   const result = await sendPhotosToBooth({ url: boothUrl(booth), token: hub.token, files, clearExisting, force,
     from: "Kasir", onProgress });
   return { ...result, target: { id: booth.hostname, name: booth.name },
@@ -2463,6 +2470,17 @@ app.post("/api/print-hub/jobs", requireHubToken, hubUpload.single("file"), async
   const productType = req.query.printProfile?.toString();
   const copies = req.query.copies === undefined ? undefined : Number(req.query.copies);
   const kiosk = (req.query.kiosk?.toString() || "Kiosk").slice(0, 40);
+  // Keep the studio's copy first, so even a failed print is backed up and can be printed again here.
+  let backup = null;
+  if (productType) {
+    try {
+      backup = await boothResults.save(req.file.path, { booth: kiosk, productType });
+    } catch (err) {
+      console.warn(`[print-hub] ${kiosk}: salinan hasil booth tidak tersimpan: ${err.message}`);
+    }
+  }
+  const logEntry = backup && { filename: path.basename(backup), file: backup, booth: kiosk, productType,
+    copies: Number.isInteger(copies) ? copies : undefined };
   try {
     if (!productType) throw new Error("printProfile wajib diisi.");
     const { printStatus, job } = await autoPrintFile(req.file.path, productType, copies, { title: `${kiosk} - ${productType}` });
@@ -2470,9 +2488,11 @@ app.post("/api/print-hub/jobs", requireHubToken, hubUpload.single("file"), async
     console.log(`[print-hub] ${kiosk}: ${productType} x${copies ?? "default"} dikirim ke printer`);
     // The kiosk keeps the job reference so its Riwayat Cetak can cancel this print on our queue.
     if (job?.jobIds === null) job.jobIds = await lookupWindowsJobIds(job).catch(() => null);
+    if (logEntry) recordPrint({ ...logEntry, status: printStatus, job });
     res.json({ success: true, printStatus, job: job && { printerName: job.printerName, jobIds: job.jobIds, documentName: job.documentName } });
   } catch (err) {
     console.error(`[print-hub] ${kiosk}: gagal cetak ${productType}:`, err.message);
+    if (logEntry) recordPrint({ ...logEntry, status: "failed", error: err.message });
     res.status(502).json({ success: false, printStatus: "failed", error: err.message });
   } finally {
     // The kiosk keeps its own copy; the spooler has ours once lp returns.
@@ -2545,7 +2565,7 @@ function collectBoothReport() {
   const disk = getDiskStats();
   const camera = deviceWatcher.state;
   const today = localDate();
-  const prints = printLog.list({ limit: 500 });
+  const prints = printLog.list({ booth: THIS_COMPUTER, limit: 500 });
   const lastPrint = prints[0];
   const status = printerStatusCache;
   let uploadQueue = 0;
@@ -2571,6 +2591,7 @@ function collectBoothReport() {
     supplyWarnings: hub.role !== "kiosk" ? status?.supplies?.warnings?.length || 0 : 0,
     // Kirim ke booth: where the hub reaches this booth, and whether a customer is using it.
     port: SERVER_PORT,
+    appVersion: APP_VERSION,
     screen: (({ busy, screen, agoSec }) => ({ busy, label: screen, agoSec }))(screenPresence.state()),
     // Lets the hub hand over a renewed license (not stored in the booth registry).
     licenseExp: currentLicenseExp(),
@@ -2762,11 +2783,15 @@ async function printQueuesFor(entries, { timeoutMs = 8000 } = {}) {
 
 app.get("/api/print-log", (req, res) => {
   const status = PRINT_STATUSES.includes(req.query.status) ? req.query.status : undefined;
+  const booth = typeof req.query.booth === "string" && req.query.booth ? req.query.booth.slice(0, 40) : undefined;
   const files = findPrintFiles(printFileDirs());
-  const all = printLog.list({ limit: 500 });
+  const everything = printLog.list({ limit: 500 });
+  // Booths whose prints this computer (the print hub) has recorded, for the "Booth" filter.
+  const booths = [...new Set(everything.map((e) => e.booth).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const all = printLog.list({ booth, limit: 500 });
   const counts = Object.fromEntries(PRINT_STATUSES.map((s) => [s, all.filter((e) => e.status === s).length]));
-  const entries = printLog.list({ status, limit: req.query.limit }).map((e) => ({ ...e, fileAvailable: files.has(e.filename) }));
-  res.json({ success: true, entries, counts: { all: all.length, ...counts } });
+  const entries = printLog.list({ status, booth, limit: req.query.limit }).map(({ file, ...e }) => ({ ...e, fileAvailable: Boolean(printFileOf({ file, ...e }, files)) }));
+  res.json({ success: true, entries, counts: { all: all.length, ...counts }, booths, thisComputer: THIS_COMPUTER });
 });
 
 // Where each tracked print stands in its queue now: { [entryId]: "queued" | "printing" | "done" | "unknown" }.
@@ -2831,7 +2856,7 @@ app.post("/api/print-log/:id/cancel", async (req, res) => {
 
 app.get("/api/print-log/:id/thumb", async (req, res) => {
   const entry = printLog.get(req.params.id);
-  const filePath = entry && findPrintFiles(printFileDirs()).get(entry.filename);
+  const filePath = printFileOf(entry, findPrintFiles(printFileDirs()));
   if (!filePath) return res.status(404).json({ success: false, error: "File cetak sudah tidak ada." });
   if (!/\.(png|jpe?g|webp)$/i.test(filePath)) return res.status(415).json({ success: false, error: "Pratinjau hanya untuk gambar." });
   try {
@@ -2845,7 +2870,7 @@ app.get("/api/print-log/:id/thumb", async (req, res) => {
 // The print file itself, full size ("Lihat"): images and PDFs open in a new window.
 app.get("/api/print-log/:id/file", (req, res) => {
   const entry = printLog.get(req.params.id);
-  const filePath = entry && findPrintFiles(printFileDirs()).get(entry.filename);
+  const filePath = printFileOf(entry, findPrintFiles(printFileDirs()));
   if (!filePath) return res.status(404).json({ success: false, error: "File cetak sudah tidak ada di komputer ini." });
   res.set("Cache-Control", "private, no-store");
   res.sendFile(filePath, { headers: { "Content-Disposition": `inline; filename="${path.basename(filePath).replace(/"/g, "")}"` } });
@@ -2854,7 +2879,7 @@ app.get("/api/print-log/:id/file", (req, res) => {
 // "Tunjukkan di folder": File Explorer / Finder opens on THIS computer with the file selected.
 app.post("/api/print-log/:id/reveal", (req, res) => {
   const entry = printLog.get(req.params.id);
-  const filePath = entry && findPrintFiles(printFileDirs()).get(entry.filename);
+  const filePath = printFileOf(entry, findPrintFiles(printFileDirs()));
   if (!filePath) return res.status(404).json({ success: false, error: "File cetak sudah tidak ada di komputer ini." });
   try {
     revealFile(filePath);
@@ -2873,11 +2898,14 @@ app.post("/api/print-log/:id/reprint", async (req, res) => {
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
   }
-  const filePath = findPrintFiles(printFileDirs()).get(original.filename);
+  const filePath = printFileOf(original, findPrintFiles(printFileDirs()));
   if (!filePath) {
-    return res.status(410).json({ success: false, error: "File cetak sudah dihapus dari komputer ini (melewati masa simpan arsip)." });
+    return res.status(410).json({ success: false, error: original.file
+      ? "Salinan hasil booth sudah tidak ada di folder cadangan (dipindah atau dihapus)."
+      : "File cetak sudah dihapus dari komputer ini (melewati masa simpan arsip)." });
   }
-  const logEntry = { filename: original.filename, label: original.label, productType: original.productType, copies, reprintOf: original.id };
+  const logEntry = { filename: original.filename, label: original.label, productType: original.productType, copies, reprintOf: original.id,
+    booth: original.booth || null, file: original.file || null };
   try {
     const { printStatus, job } = await autoPrintFile(filePath, original.productType, copies);
     const entry = recordPrintWithJob({ ...logEntry, status: printStatus }, job);
@@ -2894,6 +2922,34 @@ app.get("/api/print-hub/status", requireHubToken, async (req, res) => {
     res.json(await getDetailedPrinterStatus());
   } catch (err) {
     res.status(500).json({ success: false, error: err.message, printers: [] });
+  }
+});
+
+// Hasil booth (print hub only): the folder where the booths' prints are backed up.
+function boothResultsState() {
+  let role = "off";
+  try { role = readHubConfig(PRINT_HUB_JSON).role; } catch {}
+  return { role, ...boothResults.config() };
+}
+app.get("/api/booth-results", (req, res) => res.json({ success: true, ...boothResultsState() }));
+// Owner only (not a staff route): where the backup goes. An empty folder goes back to the default.
+app.put("/api/booth-results", (req, res) => {
+  try {
+    boothResults.setFolder(req.body?.folder);
+    const state = boothResultsState();
+    console.log(`[hasil-booth] Folder cadangan hasil booth: ${state.folder}`);
+    res.json({ success: true, ...state });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message });
+  }
+});
+app.post("/api/booth-results/open", (req, res) => {
+  try {
+    const folder = boothResults.ensureFolder();
+    openFolder(folder);
+    res.json({ success: true, folder, computer: os.hostname() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: `Folder tidak bisa dibuka: ${err.message}` });
   }
 });
 

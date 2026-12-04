@@ -1,9 +1,10 @@
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, Eye, FileText, FolderOpen, Minus, Plus, Printer, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Ban, Eye, FileText, FolderOpen, HardDrive, Minus, Plus, Printer, RefreshCw, X } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { usePageTitle } from "../../hooks/usePageTitle";
+import { useSecurity } from "../../context/SecurityContext";
 
 const API = "http://localhost:5000";
 
@@ -21,6 +22,8 @@ type Entry = {
   error: string | null;
   reprintOf: string | null;
   branch: string | null;
+  /** Name of the booth that sent this print to this computer (the print hub); absent for own prints. */
+  booth?: string | null;
   fileAvailable: boolean;
   job?: { via: "local" | "hub"; printerName: string } | null;
   cancelledAt?: string;
@@ -28,6 +31,10 @@ type Entry = {
   cancelNote?: string;
 };
 type Counts = { all: number; submitted: number; failed: number; skipped: number; cancelled: number };
+/** Where the print hub backs up the booths' prints (GET /api/booth-results). */
+type BoothResults = { role: "hub" | "kiosk" | "off"; folder: string; isDefault: boolean; defaultFolder: string };
+/** Booth filter: "" = all, THIS_COMPUTER = prints of this computer, else a booth name. */
+const THIS_COMPUTER = "__ini__";
 
 const PRODUCT_LABELS: Record<string, string> = {
   "4r": "Foto 4R",
@@ -116,6 +123,54 @@ export function AdminPrintHistoryPage() {
   const [queueStates, setQueueStates] = useState<Record<string, QueueState>>({});
   const [cancelTarget, setCancelTarget] = useState<{ entry: Entry; state: QueueState } | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  // Print hub: booths whose prints are kept here, and the folder they are backed up to.
+  const isOwner = useSecurity().role !== "staff";
+  const [booth, setBooth] = useState("");
+  const [booths, setBooths] = useState<string[]>([]);
+  const [results, setResults] = useState<BoothResults | null>(null);
+  const [folderDraft, setFolderDraft] = useState<string | null>(null);
+  const [savingFolder, setSavingFolder] = useState(false);
+
+  const loadResults = async () => {
+    try {
+      const res = await fetch(`${API}/api/booth-results`);
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.success) setResults(body);
+    } catch {
+      // older server: no backup card
+    }
+  };
+
+  const openResultsFolder = async () => {
+    try {
+      const res = await fetch(`${API}/api/booth-results/open`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.success) throw new Error(body.error || `Server menolak (HTTP ${res.status}).`);
+      notify.success("Folder Dibuka", `Folder hasil booth terbuka di komputer ${body.computer}.`);
+    } catch (err) {
+      notify.error("Folder Tidak Bisa Dibuka", err);
+    }
+  };
+
+  const saveFolder = async (folder: string) => {
+    setSavingFolder(true);
+    try {
+      const res = await fetch(`${API}/api/booth-results`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.success) throw new Error(body.error || `Server menolak (HTTP ${res.status}).`);
+      setResults(body);
+      setFolderDraft(null);
+      notify.success("Folder Disimpan", `Hasil booth berikutnya disimpan di ${body.folder}.`);
+    } catch (err) {
+      notify.error("Folder Tidak Bisa Dipakai", err);
+    } finally {
+      setSavingFolder(false);
+    }
+  };
 
   const loadQueue = async () => {
     try {
@@ -127,11 +182,15 @@ export function AdminPrintHistoryPage() {
     }
   };
 
-  const load = async (status = tab) => {
+  const load = async (status = tab, boothFilter = booth) => {
     setLoading(true);
     loadQueue();
     try {
-      const res = await fetch(`${API}/api/print-log${status === "all" ? "" : `?status=${status}`}`);
+      const params = new URLSearchParams();
+      if (status !== "all") params.set("status", status);
+      if (boothFilter) params.set("booth", boothFilter);
+      const query = params.toString();
+      const res = await fetch(`${API}/api/print-log${query ? `?${query}` : ""}`);
       if (!res.headers.get("content-type")?.includes("application/json")) {
         throw new Error("Server masih versi lama. Restart server lalu muat ulang halaman ini.");
       }
@@ -139,6 +198,7 @@ export function AdminPrintHistoryPage() {
       if (!res.ok || !body.success) throw new Error(body.error || "Gagal memuat riwayat cetak.");
       setEntries(body.entries);
       setCounts(body.counts);
+      setBooths(Array.isArray(body.booths) ? body.booths : []);
     } catch (err) {
       notify.error("Gagal Memuat Riwayat Cetak", err, { id: "print-log-load" });
     } finally {
@@ -147,8 +207,14 @@ export function AdminPrintHistoryPage() {
   };
 
   useEffect(() => {
-    load(tab);
-  }, [tab]);
+    load(tab, booth);
+  }, [tab, booth]);
+
+  useEffect(() => {
+    loadResults();
+  }, []);
+
+  const isHub = results?.role === "hub";
 
   // While a print is still waiting or printing, follow the queue so the button disappears when it is done.
   const following = Object.values(queueStates).some((s) => s === "queued" || s === "printing" || s === "unknown");
@@ -251,15 +317,92 @@ export function AdminPrintHistoryPage() {
             <p className="text-[12px] tracking-[0.14em] text-[var(--admin-muted,#92989d)] uppercase font-medium">Operasional Cetak</p>
             <h1 className="text-[28px] sm:text-[30px] font-semibold tracking-[-0.04em] text-[var(--admin-text,#f4f4f5)] leading-[1.25] mt-1.5">Riwayat Cetak</h1>
             <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.8] mt-1 max-w-2xl">
-              Semua cetakan dari komputer ini. Cetak ulang hasil yang gagal atau kurang, selama filenya masih tersimpan (sesuai masa simpan arsip).
+              {isHub ? "Semua cetakan dari komputer ini dan dari booth yang mencetak lewat pusat print ini." : "Semua cetakan dari komputer ini."} Cetak ulang hasil yang gagal atau kurang, selama filenya masih tersimpan (sesuai masa simpan arsip).
               Cetakan yang masih antre bisa dibatalkan; yang sudah keluar dari printer tidak.
             </p>
           </div>
-          <button type="button" onClick={() => load(tab)} disabled={loading} className={secondaryButton}>
+          <button type="button" onClick={() => { load(tab); loadResults(); }} disabled={loading} className={secondaryButton}>
             <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
             {loading ? "Memuat..." : "Segarkan"}
           </button>
         </div>
+
+        {isHub && results && (
+          <div className={`${card} p-5 flex flex-wrap items-start gap-4`}>
+            <div className="w-9 h-9 rounded-full bg-[var(--admin-raised,#292b2f)] flex items-center justify-center text-[#c0d0e7] shrink-0">
+              <HardDrive size={16} />
+            </div>
+            <div className="min-w-[16rem] flex-1">
+              <p className="font-semibold text-[var(--admin-text,#f4f4f5)]">Cadangan hasil booth</p>
+              <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.7]">
+                Setiap cetakan yang dikirim booth ke komputer ini juga disimpan sebagai file, per tanggal (WITA) lalu per booth. File di folder ini tidak
+                dihapus otomatis, jadi pindahkan atau hapus yang lama sendiri bila disk mulai penuh.
+              </p>
+              {folderDraft === null ? (
+                <p className="text-[12px] mt-2 font-mono text-[var(--admin-secondary,#c3c7ca)] break-all">
+                  {results.folder}
+                  {results.isDefault && <span className="ml-2 font-sans text-[var(--admin-muted,#92989d)]">(bawaan)</span>}
+                </p>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  <input
+                    type="text"
+                    value={folderDraft}
+                    onChange={(e) => setFolderDraft(e.target.value)}
+                    placeholder={results.defaultFolder}
+                    autoFocus
+                    className="w-full px-3 py-2 rounded-lg bg-[var(--admin-canvas,#111114)] border border-[var(--admin-border,#2a2d2f)] text-[12px] font-mono text-[var(--admin-text,#f4f4f5)] focus:outline-none focus:border-[#c0d0e7]"
+                  />
+                  <p className="text-[11px] text-[var(--admin-muted,#92989d)]">
+                    Tulis alamat folder lengkap di komputer ini, misalnya hard disk eksternal. Kosongkan untuk kembali ke folder bawaan. Cadangan yang
+                    sudah ada tetap di folder lama.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => saveFolder(folderDraft)} disabled={savingFolder} className={primaryButton}>
+                      {savingFolder ? "Memeriksa folder..." : "Simpan folder"}
+                    </button>
+                    <button type="button" onClick={() => setFolderDraft(null)} disabled={savingFolder} className={secondaryButton}>
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {folderDraft === null && (
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button type="button" onClick={openResultsFolder} title="Buka folder cadangan di File Explorer / Finder komputer ini" className={secondaryButton}>
+                  <FolderOpen size={13} /> Buka folder
+                </button>
+                {isOwner && (
+                  <button type="button" onClick={() => setFolderDraft(results.isDefault ? "" : results.folder)} className={secondaryButton}>
+                    Ubah folder
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {booths.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] text-[var(--admin-muted,#92989d)] mr-1">Booth</span>
+            {[{ key: "", label: "Semua" }, { key: THIS_COMPUTER, label: "Komputer ini" }, ...booths.map((b) => ({ key: b, label: b }))].map(({ key, label }) => (
+              <button
+                key={key || "all"}
+                type="button"
+                aria-pressed={booth === key}
+                onClick={() => setBooth(key)}
+                className={`px-3 py-1.5 rounded-full border text-[12px] cursor-pointer transition-colors ${
+                  booth === key
+                    ? "bg-[#c0d0e7] border-[#c0d0e7] text-[#111b23] font-medium"
+                    : "border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:text-[var(--admin-text,#f4f4f5)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="flex gap-6 border-b border-[var(--admin-border,#2a2d2f)]" role="tablist">
           {TABS.map(({ key, label }) => {
@@ -287,7 +430,15 @@ export function AdminPrintHistoryPage() {
 
         {entries.length === 0 ? (
           <div className={`${card} p-10 text-center text-[var(--admin-muted,#92989d)]`}>
-            {loading ? "Memuat riwayat..." : tab === "failed" ? "Tidak ada cetakan yang gagal." : tab === "cancelled" ? "Tidak ada cetakan yang dibatalkan." : "Belum ada riwayat cetak di komputer ini."}
+            {loading
+              ? "Memuat riwayat..."
+              : tab === "failed"
+                ? "Tidak ada cetakan yang gagal."
+                : tab === "cancelled"
+                  ? "Tidak ada cetakan yang dibatalkan."
+                  : booth && booth !== THIS_COMPUTER
+                    ? `Belum ada cetakan dari ${booth}.`
+                    : "Belum ada riwayat cetak di komputer ini."}
           </div>
         ) : (
           <div className={`${card} divide-y divide-[var(--admin-border,#2a2d2f)]`}>
@@ -301,6 +452,9 @@ export function AdminPrintHistoryPage() {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-semibold text-[var(--admin-text,#f4f4f5)]">{PRODUCT_LABELS[e.productType] || e.productType}</span>
                       {e.copies ? <span className="text-[var(--admin-muted,#92989d)]">× {e.copies}</span> : null}
+                      {e.booth && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#c0d0e7]/15 text-[#c0d0e7] font-medium">{e.booth}</span>
+                      )}
                       {e.reprintOf && <span className="text-[11px] px-2 py-0.5 rounded-full border border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)]">Cetak ulang</span>}
                     </div>
                     <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 truncate" title={e.filename}>
@@ -358,7 +512,7 @@ export function AdminPrintHistoryPage() {
                       type="button"
                       onClick={() => openReprint(e)}
                       disabled={!e.fileAvailable}
-                      title={e.fileAvailable ? "Cetak ulang file ini" : "File sudah dihapus (melewati masa simpan arsip)"}
+                      title={e.fileAvailable ? "Cetak ulang file ini" : e.booth ? "Salinan tidak ada lagi di folder cadangan hasil booth (dipindah atau dihapus)" : "File sudah dihapus (melewati masa simpan arsip)"}
                       className={secondaryButton}
                     >
                       <Printer size={13} />
