@@ -3,6 +3,7 @@ import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
+import { AddonMediaControl, AddonMediaList, addonMediaSlot, fetchAddonMedia } from "../components/AddonMediaControl";
 import { usePricing } from "../../context/PricingContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { BranchPriceOverride, PricingConfig, PricingItemList } from "../../types/pricing";
@@ -111,6 +112,12 @@ export function AdminPricingPage() {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  // Preview videos and pictures of the add-ons on this computer (Katalog Add-Ons tab).
+  const [addonMedia, setAddonMedia] = useState<AddonMediaList | null>(null);
+  useEffect(() => {
+    fetchAddonMedia().then(setAddonMedia);
+  }, []);
 
   useEffect(() => {
     loadDoc();
@@ -485,6 +492,9 @@ export function AdminPricingPage() {
                     ? "Atur harga jual per item untuk cabang ini. Produk aktif/nonaktif berlaku untuk semua cabang."
                     : "Atur harga jual per item dan matikan produk yang tidak tersedia di studio Anda."}
                 </p>
+                <p className="text-[12px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
+                  Video pratinjau tiap add-on bisa diganti di sini (MP4). File langsung disimpan di komputer ini, tidak ikut tombol Simpan dan tidak tersinkron ke kiosk lain.
+                </p>
               </div>
               <span className="text-[12px] text-[var(--admin-muted,#92989d)] shrink-0 font-normal">
                 {doc.addons.filter((a) => a.enabled).length} dari {doc.addons.length} item aktif
@@ -500,6 +510,16 @@ export function AdminPricingPage() {
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">{addon.title}</div>
                     <div className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">{addon.description || addon.id}</div>
+                    {addonMediaSlot(addon.image) && (
+                      <AddonMediaControl
+                        slot={addonMediaSlot(addon.image)!}
+                        title={addon.title}
+                        media={addonMedia}
+                        onChange={(slot, file) =>
+                          setAddonMedia((m) => (m ? { ...m, files: { ...m.files, [slot]: file } } : m))
+                        }
+                      />
+                    )}
                   </div>
 
                   <div className="flex items-start gap-6 shrink-0 self-end sm:self-auto">

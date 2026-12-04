@@ -48,6 +48,7 @@ import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBran
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { applyPresetRequest, presetCatalog } from "./backend/themePresetRequest.js";
+import { createAddonMedia } from "./backend/addonMedia.js";
 import { revealFile } from "./backend/revealFile.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
@@ -3900,6 +3901,28 @@ app.post("/api/onboarding", async (req, res) => {
   }
 });
 
+// Add-on preview videos and pictures the studio chose itself (Admin → Harga & Paket → Katalog
+// Add-Ons). They live in the data folder under the names the add-ons already use, so they stay on
+// this computer and the pricing document does not change. Owner only (backend/security.js).
+const addonMedia = createAddonMedia({ dataRoot: DATA_ROOT, appDir: APP_DIR });
+app.get("/api/addon-media", (req, res) => res.json({ success: true, ...addonMedia.list() }));
+app.put("/api/addon-media/:name", async (req, res) => {
+  try {
+    const status = await addonMedia.save(req.params.name, req, Number(req.headers["content-length"]) || 0);
+    res.json({ success: true, file: status });
+  } catch (e) {
+    if (!e.status) console.error("Video add-on gagal disimpan:", e);
+    if (!res.headersSent) res.status(e.status || 500).json({ success: false, error: e.status ? e.message : "File gagal disimpan di komputer ini." });
+  }
+});
+app.delete("/api/addon-media/:name", (req, res) => {
+  try {
+    res.json({ success: true, file: addonMedia.reset(req.params.name) });
+  } catch (e) {
+    res.status(e.status || 500).json({ success: false, error: e.status ? e.message : "File gagal dihapus." });
+  }
+});
+
 // The desktop app loads the kiosk from this server. Lightweight check it waits for at startup.
 app.get("/healthz", (req, res) => res.json({ ok: true }));
 
@@ -3910,14 +3933,18 @@ const DIST_DIR = path.join(APP_DIR, "dist");
 if (fs.existsSync(path.join(DIST_DIR, "index.html"))) {
   app.use("/templates", express.static(TEMPLATES_DIR));
   app.use("/img/branding", express.static(path.join(DATA_ROOT, "public/img/branding")));
+  if (addonMedia.editable) app.use("/addons", express.static(addonMedia.customDir));
   app.use(express.static(DIST_DIR, { index: false }));
   // Client-side routes (/admin/…, /session/…) all get the app shell.
-  app.get(/^\/(?!api\/|photos\/|thumbs\/|templates\/|img\/branding\/).*/, (req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
+  app.get(/^\/(?!api\/|photos\/|thumbs\/|templates\/|img\/branding\/|addons\/).*/, (req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
 }
 
 app.listen(5000, () => {
   console.log("Photo API running on http://localhost:5000");
   startFileWatcher();
+  addonMedia.copyFromOldFolder({ log: console.warn })
+    .then((copied) => { if (copied.length) console.log(`Video add-on dari folder lama disalin: ${copied.join(", ")}`); })
+    .catch((e) => console.warn("Video add-on dari folder lama tidak tersalin:", e.message));
   deviceWatcher.start();
   startDeviceEvents();
   // Kiosk mode: report this booth's status to the print hub every 30 s (Admin → Status Booth).
