@@ -13,7 +13,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     response = await globalThis.fetch(input, { ...init, headers, credentials: "include" });
   } catch (error) {
     if (url.pathname === "/api/save-print") {
-      window.dispatchEvent(new CustomEvent("ignos-print-error", { detail: "Koneksi ke server terputus. Status cetakan belum diketahui; periksa antrean printer sebelum mencoba lagi." }));
+      showPrintNotice("Koneksi ke server terputus. Status cetakan belum diketahui; periksa antrean printer sebelum mencoba lagi.");
     }
     throw error;
   }
@@ -23,14 +23,52 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   if (url.pathname === "/api/save-print" && !response.ok) {
     const data = await response.json().catch(() => ({}));
     const message = data.error || `Gagal menyimpan/mengirim cetakan (${response.status}).`;
-    window.dispatchEvent(new CustomEvent("ignos-print-error", { detail: message }));
-    throw new Error(message);
+    showPrintNotice(message);
+    throw data.saved ? new PrintNotSentError(message) : new Error(message);
   }
   return response;
 }
 
 export function notifyPrintError(error: unknown) {
-  window.dispatchEvent(new CustomEvent("ignos-print-error", {
-    detail: error instanceof Error ? error.message : String(error || "Gagal menyiapkan cetakan. Hubungi staf."),
-  }));
+  showPrintNotice(error instanceof Error ? error.message : String(error || "Gagal menyiapkan cetakan. Hubungi staf."));
+}
+
+// Whether the print pop-up (PrintErrorModal) is on screen.
+let printNoticeOpen = false;
+
+function showPrintNotice(message: string) {
+  printNoticeOpen = true;
+  window.dispatchEvent(new CustomEvent("ignos-print-error", { detail: message }));
+}
+
+/** PrintErrorModal calls this when the customer closes the pop-up. */
+export function printNoticeClosed() {
+  printNoticeOpen = false;
+  window.dispatchEvent(new Event("ignos-print-error-closed"));
+}
+
+/**
+ * The server kept the print file but could not hand it to a printer (no printer profile, printer
+ * offline). Staff reprint it from Admin → Riwayat Cetak, so the customer's session carries on.
+ */
+export class PrintNotSentError extends Error {}
+
+/**
+ * Runs one print job. When the server saved the file but could not print it, resolves to false
+ * instead of throwing: the pop-up has already told the customer. Other errors still throw.
+ */
+export async function printOrKeep(job: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await job();
+    return true;
+  } catch (error) {
+    if (error instanceof PrintNotSentError) return false;
+    throw error;
+  }
+}
+
+/** Resolves once the customer has closed the print pop-up (at once when it is not open). */
+export function waitForPrintNoticeClosed(): Promise<void> {
+  if (!printNoticeOpen) return Promise.resolve();
+  return new Promise((resolve) => window.addEventListener("ignos-print-error-closed", () => resolve(), { once: true }));
 }

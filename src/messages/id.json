@@ -99,6 +99,8 @@
     "success": {
       "title": "Dikirim ke Printer",
       "description": "File tersimpan dan perintah cetak telah dikirim. Silakan periksa hasil pada printer.",
+      "savedTitle": "Foto Tersimpan",
+      "savedDescription": "Foto kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak.",
       "autoNext": "Otomatis lanjut dalam {{count}} detik..."
     },
 

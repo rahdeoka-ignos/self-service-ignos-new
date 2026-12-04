@@ -1,4 +1,4 @@
-import { notifyPrintError } from "../../../utils/api";
+import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { apiFetch as fetch } from "../../../utils/api";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router";
@@ -221,6 +221,8 @@ export function PasFotoPage() {
   >({});
   const [printing, setPrinting] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
+  // Files saved but not printed (no printer profile / printer offline): staff print them later.
+  const [printPending, setPrintPending] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -374,9 +376,14 @@ export function PasFotoPage() {
     try {
       setPrinting(true);
       const qty = printQty || 1;
+      let allSent = true;
       for (let i = 0; i < qty; i++) {
-        await generateCanvas(false, i);
+        const sent = await printOrKeep(() => generateCanvas(false, i));
+        if (!sent) allSent = false;
       }
+      // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
+      if (!allSent) await waitForPrintNoticeClosed();
+      setPrintPending(!allSent);
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
@@ -938,9 +945,11 @@ export function PasFotoPage() {
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div data-kiosk-ui="dialog" className="bg-white p-8 rounded-xl border-4 border-black max-w-md w-full mx-4 text-center shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
             <div className="text-6xl mb-4">🎉</div>
-            <h2 className="text-3xl font-bold mb-2">Berhasil!</h2>
+            <h2 className="text-3xl font-bold mb-2">{printPending ? "Foto Tersimpan" : "Berhasil!"}</h2>
             <p className="text-xl text-gray-600 mb-8">
-              Semua {printQty} pas foto berhasil dikirim ke printer.
+              {printPending
+                ? "Pas foto kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak."
+                : `Semua ${printQty} pas foto berhasil dikirim ke printer.`}
             </p>
             <div className="flex gap-4">
               <BrutalistButton
