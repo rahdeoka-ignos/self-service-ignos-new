@@ -24,6 +24,8 @@ try {
 }
 
 const PORT = 5000;
+const IS_MAC = process.platform === "darwin";
+const MOD = IS_MAC ? "Cmd" : "Ctrl"; // staff shortcuts: Cmd+Shift+… on a Mac
 const ORIGIN = `http://localhost:${PORT}`;
 const BUNDLED_DIR = path.join(__dirname, ".."); // payload shipped in the installer
 const USER_DIR = app.getPath("userData");
@@ -87,7 +89,7 @@ function setStatus(text, isError = false) {
 function showError(text) {
   note(`error: ${text}`);
   if (!win || win.isDestroyed()) return;
-  const show = () => setStatus(`${text}\n\nLog: ${path.join(LOG_DIR, "server.log")}\nTekan Ctrl+Shift+Q untuk keluar.`, true);
+  const show = () => setStatus(`${text}\n\nLog: ${path.join(LOG_DIR, "server.log")}\nTekan ${MOD}+Shift+Q untuk keluar.`, true);
   if (win.webContents.getURL().startsWith(ORIGIN)) win.loadFile(path.join(__dirname, "loading.html")).then(show);
   else show();
 }
@@ -291,7 +293,7 @@ async function checkUpdates() {
     updateInfo.lastError = null;
     if (result.status === "installed" && updater.compareVersions(result.version, current.version) > 0) {
       pendingVersion = result.version;
-      note(`update ${result.version} menunggu dipakai (malam hari, saat aplikasi dibuka lagi, atau Ctrl+Shift+U)`);
+      note(`update ${result.version} menunggu dipakai (malam hari, saat aplikasi dibuka lagi, atau ${MOD}+Shift+U)`);
     }
   } catch (err) {
     updateInfo.lastError = err.message;
@@ -556,6 +558,7 @@ function toggleKiosk() {
   const windowed = win.isKiosk();
   if (windowed) saveBounds("kioskBounds", win);
   win.setKiosk(!windowed);
+  syncAdminParent();
   writeSettings({ ...readSettings(), windowed });
   if (!windowed) saveBounds("kioskBounds", win);
 }
@@ -585,10 +588,24 @@ function createWindow(settings) {
  * Ctrl+Shift+A: the Admin/Kasir window (one at a time). It asks for the admin PIN like a new tab did.
  * Ctrl+Shift+S opens it on Pesan Softcopy; an open window then moves to that page.
  */
+/**
+ * macOS puts a kiosk (full screen) window in a Space of its own and kiosk mode blocks Cmd+Tab, so
+ * a separate Admin window would open behind it, out of reach. While the kiosk is full screen on a
+ * Mac, the Admin window is attached to it (a child window shows above its parent, in the same
+ * Space); as a normal window (Cmd+Shift+K) it is free again, e.g. for the cashier's monitor.
+ */
+function syncAdminParent() {
+  if (!IS_MAC || !adminWin || adminWin.isDestroyed()) return;
+  const parent = win && !win.isDestroyed() && win.isKiosk() ? win : null;
+  if (adminWin.getParentWindow() !== parent) adminWin.setParentWindow(parent);
+}
+
 function openAdminWindow(route = null) {
   if (adminWin && !adminWin.isDestroyed()) {
+    syncAdminParent();
     if (adminWin.isMinimized()) adminWin.restore();
     if (route && !adminWin.webContents.getURL().startsWith(`${ORIGIN}${route}`)) adminWin.loadURL(`${ORIGIN}${route}`);
+    adminWin.show();
     adminWin.focus();
     return adminWin;
   }
@@ -605,11 +622,13 @@ function openAdminWindow(route = null) {
     webPreferences: WEB_PREFS,
   });
   adminWin.removeMenu();
+  syncAdminParent();
   if (fits && saved.maximized) adminWin.maximize();
   wireWindow(adminWin);
   rememberBounds("adminBounds", adminWin);
   adminWin.on("closed", () => { adminWin = null; });
   adminWin.loadURL(`${ORIGIN}${route}`);
+  adminWin.focus();
   return adminWin;
 }
 
