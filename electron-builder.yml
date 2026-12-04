@@ -29,7 +29,9 @@ files:
 # sharp uses Node-API prebuilt binaries, which work in Electron's Node as they are.
 npmRebuild: false
 
+# Pocip logo; regenerate with `node scripts/make-app-icons.mjs` after changing icons/pocip-logo.png.
 win:
+  icon: icons/icon-win.png
   target:
     - target: nsis
       arch: [x64]
@@ -42,6 +44,7 @@ nsis:
   artifactName: "Pocip-Kiosk-Setup-${version}.${ext}"
 
 mac:
+  icon: icons/icon-mac.png
   category: public.app-category.photography
   target:
     - target: dmg
