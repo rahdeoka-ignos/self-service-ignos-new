@@ -17,6 +17,13 @@ type PricePath = { kind: "session"; key: SessionKey } | { kind: "prints"; key: P
 type BranchInfo = { id: string; name: string };
 
 const ITEM_LISTS: PricingItemList[] = ["keychains", "idCards", "addons"];
+// Photo Studio's own session rates; a missing one is the same as Photo Box (utils/sessionRates.ts).
+const BOX_OF: Partial<Record<SessionKey, SessionKey>> = {
+  studioBasePrice: "basePrice",
+  studioIncludedPeople: "includedPeople",
+  studioExtraPersonPrice: "extraPersonPrice",
+};
+const isPeople = (p: PricePath) => p.kind === "session" && (p.key === "includedPeople" || p.key === "studioIncludedPeople");
 
 function baseValueOf(doc: PricingConfig, p: PricePath): number {
   if (p.kind === "session") return Number(doc.session?.[p.key] ?? 0);
@@ -62,8 +69,13 @@ function withOverride(doc: PricingConfig, branchId: string, p: PricePath, value:
   return next;
 }
 
-function withBaseValue(doc: PricingConfig, p: PricePath, value: number): PricingConfig {
-  if (p.kind === "session") return { ...doc, session: { ...doc.session, [p.key]: value } };
+function withBaseValue(doc: PricingConfig, p: PricePath, value: number | undefined): PricingConfig {
+  if (p.kind === "session") {
+    const session = { ...doc.session, [p.key]: value };
+    if (value === undefined) delete session[p.key];
+    return { ...doc, session };
+  }
+  if (value === undefined) return doc;
   if (p.kind === "prints") return { ...doc, prints: { ...doc.prints, [p.key]: value } };
   return { ...doc, [p.list]: (doc[p.list] as { id: string }[]).map((i) => (i.id === p.id ? { ...i, price: value } : i)) };
 }
@@ -206,12 +218,17 @@ export function AdminPricingPage() {
   }
 
   // ── Price helpers for the current scope ──
-  const baseOf = (p: PricePath) => baseValueOf(doc, p);
+  const studioOwnBase = (p: PricePath) => p.kind === "session" && Boolean(BOX_OF[p.key]) && doc.session?.[p.key] !== undefined && doc.session?.[p.key] !== null;
+  // A Photo Studio rate the base list does not set is the Photo Box rate (of this branch, in a branch).
+  const baseOf = (p: PricePath): number =>
+    p.kind === "session" && BOX_OF[p.key] && !studioOwnBase(p) ? valueOf({ kind: "session", key: BOX_OF[p.key]! }) : baseValueOf(doc, p);
   const overrideFor = (p: PricePath) => (scope ? overrideOf(scopeEntry, p) : undefined);
-  const valueOf = (p: PricePath) => overrideFor(p) ?? baseOf(p);
+  function valueOf(p: PricePath): number {
+    return overrideFor(p) ?? baseOf(p);
+  }
   const isSpecial = (p: PricePath) => overrideFor(p) !== undefined;
   const setPrice = (p: PricePath, raw: number) => {
-    const value = Math.max(p.kind === "session" && p.key === "includedPeople" ? 1 : 0, Math.round(Number(raw) || 0));
+    const value = Math.max(isPeople(p) ? 1 : 0, Math.round(Number(raw) || 0));
     // In a branch, the same price as the base simply follows the base price again.
     setDoc(scope ? withOverride(doc, scope, p, value === baseOf(p) ? undefined : value) : withBaseValue(doc, p, value));
     setDirty(true);
@@ -220,7 +237,12 @@ export function AdminPricingPage() {
     setDoc(withOverride(doc, scope, p, undefined));
     setDirty(true);
   };
-  const shown = (p: PricePath) => (p.kind === "session" && p.key === "includedPeople" ? `${baseOf(p)} orang` : formatPrice(baseOf(p)));
+  const shown = (p: PricePath) => (isPeople(p) ? `${baseOf(p)} orang` : formatPrice(baseOf(p)));
+  /** Base list: a Photo Studio rate goes back to "same as Photo Box". */
+  const sameAsBox = (p: PricePath) => {
+    setDoc(withBaseValue(doc, p, undefined));
+    setDirty(true);
+  };
 
   /** Under each price: in a branch, whether it follows the base price; in the base, which branches charge differently. */
   const hint = (p: PricePath) => {
@@ -242,11 +264,28 @@ export function AdminPricingPage() {
     if (!others.length) return null;
     return (
       <p className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">
-        Harga khusus: {others.map((o) => `${branchName(o.id)} ${p.kind === "session" && p.key === "includedPeople" ? `${o.value} orang` : formatPrice(o.value)}`).join(" · ")}
+        Harga khusus: {others.map((o) => `${branchName(o.id)} ${isPeople(p) ? `${o.value} orang` : formatPrice(o.value)}`).join(" · ")}
       </p>
     );
   };
+  /** Under a Photo Studio rate in the base list: whether it is its own or the Photo Box one. */
+  const studioHint = (p: PricePath) => {
+    if (scope) return hint(p);
+    return (
+      <>
+        {studioOwnBase(p) ? (
+          <button type="button" onClick={() => sameAsBox(p)} className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)] underline-offset-2 hover:text-[var(--admin-text,#f4f4f5)] hover:underline cursor-pointer">
+            Samakan dengan Photo Box
+          </button>
+        ) : (
+          <p className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">Sama dengan Photo Box</p>
+        )}
+        {hint(p)}
+      </>
+    );
+  };
 
+  const hintFor = (p: PricePath) => (p.kind === "session" && BOX_OF[p.key] ? studioHint(p) : hint(p));
   const moneyInput = ({ p, step, compact = false, disabled = false, label }: { p: PricePath; step: number; compact?: boolean; disabled?: boolean; label: string }) => (
     <div>
       <div className="relative">
@@ -262,7 +301,7 @@ export function AdminPricingPage() {
           className={`${inputBase} ${borderFor(isSpecial(p))} ${compact ? "rounded-[6px] pl-8 pr-2.5 py-1 text-[12px]" : "rounded-lg pl-10 pr-3.5 py-2 text-[13px]"}`}
         />
       </div>
-      {hint(p)}
+      {hintFor(p)}
     </div>
   );
 
@@ -272,15 +311,36 @@ export function AdminPricingPage() {
     setDirty(true);
   };
 
-  const includedPath: PricePath = { kind: "session", key: "includedPeople" };
-  const includedOptions = Array.from(new Set([1, 2, 3, 4, valueOf(includedPath)])).sort((a, b) => a - b);
+  const includedOptions = (p: PricePath) => Array.from(new Set([1, 2, 3, 4, valueOf(p)])).sort((a, b) => a - b);
   const includedLabel = (n: number) => ({ 1: "1 Orang (Paket Solo)", 2: "2 Orang (Paket Standar / Couple)", 4: "4 Orang (Paket Grup)" } as Record<number, string>)[n] || `${n} Orang`;
 
-  const sessionRows: { key: SessionKey; title: string; desc: string; step: number }[] = [
-    { key: "basePrice", title: "Harga Paket Dasar", desc: "Biaya awal sesi foto sebelum tambahan orang atau cetak ekstra.", step: 5000 },
-    { key: "includedPeople", title: "Kuota Pengunjung Termasuk", desc: "Batas jumlah orang yang tercakup dalam harga paket dasar tanpa biaya tambahan.", step: 1 },
-    { key: "extraPersonPrice", title: "Biaya Tambahan per Orang", desc: "Tarif yang dikenakan untuk setiap orang tambahan di atas kuota paket dasar.", step: 5000 },
-    { key: "softcopyCharge", title: "Biaya Softcopy Google Drive (Tanpa Story IG)", desc: "Dikenakan kepada customer yang memilih tidak mengunggah Story Instagram saat mengklaim link foto.", step: 5000 },
+  type SessionRow = { key: SessionKey; title: string; desc: string; step: number };
+  const sessionGroups: { title: string; desc: string; rows: SessionRow[] }[] = [
+    {
+      title: "Photo Box",
+      desc: "Customer yang memilih Photo Box di layar awal kiosk.",
+      rows: [
+        { key: "basePrice", title: "Harga Paket Dasar", desc: "Biaya awal sesi foto sebelum tambahan orang atau cetak ekstra.", step: 5000 },
+        { key: "includedPeople", title: "Kuota Pengunjung Termasuk", desc: "Batas jumlah orang yang tercakup dalam harga paket dasar tanpa biaya tambahan.", step: 1 },
+        { key: "extraPersonPrice", title: "Biaya Tambahan per Orang", desc: "Tarif yang dikenakan untuk setiap orang tambahan di atas kuota paket dasar.", step: 5000 },
+      ],
+    },
+    {
+      title: "Photo Studio",
+      desc: "Customer yang memilih Photo Studio. Yang tidak diubah sama dengan Photo Box.",
+      rows: [
+        { key: "studioBasePrice", title: "Harga Paket Dasar", desc: "Biaya awal sesi Photo Studio sebelum tambahan orang atau cetak ekstra.", step: 5000 },
+        { key: "studioIncludedPeople", title: "Kuota Pengunjung Termasuk", desc: "Jumlah orang yang tercakup dalam harga paket dasar Photo Studio.", step: 1 },
+        { key: "studioExtraPersonPrice", title: "Biaya Tambahan per Orang", desc: "Tarif setiap orang tambahan di atas kuota Photo Studio.", step: 5000 },
+      ],
+    },
+    {
+      title: "Softcopy",
+      desc: "Sama untuk Photo Box dan Photo Studio.",
+      rows: [
+        { key: "softcopyCharge", title: "Biaya Softcopy Google Drive (Tanpa Story IG)", desc: "Dikenakan kepada customer yang memilih tidak mengunggah Story Instagram saat mengklaim link foto.", step: 5000 },
+      ],
+    },
   ];
   const printRows: { key: PrintKey; title: string; desc: string; step: number }[] = [
     { key: "print4rPrice", title: "Cetak Foto 4R Tambahan", desc: "Ukuran standar 4R (10 × 15 cm) untuk cetak foto atau photo strip ekstra.", step: 2500 },
@@ -416,8 +476,14 @@ export function AdminPricingPage() {
               </p>
             </div>
 
+            {sessionGroups.map((group) => (
+            <div key={group.title} className="space-y-2">
+              <div>
+                <h3 className="text-[14px] font-semibold text-[var(--admin-text,#f4f4f5)]">{group.title}</h3>
+                <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">{group.desc}</p>
+              </div>
             <div className="divide-y divide-[var(--admin-border,#2a2d2f)]">
-              {sessionRows.map((row) => {
+              {group.rows.map((row) => {
                 const p: PricePath = { kind: "session", key: row.key };
                 return (
                   <div key={row.key} className="py-6 first:pt-0 last:pb-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
@@ -426,7 +492,7 @@ export function AdminPricingPage() {
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">{row.desc}</p>
                     </div>
                     <div className="md:col-span-5">
-                      {row.key === "includedPeople" ? (
+                      {isPeople(p) ? (
                         <div>
                           <select
                             aria-label={row.title}
@@ -434,11 +500,11 @@ export function AdminPricingPage() {
                             onChange={(e) => setPrice(p, Number(e.target.value))}
                             className={`w-full border ${borderFor(isSpecial(p))} focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg px-3.5 py-2 text-[13px] text-[var(--admin-text,#f4f4f5)] outline-none transition-colors bg-[var(--admin-canvas,#111114)] cursor-pointer`}
                           >
-                            {includedOptions.map((n) => (
+                            {includedOptions(p).map((n) => (
                               <option key={n} value={n}>{includedLabel(n)}</option>
                             ))}
                           </select>
-                          {hint(p)}
+                          {hintFor(p)}
                         </div>
                       ) : (
                         moneyInput({ p, step: row.step, label: row.title })
@@ -448,6 +514,8 @@ export function AdminPricingPage() {
                 );
               })}
             </div>
+            </div>
+            ))}
           </div>
         )}
 

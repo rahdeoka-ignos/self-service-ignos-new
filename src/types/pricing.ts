@@ -23,11 +23,16 @@ export interface PricingConfig {
   currency: string;
   currencySymbol: string;
   // Sesi Dasar
+  // basePrice, includedPeople, extraPersonPrice = Photo Box. Photo Studio uses the studio* fields;
+  // empty (undefined/null) = same as Photo Box (backend/pricing.js sessionRates).
   session: {
     basePrice: number;
     includedPeople: number;
     extraPersonPrice: number;
     softcopyCharge: number;
+    studioBasePrice?: number | null;
+    studioIncludedPeople?: number | null;
+    studioExtraPersonPrice?: number | null;
   };
   // Cetak Foto
   prints: {

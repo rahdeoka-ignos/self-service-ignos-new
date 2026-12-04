@@ -1,3 +1,4 @@
+import type { ServiceId } from "./sessionRates";
 const RAW_PHOTOS_KEY = "ignos_session_raw_photos";
 const SESSION_ID_KEY = "ignos_session_id";
 
@@ -58,9 +59,29 @@ export const RECEIPT_DONE_KEY = "ignos_session_receipt_done";
 // What happened to "Kirim softcopy" in this session, for the Complete page.
 export const SOFTCOPY_SEND_KEY = "ignos_session_softcopy_send";
 
+// Photo Box or Photo Studio, picked on the home screen; it sets the session price.
+const SERVICE_KEY = "ignos_session_service";
+
+export function setSessionService(serviceId: string | undefined) {
+  try {
+    sessionStorage.setItem(SERVICE_KEY, serviceId === "photo-studio" ? "photo-studio" : "photo-box");
+  } catch {}
+}
+
+/** The service of this session, or null when none was picked (the route state may still carry one). */
+export function getSessionService(): ServiceId | null {
+  try {
+    const v = sessionStorage.getItem(SERVICE_KEY);
+    return v === "photo-studio" || v === "photo-box" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export function clearSessionData() {
   try {
     sessionStorage.removeItem(SESSION_ID_KEY);
+    sessionStorage.removeItem(SERVICE_KEY);
     sessionStorage.removeItem(RAW_PHOTOS_KEY);
     sessionStorage.removeItem(PRINT_FILES_KEY);
     sessionStorage.removeItem(DRIVE_LINK_KEY);

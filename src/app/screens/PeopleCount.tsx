@@ -11,6 +11,7 @@ import { preloadGallery } from "../../utils/photoPreloader";
 import { WosetChoiceCard } from "../components/WosetChoiceCard";
 import { WosetArtwork } from "../components/WosetArtwork";
 import { useKioskTheme } from "../../context/KioskThemeContext";
+import { setSessionService } from "../../utils/sessionTracker";
 
 // ─── Template Mode Modal ──────────────────────────────────────────────────────
 
@@ -133,6 +134,12 @@ export function PeopleCount() {
   const disableModal = location.state?.disableModal;
   const maxCount = serviceId === "photo-studio" ? 15 : 8;
   const returnState = location.state?.returnState;
+
+  // The service picked on the home screen prices the session (Photo Box or Photo Studio). The 4R/A4
+  // count screens (disableModal) reuse this page and keep the choice made at the start.
+  useEffect(() => {
+    if (!disableModal && location.state?.serviceId) setSessionService(location.state.serviceId);
+  }, [disableModal, location.state?.serviceId]);
 
   const [count, setCount] = useState(1);
   const [showModal, setShowModal] = useState(false);
