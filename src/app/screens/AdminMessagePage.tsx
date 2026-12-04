@@ -333,16 +333,19 @@ ${disclaimer}`;
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-6 border-b border-[var(--admin-border,#2a2d2f)]">
           <div>
             <p className="text-[12px] tracking-[0.14em] text-[var(--admin-muted,#92989d)] uppercase font-medium">
-              PENGIRIMAN & CLOUD DISK
+              {isStaff ? "SOFTCOPY CUSTOMER" : "PENGIRIMAN & CLOUD DISK"}
             </p>
             <h1 className="text-[28px] sm:text-[30px] font-semibold tracking-[-0.04em] text-[var(--admin-text,#f4f4f5)] leading-[1.25] mt-1.5">
-              Pesan Softcopy & Google Drive
+              {isStaff ? "Kirim Softcopy" : "Pesan Softcopy & Google Drive"}
             </h1>
             <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.8] mt-1 max-w-2xl">
-              Generate format pesan WhatsApp, pantau antrean upload Google Drive, serta kelola sinkronisasi sesi kamera.
+              {isStaff
+                ? "Isi nama, link Google Drive, dan nomor WhatsApp customer, lalu kirim pesannya."
+                : "Generate format pesan WhatsApp, pantau antrean upload Google Drive, serta kelola sinkronisasi sesi kamera."}
             </p>
           </div>
 
+          {!isStaff && (
           <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
             <button
               type="button"
@@ -373,6 +376,7 @@ ${disclaimer}`;
               <span>{clearingPhotos ? "Mengosongkan..." : "Reset Kamera"}</span>
             </button>
           </div>
+          )}
         </div>
 
         {/* ── Alur Softcopy di Kiosk + what the kiosk could not send ── */}
@@ -387,7 +391,8 @@ ${disclaimer}`;
           }}
         />
 
-        {/* ── 2. 4 EXECUTIVE STATUS METRICS ── */}
+        {/* ── 2. 4 EXECUTIVE STATUS METRICS (owner only: staff just send) ── */}
+        {!isStaff && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-5 space-y-3">
             <span className="text-[12px] font-medium text-[var(--admin-muted,#92989d)]">Koneksi Google Drive</span>
@@ -481,7 +486,23 @@ ${disclaimer}`;
           </div>
         </div>
 
-        {/* ── 3. GOOGLE DRIVE BANNERS & LIVE UPLOAD PROGRESS ── */}
+        )}
+
+        {/* Staff: only whether the last session's photos are still uploading (its link is not ready yet). */}
+        {isStaff && uploadStatus?.isUploading && uploadStatus.total > 0 && (
+          <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl px-5 py-4 space-y-2">
+            <p className="text-[13px] text-[var(--admin-text,#f4f4f5)]">
+              Foto sesi terakhir masih diunggah ke Google Drive: {uploadStatus.uploaded} dari {uploadStatus.total} file ({uploadStatus.percent}%).
+              Tunggu sampai selesai sebelum mengirim link.
+            </p>
+            <div className="w-full bg-[var(--admin-raised,#292b2f)] h-1.5 rounded-full overflow-hidden">
+              <div className="h-full bg-[#c0d0e7] transition-all duration-300 rounded-full" style={{ width: `${Math.max(uploadStatus.percent, 3)}%` }} />
+            </div>
+          </div>
+        )}
+
+        {/* ── 3. GOOGLE DRIVE BANNERS & LIVE UPLOAD PROGRESS (owner only) ── */}
+        {!isStaff && (
         <div className="space-y-4">
           {/* Drive Auth Warning Banner */}
           {gdriveAuthStatus && !gdriveAuthStatus.connected && (
@@ -604,6 +625,8 @@ ${disclaimer}`;
             </div>
           )}
         </div>
+
+        )}
 
         {/* ── 4. TWO-COLUMN: INPUT FORM (6 cols) & WA PREVIEW (6 cols) ── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -798,6 +821,7 @@ ${disclaimer}`;
                 </div>
 
                 {/* Raw Textbox */}
+                {!isStaff && (
                 <div>
                   <label className="text-[12px] font-medium text-[var(--admin-muted,#92989d)] mb-1 block">
                     Teks Mentah (Clipboard):
@@ -809,6 +833,7 @@ ${disclaimer}`;
                     className="w-full border border-[var(--admin-border,#2a2d2f)] rounded-lg px-3 py-2 text-[12px] font-mono text-[var(--admin-secondary,#c3c7ca)] bg-[var(--admin-canvas,#111114)] resize-none outline-none leading-relaxed"
                   />
                 </div>
+                )}
               </div>
             ) : (
               <div className="py-20 text-center space-y-2 border border-dashed border-[var(--admin-border,#2a2d2f)] rounded-2xl bg-[var(--admin-card,#1c1f20)] p-6">

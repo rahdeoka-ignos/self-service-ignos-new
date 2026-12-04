@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { applyBranchPrices, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession } from "../backend/pricing.js";
+import { applyBranchPrices, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates } from "../backend/pricing.js";
 import { mergeSettings, hashOf } from "../backend/configSync.js";
 
 const base = () => ({
@@ -102,7 +102,7 @@ function loadPricingRoutes({ stored, branch }) {
     readPricing: () => structuredClone(file),
     writePricing: (d) => { file = structuredClone(d); },
     activeBranch: () => branch,
-    applyBranchPrices, withCleanBranchPrices,
+    applyBranchPrices, withCleanBranchPrices, cleanStudioRates,
   };
   const start = source.indexOf("// Prices this computer charges");
   const end = source.indexOf('app.post("/api/pricing/reset"');

@@ -5,6 +5,53 @@ export function nonNegative(value, fallback = 0) {
   return n;
 }
 
+// ── Photo Box & Photo Studio ─────────────────────────────────────────────────
+// The customer picks a service on the home screen ("photo-box" or "photo-studio"). session.basePrice,
+// includedPeople and extraPersonPrice are the Photo Box rates; Photo Studio may have its own in
+// session.studioBasePrice, studioIncludedPeople and studioExtraPersonPrice. A studio field that is
+// missing follows the Photo Box value, so price lists from before this feature charge both the same.
+export const SERVICE_IDS = ["photo-box", "photo-studio"];
+export const STUDIO_SESSION_FIELDS = { basePrice: "studioBasePrice", includedPeople: "studioIncludedPeople", extraPersonPrice: "studioExtraPersonPrice" };
+
+/** "photo-studio" or "photo-box" (anything else counts as Photo Box). */
+export function serviceOf(value) {
+  return value === "photo-studio" ? "photo-studio" : "photo-box";
+}
+
+/** { basePrice, includedPeople, extraPersonPrice } a session of this service costs. */
+export function sessionRates(session, serviceId) {
+  const s = session || {};
+  const box = {
+    basePrice: nonNegative(s.basePrice, 50000),
+    includedPeople: nonNegative(s.includedPeople, 2),
+    extraPersonPrice: nonNegative(s.extraPersonPrice, 15000),
+  };
+  if (serviceOf(serviceId) !== "photo-studio") return box;
+  // A bad value (from an old file or the cloud) falls back to Photo Box instead of breaking checkout.
+  const own = (field, fallback) => {
+    const v = Number(s[STUDIO_SESSION_FIELDS[field]]);
+    const empty = s[STUDIO_SESSION_FIELDS[field]] === undefined || s[STUDIO_SESSION_FIELDS[field]] === null || s[STUDIO_SESSION_FIELDS[field]] === "";
+    return empty || !Number.isFinite(v) || v < (field === "includedPeople" ? 1 : 0) ? fallback : v;
+  };
+  return { basePrice: own("basePrice", box.basePrice), includedPeople: own("includedPeople", box.includedPeople), extraPersonPrice: own("extraPersonPrice", box.extraPersonPrice) };
+}
+
+/**
+ * The session part of a price list with Photo Studio's own rates checked: empty ones are removed
+ * (same as Photo Box). With strict, a bad one throws (admin form); without, it is removed.
+ */
+export function cleanStudioRates(session, { strict = false } = {}) {
+  if (!isPlainObject(session)) return session;
+  const out = { ...session };
+  for (const field of Object.values(STUDIO_SESSION_FIELDS)) {
+    if (out[field] === undefined || out[field] === null || out[field] === "") { delete out[field]; continue; }
+    const n = overrideNumber(out[field], field, strict);
+    if (n === undefined) delete out[field];
+    else out[field] = n;
+  }
+  return out;
+}
+
 export function priceKioskSession(body, pricing, freeEvent = false) {
   const count = nonNegative(body.peopleCount, 1);
   if (!Number.isInteger(count) || count < 1) throw new Error("Jumlah orang tidak valid.");
@@ -26,12 +73,13 @@ export function priceKioskSession(body, pricing, freeEvent = false) {
     const price = product.id === "4r-print" ? pricing.prints.print4rPrice : product.price;
     return { ...item, price: nonNegative(price), qty };
   });
-  const basePrice = freeEvent ? 0 : nonNegative(pricing.session.basePrice, 50000)
-    + Math.max(0, count - nonNegative(pricing.session.includedPeople, 2)) * nonNegative(pricing.session.extraPersonPrice, 15000);
+  const serviceId = serviceOf(body.serviceId);
+  const rates = sessionRates(pricing.session, serviceId);
+  const basePrice = freeEvent ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
   const addonsTotal = miscAddons.reduce((sum, a) => sum + a.qty * a.price, 0);
   const a4Total = a4Count * nonNegative(pricing.prints.printA4Price, 20000);
   const softcopyTotal = body.makeStory !== false || freeEvent ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
-  return { miscAddons, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
+  return { miscAddons, serviceId, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
 }
 
 export function reportPrints(session) {
@@ -52,7 +100,8 @@ export function reportSoftcopy(session) {
 //
 //   "branchPrices": {
 //     "tabanan": {
-//       "session": { "basePrice": 90000 },                      // basePrice, includedPeople, extraPersonPrice, softcopyCharge
+//       "session": { "basePrice": 90000 },                      // basePrice, includedPeople, extraPersonPrice, softcopyCharge,
+//                                                               // studioBasePrice, studioIncludedPeople, studioExtraPersonPrice
 //       "prints":  { "printA4Price": 25000 },                   // print4rPrice, printA4Price
 //       "items":   { "keychains": { "kotak-plastik": 20000 } }  // per list (keychains, idCards, addons): id → price
 //     }
@@ -61,7 +110,9 @@ export function reportSoftcopy(session) {
 // Anything not listed follows the base price. Empty parts are left out (the owner server stores
 // JSON as PHP arrays, where an empty object would come back as []). Kiosks older than this feature
 // keep the field untouched and use the base prices.
-export const BRANCH_SESSION_FIELDS = ["basePrice", "includedPeople", "extraPersonPrice", "softcopyCharge"];
+export const BRANCH_SESSION_FIELDS = ["basePrice", "includedPeople", "extraPersonPrice", "softcopyCharge",
+  "studioBasePrice", "studioIncludedPeople", "studioExtraPersonPrice"];
+const isPeopleField = (field) => field === "includedPeople" || field === "studioIncludedPeople";
 export const BRANCH_PRINT_FIELDS = ["print4rPrice", "printA4Price"];
 export const BRANCH_ITEM_LISTS = ["keychains", "idCards", "addons"];
 const MAX_PRICE = 100_000_000;
@@ -70,10 +121,10 @@ const SAFE_KEY = /^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,79}$/u;
 
 function overrideNumber(value, field, strict) {
   const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
-  const min = field === "includedPeople" ? 1 : 0;
-  const max = field === "includedPeople" ? 50 : MAX_PRICE;
+  const min = isPeopleField(field) ? 1 : 0;
+  const max = isPeopleField(field) ? 50 : MAX_PRICE;
   if (typeof n === "number" && Number.isInteger(n) && n >= min && n <= max) return n;
-  if (strict) throw new Error(field === "includedPeople" ? "Jumlah orang termasuk harus angka bulat 1–50." : "Harga cabang harus berupa angka bulat non-negatif.");
+  if (strict) throw new Error(isPeopleField(field) ? "Jumlah orang termasuk harus angka bulat 1–50." : "Harga cabang harus berupa angka bulat non-negatif.");
   return undefined;
 }
 

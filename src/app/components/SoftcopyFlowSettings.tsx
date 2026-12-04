@@ -121,6 +121,9 @@ export function SoftcopyFlowSettings({ onUsePending }: { onUsePending: (item: Pe
     loadPending();
   };
 
+  // Staff see this card only when there is something to send.
+  if (isStaff && pending.length === 0) return null;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       {!isStaff && (

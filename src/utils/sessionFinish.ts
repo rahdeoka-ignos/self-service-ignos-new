@@ -7,6 +7,7 @@ import { apiFetch as fetch } from "./api";
 import {
   getSessionRawPhotos,
   getSessionId,
+  getSessionService,
   getSessionPrintFiles,
   trackPrintFile,
   DRIVE_LINK_KEY,
@@ -17,6 +18,7 @@ export type MiscAddon = { name: string; qty: number; price?: number; productId?:
 
 export interface SessionSummary {
   sessionId: string;
+  serviceId: "photo-box" | "photo-studio";
   studioName: string;
   customerName: string;
   instagramUsernames: string[];
@@ -71,6 +73,7 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge }: 
   const extraCharge = s.extraCharge ?? (makeStory ? 0 : softcopyCharge);
   return {
     sessionId: getSessionId(),
+    serviceId: getSessionService() ?? (s.serviceId === "photo-studio" ? "photo-studio" : "photo-box"),
     studioName,
     customerName: (s.customerName || instagramUsernames[0] || "").replace(/^@+/, "").trim(),
     instagramUsernames,
@@ -280,6 +283,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       sessionId: sum.sessionId,
+      serviceId: sum.serviceId,
       customerName: sum.customerName,
       rawPhotos,
       printFiles: getSessionPrintFiles(),

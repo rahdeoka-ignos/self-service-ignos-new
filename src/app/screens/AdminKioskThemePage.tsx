@@ -14,6 +14,7 @@ import { useKioskTheme } from "../../context/KioskThemeContext";
 import { useBranding } from "../../context/BrandingContext";
 import { studioNameOr } from "../../utils/studioIdentity";
 import { usePageTitle } from "../../hooks/usePageTitle";
+import { apiFetch } from "../../utils/api";
 import {
   THEME_PRESETS,
   KioskThemeConfig,
@@ -45,6 +46,16 @@ export function AdminKioskThemePage() {
     setSaveSuccess(false);
     setSaveError("");
   };
+
+  // This computer's branch may have its own part of the theme, set in the owner panel.
+  const [branchTheme, setBranchTheme] = useState<{ id: string; name: string; groups: ("look" | "texts" | "flow")[] } | null>(null);
+  useEffect(() => {
+    apiFetch("http://localhost:5000/api/kiosk-theme")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => setBranchTheme(body?.branchTheme || null))
+      .catch(() => {});
+  }, [activeTheme]);
+  const GROUP_LABELS = { look: "tampilan (preset, warna, font)", texts: "teks layar awal", flow: "alur customer" } as const;
 
   const [activeTab, setActiveTab] = useState<
     "presets" | "colors" | "branding" | "flow"
@@ -191,6 +202,14 @@ export function AdminKioskThemePage() {
             </button>
           </div>
         </div>
+
+        {branchTheme && (
+          <div className="rounded-2xl border border-[#c0d0e7]/40 bg-[#c0d0e7]/[0.06] px-5 py-4 text-[13px] leading-[1.7] text-[var(--admin-secondary,#c3c7ca)]">
+            <span className="font-semibold text-[var(--admin-text,#f4f4f5)]">Cabang {branchTheme.name} memakai tema khusus</span> dari panel owner untuk{" "}
+            {branchTheme.groups.map((g) => GROUP_LABELS[g]).join(", ")}. Perubahan bagian itu di halaman ini hanya berlaku untuk kiosk cabang{" "}
+            {branchTheme.name}; bagian lain mengubah tema semua cabang.
+          </div>
+        )}
 
         {/* ── 2. 4 EXECUTIVE STATUS METRICS ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

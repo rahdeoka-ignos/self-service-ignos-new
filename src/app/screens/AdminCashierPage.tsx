@@ -24,6 +24,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { generateReceiptPdf, ReceiptData, ReceiptItem } from "../../utils/generateReceiptPdf";
 import type { SessionRecord, SessionsResponse } from "../../types/session";
 import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
+import { sessionRates, SERVICE_LABELS, type ServiceId } from "../../utils/sessionRates";
 
 const API = "http://localhost:5000";
 
@@ -66,10 +67,12 @@ export function AdminCashierPage() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [notes, setNotes] = useState("");
 
-  // Form States: Base Session Package
+  // Form States: Base Session Package (Photo Box and Photo Studio have their own rates)
+  const [serviceId, setServiceId] = useState<ServiceId>("photo-box");
+  const rates = sessionRates(pricing.session, serviceId);
   const [packageType, setPackageType] = useState<"standard" | "couple" | "group" | "custom">("standard");
-  const [customBasePrice, setCustomBasePrice] = useState<number>(pricing.session.basePrice ?? 100000);
-  const [peopleCount, setPeopleCount] = useState<number>(pricing.session.includedPeople ?? 2);
+  const [customBasePrice, setCustomBasePrice] = useState<number>(rates.basePrice ?? 100000);
+  const [peopleCount, setPeopleCount] = useState<number>(rates.includedPeople ?? 2);
 
   // Form States: Add-ons & Merchandise
   const [print4rCount, setPrint4rCount] = useState<number>(0);
@@ -124,11 +127,11 @@ export function AdminCashierPage() {
   // Calculate Base Session Price
   const basePrice = useMemo(() => {
     if (packageType === "custom") return Number(customBasePrice) || 0;
-    return pricing.session.basePrice ?? 100000;
-  }, [packageType, customBasePrice, pricing.session.basePrice]);
+    return rates.basePrice ?? 100000;
+  }, [packageType, customBasePrice, rates.basePrice]);
 
-  const includedPeople = pricing.session.includedPeople ?? 2;
-  const extraPersonPrice = pricing.session.extraPersonPrice ?? 15000;
+  const includedPeople = rates.includedPeople ?? 2;
+  const extraPersonPrice = rates.extraPersonPrice ?? 15000;
   const extraPeopleCount = Math.max(0, peopleCount - includedPeople);
   const extraPeopleCost = extraPeopleCount * extraPersonPrice;
 
@@ -272,9 +275,10 @@ export function AdminCashierPage() {
       setCustomerName("");
       setCustomerPhone("");
       setNotes("");
+      setServiceId("photo-box");
       setPackageType("standard");
-      setPeopleCount(pricing.session.includedPeople ?? 2);
-      setCustomBasePrice(pricing.session.basePrice ?? 100000);
+      setPeopleCount(sessionRates(pricing.session, "photo-box").includedPeople);
+      setCustomBasePrice(sessionRates(pricing.session, "photo-box").basePrice);
       setPrint4rCount(0);
       setPrintA4Count(0);
       setSoftcopyOption("story_free");
@@ -308,14 +312,14 @@ export function AdminCashierPage() {
     const items: ReceiptItem[] = [];
 
     // Base package
-    const packageName =
+    const packageName = `${SERVICE_LABELS[serviceId]} · ` + (
       packageType === "standard"
         ? `Sesi Foto Standar (${includedPeople} Orang)`
         : packageType === "couple"
         ? "Sesi Foto Couple (2 Orang)"
         : packageType === "group"
         ? `Sesi Foto Ramai-ramai (${peopleCount} Orang)`
-        : "Sesi Foto Khusus";
+        : "Sesi Foto Khusus");
 
     items.push({
       name: packageName,
@@ -457,6 +461,7 @@ export function AdminCashierPage() {
         cashChange: paymentMethod === "cash" ? cashChange : 0,
         discount: discountAmount,
         packageName: packageType,
+        serviceId,
         items: receiptItems,
         peopleCount,
         coupleMode: packageType === "couple",
@@ -712,13 +717,36 @@ export function AdminCashierPage() {
                   </p>
                 </div>
 
+                {/* Photo Box / Photo Studio: each has its own price in Harga & Paket */}
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Layanan">
+                  {(["photo-box", "photo-studio"] as ServiceId[]).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={serviceId === id}
+                      onClick={() => {
+                        setServiceId(id);
+                        if (packageType === "standard") setPeopleCount(sessionRates(pricing.session, id).includedPeople);
+                      }}
+                      className={`px-3.5 py-2 rounded-full border text-[12px] font-medium transition-colors cursor-pointer ${
+                        serviceId === id
+                          ? "bg-[var(--admin-focus,#c0d0e7)] border-[var(--admin-focus,#c0d0e7)] text-[#111b23]"
+                          : "border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:text-[var(--admin-text,#f4f4f5)]"
+                      }`}
+                    >
+                      {SERVICE_LABELS[id]} · {formatRupiah(sessionRates(pricing.session, id).basePrice)}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Package Quick Chips */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       setPackageType("standard");
-                      setPeopleCount(pricing.session.includedPeople ?? 2);
+                      setPeopleCount(rates.includedPeople ?? 2);
                     }}
                     className={`p-3 rounded-[8px] border text-left transition-colors cursor-pointer ${
                       packageType === "standard"
@@ -730,10 +758,10 @@ export function AdminCashierPage() {
                       Paket Dasar
                     </span>
                     <span className="text-[13px] font-semibold text-[var(--admin-text,#f4f4f5)] block mt-0.5">
-                      Standar ({pricing.session.includedPeople ?? 2} Org)
+                      Standar ({rates.includedPeople ?? 2} Org)
                     </span>
                     <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] font-mono mt-1 block">
-                      {formatRupiah(pricing.session.basePrice ?? 100000)}
+                      {formatRupiah(rates.basePrice ?? 100000)}
                     </span>
                   </button>
 
@@ -756,7 +784,7 @@ export function AdminCashierPage() {
                       Sesi Couple (2 Org)
                     </span>
                     <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] font-mono mt-1 block">
-                      {formatRupiah(pricing.session.basePrice ?? 100000)}
+                      {formatRupiah(rates.basePrice ?? 100000)}
                     </span>
                   </button>
 

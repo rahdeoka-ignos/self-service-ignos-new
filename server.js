@@ -45,10 +45,11 @@ import { createQueueUploader } from "./backend/uploadQueue.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
-import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices } from "./backend/pricing.js";
+import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, cleanStudioRates } from "./backend/pricing.js";
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
-import { applyPresetRequest, presetCatalog } from "./backend/themePresetRequest.js";
+import { presetCatalog } from "./backend/themePresetRequest.js";
+import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./backend/branchTheme.js";
 import { createAddonMedia } from "./backend/addonMedia.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
@@ -739,7 +740,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     const minutes = now.getMinutes().toString().padStart(2, "0");
     const timeStr = `${hours}.${minutes}`;
 
-    const priced = priceKioskSession(req.body, branchPricing(), readKioskTheme().freeEventMode === true);
+    const priced = priceKioskSession(req.body, branchPricing(), effectiveKioskTheme().theme.freeEventMode === true);
     const { addonsTotal, a4Total, softcopyTotal, basePrice: sessionBasePrice, totalPrice: finalTotalPrice } = priced;
 
     // ─── 1. SESSION STAGING QUEUE (ISOLASI FILE SESI PERTAMA KALI) ─────────
@@ -761,6 +762,8 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       // The name is copied so old sales keep their branch even if it is renamed or deleted later.
       branch: sessionBranch?.name || null,
       branchId: sessionBranch?.id || null,
+      // Photo Box or Photo Studio (priced separately in Harga & Paket).
+      serviceId: priced.serviceId,
       peopleCount: Number(peopleCount) || 1,
       coupleMode: Boolean(coupleMode),
       joinedBonus: Boolean(joinedBonus),
@@ -3218,16 +3221,28 @@ function writeKioskTheme(data) {
   fs.writeFileSync(KIOSK_THEME_JSON, JSON.stringify(data, null, 2), "utf-8");
 }
 
+// The theme THIS computer shows: the base theme with its branch's own part on top (backend/branchTheme.js).
+function effectiveKioskTheme() {
+  const branch = activeBranch();
+  const { theme, groups } = applyBranchTheme(readKioskTheme(), branch?.id || null);
+  return { theme, branchTheme: groups.length ? { id: branch.id, name: branch.name, groups } : null };
+}
+
+// Customer screens and the admin get this computer's theme; ?base=1 is the whole document.
 app.get("/api/kiosk-theme", (req, res) => {
-  res.json(readKioskTheme());
+  if (req.query.base === "1") return res.json(readKioskTheme());
+  const { theme, branchTheme } = effectiveKioskTheme();
+  res.json({ ...theme, branchTheme });
 });
 
 const saveKioskThemeHandler = (req, res) => {
   try {
-    const updated = { ...readKioskTheme(), ...req.body };
+    // On a branch with its own theme (owner panel), its part of the save stays with the branch.
+    const updated = splitThemeSave(readKioskTheme(), req.body, activeBranch()?.id || null);
     writeKioskTheme(updated);
     try { updateOnboarding(ONBOARDING_JSON, { themeSavedAt: true }); } catch {} // "Langkah awal": tema dipilih
-    res.json({ success: true, theme: updated });
+    const { theme, branchTheme } = effectiveKioskTheme();
+    res.json({ success: true, theme: { ...theme, branchTheme } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -3239,9 +3254,13 @@ app.post("/api/kiosk-theme", saveKioskThemeHandler);
 app.post("/api/kiosk-theme/reset", (req, res) => {
   // Back to the default look, but keep the studio's own name and logo (Identitas Studio).
   const branding = readBranding();
-  const theme = { ...DEFAULT_KIOSK_THEME, studioName: branding.studioName || DEFAULT_KIOSK_THEME.studioName, logoUrl: branding.logoUrl || "" };
+  // Each branch's own theme (owner panel) stays.
+  const { branchThemes } = readKioskTheme();
+  const theme = { ...DEFAULT_KIOSK_THEME, studioName: branding.studioName || DEFAULT_KIOSK_THEME.studioName, logoUrl: branding.logoUrl || "",
+    ...(branchThemes ? { branchThemes } : {}) };
   writeKioskTheme(theme);
-  res.json({ success: true, theme });
+  const effective = effectiveKioskTheme();
+  res.json({ success: true, theme: { ...effective.theme, branchTheme: effective.branchTheme } });
 });
 
 // ─── PRICING CONFIG API ──────────────────────────────────────────
@@ -3327,6 +3346,7 @@ const savePricingHandler = (req, res) => {
     // activeBranch only describes a GET answer; it is never stored.
     const { activeBranch: _ignored, ...body } = req.body || {};
     updated = withCleanBranchPrices({ ...readPricing(), ...body }, { strict: true });
+    updated.session = cleanStudioRates(updated.session, { strict: true });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
   }
@@ -4139,8 +4159,9 @@ app.listen(SERVER_PORT, () => {
       kiosk_theme: {
         read: readKioskTheme,
         write: (data) => {
-          // A style picked in the owner panel arrives as a request; this kiosk applies its own preset.
-          const { theme, resolved } = applyPresetRequest(data);
+          // A style picked in the owner panel (for all, or for one branch) arrives as a request;
+          // this kiosk applies its own preset values.
+          const { theme, resolved } = applyAllPresetRequests(data);
           writeKioskTheme(theme);
           return resolved ? RESOLVED : undefined;
         },
