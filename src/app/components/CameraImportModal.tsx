@@ -18,6 +18,16 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+interface SendTarget {
+  id: string;
+  name: string;
+  branch?: string | null;
+  online: boolean;
+  reachable: boolean;
+  busy: boolean;
+  screen: string | null;
+}
+
 interface CameraPreset {
   id: string;
   name: string;
@@ -178,6 +188,30 @@ function AuthenticatedCameraImportModal({
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Kirim ke booth: on the cashier computer (print hub) photos can go to a booth instead of here.
+  const [hubRole, setHubRole] = useState<string>("off");
+  const [targets, setTargets] = useState<SendTarget[]>([]);
+  const [targetId, setTargetId] = useState<string>("");
+  const [busyPrompt, setBusyPrompt] = useState<{ screen: string | null; message: string } | null>(null);
+  const target = targets.find((t) => t.id === targetId) || null;
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`${API}/api/photo-send/targets`);
+        const data = await res.json();
+        if (!alive || !res.ok || !data.success) return;
+        setHubRole(data.role || "off");
+        setTargets(data.targets || []);
+      } catch { /* no list: photos go to this computer */ }
+    };
+    void load();
+    const timer = setInterval(load, 15_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [isOpen]);
+  useEffect(() => { setBusyPrompt(null); }, [targetId]);
+
   // Upload & Progress state
   const [importing, setImporting] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number>(0);
@@ -186,6 +220,7 @@ function AuthenticatedCameraImportModal({
     folder: string;
     sourceName: string;
     timestamp: string;
+    targetName?: string;
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error";
@@ -259,12 +294,13 @@ function AuthenticatedCameraImportModal({
         if (!stopped && data.scanId === scanResult?.scanId) setProgressText(
           data.phase === "copying" ? "Menyalin foto dari perangkat…" :
           data.phase === "verifying" ? `Memeriksa foto ${data.verified} dari ${data.total}…` :
+          data.phase === "sending" ? `Mengirim ke ${target?.name || "booth"}: ${data.verified} dari ${data.total} foto…` :
           data.phase === "publishing" ? "Menyiapkan galeri pelanggan…" : "Menyelesaikan impor…");
       } catch {}
     };
     void poll(); const timer = setInterval(poll, 1000);
     return () => { stopped = true; clearInterval(timer); };
-  }, [importing, activeTab, scanResult?.scanId]);
+  }, [importing, activeTab, scanResult?.scanId, target?.name]);
 
   const handleSelectPreset = (presetId: string) => {
     setSelectedPresetId(presetId);
@@ -356,15 +392,20 @@ function AuthenticatedCameraImportModal({
     }
   };
 
-  const handleUploadDraggedFiles = async () => {
+  const handleUploadDraggedFiles = async (force = false) => {
     if (draggedFiles.length === 0) return;
     try {
       setImporting(true);
       setUploadPercent(5);
       setStatusMessage(null);
+      setBusyPrompt(null);
 
       const formData = new FormData();
       formData.append("clearExistingPhotos", String(clearExisting));
+      if (target) {
+        formData.append("target", target.id);
+        if (force) formData.append("force", "true");
+      }
       draggedFiles.forEach((file) => {
         formData.append("photos", file);
       });
@@ -386,13 +427,18 @@ function AuthenticatedCameraImportModal({
         setImporting(false);
         try {
           const res = JSON.parse(xhr.responseText);
+          if (!res.success && res.busy) {
+            setBusyPrompt({ screen: res.screen || null, message: res.error });
+            return;
+          }
           if (res.success) {
             setStatusMessage({
               type: "success",
-              text: `Berhasil mengunggah ${draggedFiles.length} foto ke Kiosk!`,
+              text: res.target ? res.message : `Berhasil mengunggah ${draggedFiles.length} foto ke Kiosk!`,
             });
             const now = new Date();
             const timeStr = now.toLocaleTimeString("id-ID", {
+              timeZone: "Asia/Makassar",
               hour: "2-digit",
               minute: "2-digit",
               second: "2-digit",
@@ -403,6 +449,7 @@ function AuthenticatedCameraImportModal({
               folder: "Upload Drag & Drop",
               sourceName: "Tarik & Lepas File",
               timestamp: timeStr,
+              targetName: res.target?.name,
             });
             setDraggedFiles([]);
             setFilePreviews([]);
@@ -439,18 +486,20 @@ function AuthenticatedCameraImportModal({
     }
   };
 
-  const handleExecuteImport = async () => {
+  const handleExecuteImport = async (force = false) => {
     if (!scanResult?.scanId || scanning || importing || !selectedPhotos.length) return;
     if (selectedImported.length && !confirmImported) { setConfirmImported(true); return; }
     try {
       setImporting(true);
       setStatusMessage(null);
+      setBusyPrompt(null);
       const res = await fetch(`${API}/api/camera-import/import`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           scanId: scanResult.scanId, ids: selectedPhotos.map((f) => f.id),
           clearExistingPhotos: clearExisting,
+          ...(target ? { target: target.id, force } : {}),
         }),
       });
 
@@ -466,6 +515,10 @@ function AuthenticatedCameraImportModal({
         return;
       }
 
+      if (!data?.success && data?.busy) {
+        setBusyPrompt({ screen: data.screen || null, message: data.error });
+        return;
+      }
       if (data?.success) {
         setStatusMessage({
           type: "success",
@@ -482,6 +535,7 @@ function AuthenticatedCameraImportModal({
 
         const now = new Date();
         const timeStr = now.toLocaleTimeString("id-ID", {
+          timeZone: "Asia/Makassar",
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
@@ -492,6 +546,7 @@ function AuthenticatedCameraImportModal({
           folder: scanResult?.activeFolder || "DCIM",
           sourceName,
           timestamp: timeStr,
+          targetName: data.target?.name,
         });
       } else {
         setStatusMessage({
@@ -586,10 +641,10 @@ function AuthenticatedCameraImportModal({
 
             <div className="space-y-1.5 max-w-sm">
               <h4 className="text-[17px] font-bold text-[#171717]">
-                Menyalin Foto ke Kiosk...
+                {target ? `Mengirim Foto ke ${target.name}...` : "Menyalin Foto ke Kiosk..."}
               </h4>
               <p className="text-[12px] text-[#666] leading-relaxed">
-                {activeTab === "auto" ? progressText : "Mengunggah foto…"} <strong>{activeTab === "auto" ? selectedPhotos.length : draggedFiles.length} foto</strong> untuk disiapkan di galeri.
+                {activeTab === "auto" ? progressText : target && uploadPercent >= 100 ? `Memeriksa dan mengirim ke ${target.name}…` : "Mengunggah foto…"} <strong>{activeTab === "auto" ? selectedPhotos.length : draggedFiles.length} foto</strong> untuk disiapkan di galeri.
               </p>
             </div>
 
@@ -620,7 +675,9 @@ function AuthenticatedCameraImportModal({
                   Semua Foto Selesai Di-Import!
                 </h3>
                 <p className="text-[13px] text-[#666] leading-relaxed">
-                  Sebanyak <strong className="text-[#171717] font-semibold">{importSuccessData.count} foto</strong> dari <strong>{importSuccessData.sourceName}</strong> telah berhasil disalin dan siap dipilih customer di galeri Kiosk.
+                  Sebanyak <strong className="text-[#171717] font-semibold">{importSuccessData.count} foto</strong> dari <strong>{importSuccessData.sourceName}</strong> {importSuccessData.targetName
+                    ? <>telah terkirim ke <strong>{importSuccessData.targetName}</strong> dan siap dipilih customer di booth itu.</>
+                    : "telah berhasil disalin dan siap dipilih customer di galeri Kiosk."}
                 </p>
               </div>
 
@@ -640,10 +697,10 @@ function AuthenticatedCameraImportModal({
                 </div>
                 <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
                   <span className="text-[#777]">Waktu Selesai</span>
-                  <span className="font-mono text-[#555]">{importSuccessData.timestamp} WIB</span>
+                  <span className="font-mono text-[#555]">{importSuccessData.timestamp} WITA</span>
                 </div>
                 <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-[#777]">Status Galeri Kiosk</span>
+                  <span className="text-[#777]">{importSuccessData.targetName ? `Galeri ${importSuccessData.targetName}` : "Status Galeri Kiosk"}</span>
                   <span className="text-[#059669] font-medium flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
                     Terupdate & Siap Pakai
@@ -661,8 +718,8 @@ function AuthenticatedCameraImportModal({
                   }}
                   className="w-full py-2.5 px-4 bg-[#171717] hover:bg-[#333] text-white rounded-[8px] text-[13px] font-medium transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <span>Lihat Foto di Galeri Kiosk</span>
-                  <ArrowRight size={14} />
+                  <span>{importSuccessData.targetName ? "Selesai" : "Lihat Foto di Galeri Kiosk"}</span>
+                  {!importSuccessData.targetName && <ArrowRight size={14} />}
                 </button>
 
                 <button
@@ -741,7 +798,7 @@ function AuthenticatedCameraImportModal({
                   Tarik & Lepas (Drag & Drop) File Foto ke Sini
                 </h3>
                 <p className="text-[12px] text-[#777] max-w-sm mb-4 leading-relaxed font-normal">
-                  Buka folder foto customer di Windows Explorer, lalu seret file JPG ke dalam kotak ini
+                  Buka folder foto customer (atau hasil ekspor Lightroom) di Explorer/Finder, lalu seret file JPG ke dalam kotak ini
                 </p>
 
                 <button
@@ -1023,6 +1080,53 @@ function AuthenticatedCameraImportModal({
             </div>
           )}
 
+          {/* Kirim ke booth (only on the cashier computer = print hub, with booths connected) */}
+          {hubRole === "hub" && targets.length > 0 && (
+            <div className="p-3 bg-[#fafafa] rounded-[9px] border border-[#e8e8e8] space-y-2.5">
+              <div>
+                <div className="text-[13px] font-medium text-[#171717]">Masukkan foto ke</div>
+                <div className="text-[11px] text-[#888] mt-0.5">Pilih booth: foto diperiksa di sini lalu dikirim lewat jaringan ke galeri booth itu.</div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[{ id: "", name: "Komputer ini", online: true, reachable: true, busy: false, screen: null } as SendTarget, ...targets].map((t) => {
+                  const active = t.id === targetId;
+                  const disabled = importing || (t.id !== "" && (!t.online || !t.reachable));
+                  return (
+                    <button
+                      key={t.id || "self"}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setTargetId(t.id)}
+                      className={`px-3 py-1.5 rounded-[7px] border text-[12px] text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${active ? "bg-[#171717] border-[#171717] text-white" : "bg-white border-[#e5e5e5] text-[#333] hover:border-[#bbb]"}`}
+                    >
+                      <span className="font-medium">{t.name}</span>
+                      {t.id !== "" && (
+                        <span className={`block text-[10.5px] ${active ? "text-white/75" : t.busy ? "text-[#b45309]" : "text-[#888]"}`}>
+                          {!t.online ? "Offline" : !t.reachable ? "Alamat belum diketahui" : t.busy ? `Dipakai pelanggan · ${t.screen || "sesi"}` : "Siap"}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {busyPrompt && (
+                <div className="p-3 rounded-[8px] border border-[#fcd34d] bg-[#fffbeb] text-[12px] text-[#92400e] space-y-2">
+                  <div>{busyPrompt.message}</div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setBusyPrompt(null)} className="px-3 py-1.5 rounded-[6px] border border-[#e5e5e5] bg-white text-[#555] cursor-pointer">Batal</button>
+                    <button
+                      type="button"
+                      onClick={() => (activeTab === "dragdrop" ? handleUploadDraggedFiles(true) : handleExecuteImport(true))}
+                      className="px-3 py-1.5 rounded-[6px] bg-[#b45309] text-white font-medium cursor-pointer"
+                    >
+                      Kirim tetap
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Option: Clear Existing Photos */}
           <div className="flex items-center justify-between p-3 bg-[#fafafa] rounded-[9px] border border-[#e8e8e8]">
             <div>
@@ -1051,10 +1155,10 @@ function AuthenticatedCameraImportModal({
             type="button"
             onClick={handleOpenFolderExplorer}
             className="text-[12px] font-medium text-[#777] hover:text-[#171717] flex items-center gap-1.5 underline underline-offset-2 cursor-pointer self-start sm:self-auto"
-            title="Buka folder tujuan di Windows Explorer jika ingin copy manual"
+            title="Buka folder foto galeri komputer ini (Explorer di Windows, Finder di Mac) jika ingin menyalin manual"
           >
             <FolderOpen size={13} className="text-[#888]" />
-            <span>Buka Folder di Windows (Manual)</span>
+            <span>Buka Folder Foto (Manual)</span>
           </button>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
@@ -1069,15 +1173,15 @@ function AuthenticatedCameraImportModal({
             {activeTab === "dragdrop" ? (
               <button
                 type="button"
-                onClick={handleUploadDraggedFiles}
+                onClick={() => handleUploadDraggedFiles()}
                 disabled={importing || draggedFiles.length === 0}
                 className="inline-flex items-center justify-center px-4.5 py-2 bg-[#171717] hover:bg-[#333] text-white rounded-[7px] text-[12px] font-medium transition-all cursor-pointer shadow-2xs disabled:opacity-40"
               >
                 {importing ? (
-                  <span>Mengunggah {uploadPercent}%...</span>
+                  <span>{target && uploadPercent >= 100 ? `Mengirim ke ${target.name}...` : `Mengunggah ${uploadPercent}%...`}</span>
                 ) : (
                   <span>
-                    Upload ke Kiosk{" "}
+                    {target ? `Kirim ke ${target.name}` : "Upload ke Kiosk"}{" "}
                     {draggedFiles.length > 0 ? `(${draggedFiles.length} Foto)` : ""}
                   </span>
                 )}
@@ -1085,7 +1189,7 @@ function AuthenticatedCameraImportModal({
             ) : (
               <button
                 type="button"
-                onClick={handleExecuteImport}
+                onClick={() => handleExecuteImport()}
                 disabled={
                   importing ||
                   scanning ||
@@ -1095,12 +1199,12 @@ function AuthenticatedCameraImportModal({
                 className="inline-flex items-center justify-center px-4.5 py-2 bg-[#171717] hover:bg-[#333] text-white rounded-[7px] text-[12px] font-medium transition-all cursor-pointer shadow-2xs disabled:opacity-40"
               >
                 {importing ? (
-                  <span>Menyalin ke Kiosk...</span>
+                  <span>{target ? `Mengirim ke ${target.name}...` : "Menyalin ke Kiosk..."}</span>
                 ) : confirmImported ? (
                   <span>Tetap Import ({selectedPhotos.length} Foto)</span>
                 ) : (
                   <span>
-                    Import ke Kiosk{" "}
+                    {target ? `Kirim ke ${target.name}` : "Import ke Kiosk"}{" "}
                     {selectedPhotos.length ? `(${selectedPhotos.length} Foto)` : ""}
                   </span>
                 )}

@@ -19,7 +19,11 @@ const publicRoutes = new Set([
   // Print hub routes check their own shared token (backend/printHub.js).
   "POST /print-hub/jobs", "GET /print-hub/status", "POST /print-hub/cancel-jobs",
   "POST /print-hub/heartbeat", "GET /print-hub/booths",
+  // Kirim ke booth: photos from the hub check the hub token (server.js); the customer screen
+  // reports where it is (so the cashier sees a booth in use).
+  "POST /print-hub/photos/begin", "POST /kiosk/screen",
 ]);
+const publicPatterns = [/^PUT \/print-hub\/photos\/[\w-]+\/\d+$/, /^POST \/print-hub\/photos\/[\w-]+\/(commit|abort)$/];
 
 // What a staff PIN may call: the operational menus only (Kasir, Pesan Softcopy, Printer & Kertas,
 // Riwayat Cetak, Status Booth, Tarik foto kamera). Everything else needs the owner PIN, so a route
@@ -32,8 +36,8 @@ const staffRoutes = [
   "GET /gdrive-auth-status", "GET /gdrive-pending-queue", "POST /gdrive-upload-pending",
   "GET /latest-session-drive", "POST /clear-photos",
   "GET /softcopy/pending", /^POST \/softcopy\/pending\/[^/]+\/done$/,
-  // Tarik foto kamera
-  /^(GET|POST) \/camera-import\/[\w-]+(\/[\w-]+)?$/, "POST /upload-photos",
+  // Tarik foto kamera (also "Kirim ke booth" from the cashier)
+  /^(GET|POST) \/camera-import\/[\w-]+(\/[\w-]+)?$/, "POST /upload-photos", "GET /photo-send/targets",
   // Printer & Kertas: watch the queue and refill paper; printer profiles and print hub stay with the owner
   "GET /printers", "GET /system-printers", "POST /printers/clear-jobs", "POST /printers/cancel-jobs",
   /^(PUT|DELETE) \/paper-stock\/[^/]+$/,
@@ -109,7 +113,7 @@ export function createAdminSessions({ now = Date.now, ttl = 60 * 60 * 1000 } = {
       const route = `${req.method === "HEAD" ? "GET" : req.method} ${req.path.replace(/\/$/, "")}`;
       const session = sessionOf(req);
       req.adminRole = session?.role ?? null;
-      if (publicRoutes.has(route)) return next();
+      if (publicRoutes.has(route) || publicPatterns.some((r) => r.test(route))) return next();
       if (!session) return res.status(401).json({ success: false, error: "Sesi admin berakhir. Masukkan PIN kembali." });
       if (session.role === STAFF && !staffMayCall(route)) {
         return res.status(403).json({ success: false, staffBlocked: true, error: "Menu ini hanya untuk pemilik studio. Masuk dengan PIN owner." });

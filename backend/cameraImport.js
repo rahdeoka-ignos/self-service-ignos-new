@@ -185,11 +185,13 @@ export function createCameraImporter({ photosDir, thumbsDir, storageDir, cacheDi
       }
       return thumbs.get(key);
     },
-    async import({ scanId, ids, firstId, lastId, clearExistingPhotos = true }) {
+    // `deliver(files, onProgress)` (Kirim ke booth): the checked photos go to a booth instead of this
+    // gallery; files = [{ path, name }]. Resolves to the booth's answer.
+    async import({ scanId, ids, firstId, lastId, clearExistingPhotos = true, deliver, deliverTo }) {
       if (busy) throw new Error("Impor lain masih berlangsung.");
       const scan = getScan(scanId);
       const selection = ids === undefined ? selectConfirmedRange(scan, firstId, lastId) : selectPhotoIds(scan, ids);
-      const signature = JSON.stringify([ids === undefined ? [firstId, lastId] : [...new Set(ids)].sort(), clearExistingPhotos]);
+      const signature = JSON.stringify([ids === undefined ? [firstId, lastId] : [...new Set(ids)].sort(), clearExistingPhotos, deliverTo || null]);
       if (scan.completed) {
         if (scan.completed.signature !== signature) throw new Error("Sesi ini sudah diimpor. Scan ulang untuk pilihan baru.");
         return scan.completed.result;
@@ -199,25 +201,52 @@ export function createCameraImporter({ photosDir, thumbsDir, storageDir, cacheDi
       const workDir = childPath(storageDir, jobId);
       const files = selection.map((f, index) => ({ ...f, destName: `${jobId.slice(0, 8)}-${index + 1}-${f.name}` }));
       progress = { scanId, phase: "copying", verified: 0, total: files.length };
+      const copyFiles = async (destination) => {
+        if (scan.isMtp) {
+          const manifest = path.join(workDir, "selection.json");
+          writeJsonAtomic(manifest, { deviceName: scan.deviceName, storageName: scan.storageName, files });
+          const result = await runMtp(["-Action", "import", "-DeviceQuery", scan.deviceQuery, "-SubFolder", "all", "-ManifestPath", manifest, "-DestDir", destination]);
+          if (!result.success || result.count !== files.length) throw new Error(cameraErrorMessage(result.error, "Jumlah foto yang tersalin belum lengkap."));
+        } else {
+          for (const file of files) {
+            const before = await fs.promises.stat(file.fullPath);
+            if (before.size !== file.size || before.mtimeMs !== file.mtimeMs) throw new Error(`Foto berubah sejak scan: ${file.name}. Scan ulang.`);
+            await fs.promises.copyFile(file.fullPath, childPath(destination, file.destName));
+            const after = await fs.promises.stat(file.fullPath);
+            if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error(`Foto berubah saat disalin: ${file.name}.`);
+          }
+        }
+      };
       try {
+        if (deliver) {
+          // Kirim ke booth: copied and checked here; the booth builds its own gallery from them.
+          const sendDir = path.join(workDir, "send");
+          fs.mkdirSync(sendDir, { recursive: true });
+          let sent, bytes = 0;
+          try {
+            await copyFiles(sendDir);
+            for (const [i, file] of files.entries()) {
+              bytes += await verifyPhoto(childPath(sendDir, file.destName), file.size ?? null);
+              progress = { scanId, phase: "verifying", verified: i + 1, total: files.length };
+            }
+            progress = { scanId, phase: "sending", verified: 0, total: files.length };
+            sent = await deliver(files.map((f) => ({ path: childPath(sendDir, f.destName), name: f.destName })),
+              (n, total) => { progress = { scanId, phase: "sending", verified: n, total }; });
+          } finally { fs.rmSync(workDir, { recursive: true, force: true }); }
+          const result = { success: true, count: files.length, totalBytes: bytes, ...sent };
+          scan.completed = { signature, result };
+          progress = { ...progress, phase: "complete" };
+          const config = readConfig();
+          config.lastImport = { timestamp: new Date().toISOString(), preset: scan.presetId, count: files.length, bytes,
+            formattedSize: `${(bytes / 1048576).toFixed(1)} MB`, firstFile: files[0].name, lastFile: files.at(-1).name,
+            earliestTime: timeLabel(files[0].timeMs), latestTime: timeLabel(files.at(-1).timeMs), sentTo: sent?.target?.name || null };
+          try { saveConfig(config); history.record(files, { jobId }); }
+          catch { result.warning = "Foto terkirim, tetapi riwayat impor belum tersimpan."; }
+          return result;
+        }
         const prepared = await prepareGallery({ files, workDir, photosDir, clearExisting: clearExistingPhotos,
           onProgress: (verified, total, phase) => { progress = { scanId, verified, total, phase }; },
-          copy: async (destination) => {
-            if (scan.isMtp) {
-              const manifest = path.join(workDir, "selection.json");
-              writeJsonAtomic(manifest, { deviceName: scan.deviceName, storageName: scan.storageName, files });
-              const result = await runMtp(["-Action", "import", "-DeviceQuery", scan.deviceQuery, "-SubFolder", "all", "-ManifestPath", manifest, "-DestDir", destination]);
-              if (!result.success || result.count !== files.length) throw new Error(cameraErrorMessage(result.error, "Jumlah foto yang tersalin belum lengkap."));
-            } else {
-              for (const file of files) {
-                const before = await fs.promises.stat(file.fullPath);
-                if (before.size !== file.size || before.mtimeMs !== file.mtimeMs) throw new Error(`Foto berubah sejak scan: ${file.name}. Scan ulang.`);
-                await fs.promises.copyFile(file.fullPath, childPath(destination, file.destName));
-                const after = await fs.promises.stat(file.fullPath);
-                if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error(`Foto berubah saat disalin: ${file.name}.`);
-              }
-            }
-          },
+          copy: copyFiles,
         });
         progress = { ...progress, phase: "publishing" };
         beforePublish();
@@ -236,7 +265,8 @@ export function createCameraImporter({ photosDir, thumbsDir, storageDir, cacheDi
         return result;
       } catch (error) {
         progress = { ...progress, phase: "failed", error: error.message };
-        throw new Error(`${error.message} Impor belum selesai; periksa lalu coba lagi. Foto sumber tidak dihapus.`);
+        throw Object.assign(new Error(`${error.message} Impor belum selesai; periksa lalu coba lagi. Foto sumber tidak dihapus.`),
+          { status: error.status, busy: error.busy === true, screen: error.screen || null });
       } finally { busy = false; }
     },
   };

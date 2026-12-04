@@ -67,7 +67,12 @@ komputer. Menutup jendela admin tidak menutup kiosk; menutup kiosk menutup kedua
 | Ctrl+Shift+D | impor lagi dari folder kiosk lama (hanya file yang belum ada) |
 | Ctrl+Shift+I | alat debug |
 
-Di Mac, Cmd menggantikan Ctrl.
+Di Mac, Cmd menggantikan Ctrl (Cmd+Shift+A, Cmd+Shift+K, …).
+
+Mode kiosk (layar penuh) di Mac sengaja mengunci Cmd+Tab, Dock, dan menu bar supaya customer tidak
+bisa keluar dari aplikasi. Selama itu, jendela Admin (Cmd+Shift+A) menempel di atas layar kiosk.
+Komputer kasir yang perlu pindah ke aplikasi lain (Lightroom, Finder) sebaiknya memakai jendela
+biasa: Cmd+Shift+K sekali, pilihan ini diingat. Di Windows, Alt+Tab tetap bisa di mode kiosk.
 
 ## Membuat installer
 

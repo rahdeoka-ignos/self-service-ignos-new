@@ -49,11 +49,14 @@ import { createTransactionSync, startTransactionSync } from "./backend/transacti
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { applyPresetRequest, presetCatalog } from "./backend/themePresetRequest.js";
 import { createAddonMedia } from "./backend/addonMedia.js";
+import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl } from "./backend/photoSend.js";
 import { revealFile } from "./backend/revealFile.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
 const app = express();
+// The desktop app always uses 5000; POCIP_PORT only lets a second test server run on one computer.
+const SERVER_PORT = Number(process.env.POCIP_PORT) || 5000;
 const adminSessions = createAdminSessions();
 const allowedOrigins = new Set([
   "http://localhost:5173", "http://127.0.0.1:5173",
@@ -1821,8 +1824,16 @@ function trimImportBackups() {
 }
 
 app.post("/api/camera-import/import", async (req, res) => {
-  try { res.json(await cameraImporter.import(req.body)); trimImportBackups(); }
-  catch (err) { res.status(400).json({ success: false, error: err.message }); }
+  try {
+    const { target, force, ...body } = req.body || {};
+    // Kirim ke booth: the photos are checked here, then sent to the booth instead of this gallery.
+    const deliver = target
+      ? (files, onProgress) => sendToBooth(String(target), files, { clearExisting: body.clearExistingPhotos !== false, force: force === true, onProgress })
+      : undefined;
+    res.json(await cameraImporter.import({ ...body, deliver, deliverTo: target ? String(target) : undefined }));
+    trimImportBackups();
+  }
+  catch (err) { res.status(err.status === 409 ? 409 : 400).json({ success: false, error: err.message, busy: err.busy === true, screen: err.screen || null }); }
 });
 
 // Membuka folder public/photos di Windows Explorer asli
@@ -1839,19 +1850,41 @@ app.post("/api/camera-import/open-folder", (req, res) => {
     if (!fs.existsSync(target)) {
       fs.mkdirSync(target, { recursive: true });
     }
-    const targetDir = target.replace(/\//g, "\\");
-    exec(`explorer.exe "${targetDir}"`, (err) => {
-      if (err) {
-        console.warn("[CameraImport] explorer.exe warning:", err.message);
-      }
-    });
+    // Windows Explorer, macOS Finder: the folder opens on the computer running this kiosk.
+    const targetDir = IS_WINDOWS ? target.replace(/\//g, "\\") : target;
+    const opener = IS_WINDOWS ? spawn("explorer.exe", [targetDir], { detached: true, stdio: "ignore" })
+      : spawn(process.platform === "darwin" ? "open" : "xdg-open", [targetDir], { detached: true, stdio: "ignore" });
+    opener.on("error", (err) => console.warn("[CameraImport] Folder tidak bisa dibuka:", err.message));
+    opener.unref();
     res.json({ success: true, path: targetDir });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Upload multiple photos via Drag & Drop atau File Picker manual
+/**
+ * Put photos into this computer's customer gallery, the way an import does: copied to a work
+ * folder, each one checked (a thumbnail is made from it), then swapped in at once with the old
+ * gallery kept as a backup. `files` = [{ path, originalname }]. Used by the manual upload and by
+ * photos the cashier sent from the print hub.
+ */
+async function installPhotos(files, { clearExisting = true } = {}) {
+  const workDir = path.join(IMPORT_STORAGE_DIR, crypto.randomUUID());
+  const items = files.map((file, index) => {
+    if (!/\.(jpe?g|png|webp)$/i.test(file.originalname)) throw new Error("Format foto tidak didukung.");
+    return { ...file, destName: `${path.basename(workDir).slice(0, 8)}-${index + 1}${path.extname(file.originalname).toLowerCase()}` };
+  });
+  const prepared = await prepareGallery({ files: items, workDir, photosDir: PHOTOS_DIR, clearExisting,
+    copy: async destination => { for (const file of items) await fs.promises.copyFile(file.path, childPath(destination, file.destName)); } });
+  photoWatcher?.close();
+  try { publishGallery({ photosDir: PHOTOS_DIR, thumbsDir: THUMBS_DIR, ...prepared, backupDir: path.join(workDir, "previous-gallery") }); }
+  finally { startFileWatcher(); }
+  trimImportBackups();
+  return items.length;
+}
+
+// Upload multiple photos via Drag & Drop atau File Picker manual. With `target` (a booth's hostname)
+// the print hub sends them to that booth instead of its own gallery ("Kirim ke booth").
 const manualPhotoUpload = multer({ dest: path.join(IMPORT_STORAGE_DIR, "incoming"), limits: { fileSize: 100 * 1024 * 1024, files: 500 } }).array("photos", 500);
 app.post("/api/upload-photos", (req, res) => {
   manualUploadBusy = true;
@@ -1859,25 +1892,102 @@ app.post("/api/upload-photos", (req, res) => {
     try {
       if (uploadError) throw uploadError;
       if (!req.files?.length) throw new Error("Pilih foto untuk diunggah.");
-      const workDir = path.join(IMPORT_STORAGE_DIR, crypto.randomUUID());
-      const files = req.files.map((file, index) => {
-        if (!/\.(jpe?g|png|webp)$/i.test(file.originalname)) throw new Error("Format foto tidak didukung.");
-        return { ...file, destName: `${path.basename(workDir).slice(0, 8)}-${index + 1}${path.extname(file.originalname).toLowerCase()}` };
-      });
-      const prepared = await prepareGallery({ files, workDir, photosDir: PHOTOS_DIR, clearExisting: req.body.clearExistingPhotos === "true",
-        copy: async destination => { for (const file of files) await fs.promises.copyFile(file.path, childPath(destination, file.destName)); } });
-      photoWatcher?.close();
-      try { publishGallery({ photosDir: PHOTOS_DIR, thumbsDir: THUMBS_DIR, ...prepared, backupDir: path.join(workDir, "previous-gallery") }); }
-      finally { startFileWatcher(); }
-      res.json({ success: true, count: files.length, message: "Foto sudah diperiksa dan siap di galeri." });
-      trimImportBackups();
-    } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+      const clearExisting = req.body.clearExistingPhotos === "true";
+      if (req.body.target) {
+        for (const file of req.files) if (!/\.(jpe?g|png|webp)$/i.test(file.originalname)) throw new Error("Format foto tidak didukung.");
+        const result = await sendToBooth(req.body.target, req.files.map((f) => ({ path: f.path, name: f.originalname })),
+          { clearExisting, force: req.body.force === "true" });
+        return res.json({ success: true, count: req.files.length, ...result });
+      }
+      const count = await installPhotos(req.files, { clearExisting });
+      res.json({ success: true, count, message: "Foto sudah diperiksa dan siap di galeri." });
+    } catch (err) { res.status(err.status === 409 ? 409 : 400).json({ success: false, error: err.message, busy: err.busy === true, screen: err.screen || null }); }
     finally {
       for (const file of req.files || []) { try { fs.unlinkSync(file.path); } catch {} }
       manualUploadBusy = false;
     }
   });
 });
+
+// ── Kirim ke booth: photos from the cashier (print hub) to one booth (backend/photoSend.js) ──
+// Booth side: the customer screen reports where it is, so the hub can see a booth in use.
+const screenPresence = createScreenPresence();
+app.post("/api/kiosk/screen", (req, res) => { screenPresence.report(req.body?.path); res.json({ success: true }); });
+
+const photoInbox = createPhotoInbox({ dir: path.join(DATA_ROOT, "storage", "photo-inbox") });
+let photoInboxBusy = false;
+/** Booth side: only the hub this booth prints through may send photos (same shared token). */
+function requireBoothOfHub(req, res, next) {
+  let hub;
+  try { hub = readHubConfig(PRINT_HUB_JSON); } catch (err) { return res.status(500).json({ success: false, error: err.message }); }
+  if (hub.role !== "kiosk") return res.status(404).json({ success: false, error: "Komputer ini bukan booth yang terhubung ke pusat print." });
+  if (!tokenMatches(req.headers[HUB_TOKEN_HEADER], hub.token)) {
+    return res.status(401).json({ success: false, error: "Token pusat print di booth berbeda. Samakan di Printer & Kertas → Pusat Print." });
+  }
+  next();
+}
+app.post("/api/print-hub/photos/begin", requireBoothOfHub, (req, res) => {
+  try {
+    if (cameraImporter?.busy || manualUploadBusy || photoInboxBusy) {
+      return res.status(409).json({ success: false, error: "Booth sedang mengimpor foto. Tunggu sebentar lalu kirim lagi." });
+    }
+    const screen = screenPresence.state();
+    if (screen.busy && req.body?.force !== true) {
+      return res.status(409).json({ success: false, busy: true, screen: screen.screen,
+        error: `Booth sedang dipakai pelanggan (layar ${screen.screen}). Kirim tetap akan mengganti galeri yang sedang dipilih.` });
+    }
+    res.json({ success: true, ...photoInbox.begin(req.body || {}) });
+  } catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+app.put("/api/print-hub/photos/:batch/:index", requireBoothOfHub, async (req, res) => {
+  try {
+    let name = "";
+    try { name = decodeURIComponent(String(req.headers["x-photo-name"] || "")); } catch {}
+    res.json({ success: true, ...(await photoInbox.put(req.params.batch, req.params.index, name, req, Number(req.headers["content-length"]) || 0)) });
+  } catch (err) { if (!res.headersSent) res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+app.post("/api/print-hub/photos/:batch/commit", requireBoothOfHub, async (req, res) => {
+  let batch = null;
+  try {
+    if (cameraImporter?.busy || manualUploadBusy || photoInboxBusy) throw Object.assign(new Error("Booth sedang mengimpor foto. Kirim ulang sebentar lagi."), { status: 409 });
+    batch = photoInbox.commit(req.params.batch);
+    photoInboxBusy = true;
+    const count = await installPhotos(batch.files, { clearExisting: batch.clearExisting });
+    console.log(`[Kirim foto] ${count} foto dari ${batch.from || "pusat print"} dipasang di galeri.`);
+    res.json({ success: true, count, message: `${count} foto sudah diperiksa dan siap di galeri booth.` });
+  } catch (err) {
+    res.status(err.status || 400).json({ success: false, error: err.message });
+  } finally {
+    if (batch) { photoInboxBusy = false; batch.finish(); }
+  }
+});
+app.post("/api/print-hub/photos/:batch/abort", requireBoothOfHub, (req, res) => { photoInbox.abort(req.params.batch); res.json({ success: true }); });
+
+// Hub side: booths the cashier can send photos to.
+function photoTargets() {
+  let hub = { role: "off" };
+  try { hub = readHubConfig(PRINT_HUB_JSON); } catch {}
+  if (hub.role !== "hub") return { role: hub.role, targets: [] };
+  const targets = boothRegistry.list().filter((b) => b.role === "kiosk").map((b) => ({
+    id: b.hostname, name: b.name, branch: b.branch, online: b.online, reachable: Boolean(boothUrl(b)),
+    busy: b.screen?.busy === true, screen: b.screen?.label || null,
+  }));
+  return { role: "hub", targets };
+}
+app.get("/api/photo-send/targets", (req, res) => res.json({ success: true, ...photoTargets() }));
+
+/** Hub side: send to the booth with this hostname. Errors carry `status` (409 = booth in use). */
+async function sendToBooth(hostname, files, { clearExisting = true, force = false, onProgress } = {}) {
+  const hub = readHubConfig(PRINT_HUB_JSON);
+  if (hub.role !== "hub") throw Object.assign(new Error("Kirim ke booth hanya dari komputer pusat print (kasir)."), { status: 400 });
+  const booth = boothRegistry.list().find((b) => b.hostname === hostname);
+  if (!booth) throw Object.assign(new Error("Booth tidak dikenal. Muat ulang daftar booth."), { status: 400 });
+  if (!booth.online) throw Object.assign(new Error(`${booth.name} sedang offline. Nyalakan booth atau periksa jaringannya.`), { status: 400 });
+  const result = await sendPhotosToBooth({ url: boothUrl(booth), token: hub.token, files, clearExisting, force,
+    from: "Kasir", onProgress });
+  return { ...result, target: { id: booth.hostname, name: booth.name },
+    message: `${files.length} foto terkirim ke ${booth.name} dan siap dipilih pelanggan.` };
+}
 
 // ── Template API ──────────────────────────────────────────────
 
@@ -2459,6 +2569,9 @@ function collectBoothReport() {
     failedPrintsToday: prints.filter((p) => p.status === "failed" && localDate(new Date(p.at)) === today).length,
     printerAlert: hub.role !== "kiosk" ? status?.alert?.title || null : null,
     supplyWarnings: hub.role !== "kiosk" ? status?.supplies?.warnings?.length || 0 : 0,
+    // Kirim ke booth: where the hub reaches this booth, and whether a customer is using it.
+    port: SERVER_PORT,
+    screen: (({ busy, screen, agoSec }) => ({ busy, label: screen, agoSec }))(screenPresence.state()),
     // Lets the hub hand over a renewed license (not stored in the booth registry).
     licenseExp: currentLicenseExp(),
   };
@@ -3939,8 +4052,8 @@ if (fs.existsSync(path.join(DIST_DIR, "index.html"))) {
   app.get(/^\/(?!api\/|photos\/|thumbs\/|templates\/|img\/branding\/|addons\/).*/, (req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
 }
 
-app.listen(5000, () => {
-  console.log("Photo API running on http://localhost:5000");
+app.listen(SERVER_PORT, () => {
+  console.log(`Photo API running on http://localhost:${SERVER_PORT}`);
   startFileWatcher();
   addonMedia.copyFromOldFolder({ log: console.warn })
     .then((copied) => { if (copied.length) console.log(`Video add-on dari folder lama disalin: ${copied.join(", ")}`); })

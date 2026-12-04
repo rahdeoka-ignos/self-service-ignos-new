@@ -48,6 +48,11 @@ export function normalizeReport(raw = {}) {
     failedPrintsToday: num(raw.failedPrintsToday) ?? 0,
     printerAlert: str(raw.printerAlert, 120),
     supplyWarnings: num(raw.supplyWarnings) ?? 0,
+    // Kirim ke booth (backend/photoSend.js): the booth's server port and its customer screen.
+    port: num(raw.port),
+    screen: raw.screen && typeof raw.screen === "object"
+      ? { busy: raw.screen.busy === true, label: str(raw.screen.label, 40), agoSec: num(raw.screen.agoSec) }
+      : null,
   };
 }
 
