@@ -10,12 +10,24 @@
 // so Admin → Riwayat Cetak can cancel a print that is still waiting there:
 //   { via: "local" | "hub", printerName, jobIds: number[] | null, documentName? }
 // jobIds is null while the Windows job id is still being looked up.
+//
+// On the print hub, prints that booths send are recorded too (backend/boothResults.js): `booth` is
+// the booth's name and `file` the absolute path of the hub's backup copy, which stays put.
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { writeJsonAtomic } from "./safety.js";
 
 export const PRINT_STATUSES = ["submitted", "failed", "skipped", "cancelled"];
+/** `booth` filter value for prints made by this computer itself (no `booth`). */
+export const THIS_COMPUTER = "__ini__";
+
+/** Whether `entry` matches the booth filter: undefined = all, THIS_COMPUTER = own prints, else a booth name. */
+export function matchesBooth(entry, booth) {
+  if (booth === undefined || booth === null || booth === "") return true;
+  if (booth === THIS_COMPUTER) return !entry.booth;
+  return entry.booth === booth;
+}
 const MAX_ENTRIES = 500;
 
 export function createPrintLog({ file, maxEntries = MAX_ENTRIES, now = () => new Date() }) {
@@ -30,15 +42,15 @@ export function createPrintLog({ file, maxEntries = MAX_ENTRIES, now = () => new
 
   return {
     /** Newest first. status: one of PRINT_STATUSES or undefined for all. */
-    list({ status, limit = 200 } = {}) {
-      const entries = read().filter((e) => !status || e.status === status);
+    list({ status, booth, limit = 200 } = {}) {
+      const entries = read().filter((e) => (!status || e.status === status) && matchesBooth(e, booth));
       return entries.slice(0, Math.max(1, Math.min(Number(limit) || 200, MAX_ENTRIES)));
     },
     get(id) {
       return read().find((e) => e.id === id) || null;
     },
     /** Never throws: a broken history must not break printing. */
-    record({ filename, label, productType, copies, status, error = null, reprintOf = null, branch = null, job = null }) {
+    record({ filename, label, productType, copies, status, error = null, reprintOf = null, branch = null, job = null, booth = null, file: backupFile = null }) {
       try {
         const entry = {
           id: crypto.randomUUID(),
@@ -52,6 +64,8 @@ export function createPrintLog({ file, maxEntries = MAX_ENTRIES, now = () => new
           reprintOf,
           branch,
           job,
+          ...(booth ? { booth: String(booth).slice(0, 40) } : {}),
+          ...(backupFile ? { file: String(backupFile) } : {}),
         };
         writeJsonAtomic(file, { version: 1, entries: [entry, ...read()].slice(0, maxEntries) });
         return entry;
@@ -112,6 +126,21 @@ export function findPrintFiles({ photosDir, queueDir, archiveDir }) {
     }
   }
   return found;
+}
+
+/**
+ * Where the file of `entry` is now: its own backup copy (`file`, prints from booths on the hub),
+ * else where findPrintFiles found its name. Null when it is gone.
+ */
+export function printFileOf(entry, files) {
+  if (!entry) return null;
+  if (entry.file) {
+    try {
+      if (fs.statSync(entry.file).isFile()) return entry.file;
+    } catch { /* moved or deleted: fall through */ }
+    return null;
+  }
+  return files?.get(entry.filename) || null;
 }
 
 /** Validated number of copies for a reprint (1–20). */

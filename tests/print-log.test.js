@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from '../backend/printLog.js';
+import { createPrintLog, findPrintFiles, reprintCopies, printFileOf, THIS_COMPUTER, PRINT_STATUSES } from '../backend/printLog.js';
 import { printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from '../backend/printCancel.js';
 
 const tmp = (t) => {
@@ -69,7 +69,7 @@ function loadRoutes(t, { autoPrintFile, ...overrides }) {
   const printLog = createPrintLog({ file: path.join(root, 'print-log.json') });
   const routes = {};
   const ctx = {
-    ...dirs, printLog, findPrintFiles, reprintCopies, PRINT_STATUSES, autoPrintFile, printerStatusCacheTime: 1,
+    ...dirs, printLog, findPrintFiles, reprintCopies, printFileOf, THIS_COMPUTER, PRINT_STATUSES, autoPrintFile, printerStatusCacheTime: 1,
     recordPrint: (entry) => printLog.record({ ...entry, branch: 'Tabanan' }),
     recordPrintWithJob: (entry, job) => printLog.record({ ...entry, job, branch: 'Tabanan' }),
     printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS, setTimeout, clearTimeout, console,
@@ -273,4 +273,45 @@ test('a recent print without a queue reference is reported as untracked, so the 
   await routes['GET /api/print-log/queue']({ query: {} }, queue);
   assert.equal(queue.body.states[old.id], 'untracked');
   assert.equal(queue.body.states[entry.id], 'done');
+});
+
+test('on the print hub, booth prints are listed per booth and reprinted from their backup copy', async (t) => {
+  const sent = [];
+  const { routes, printLog, dirs } = loadRoutes(t, { autoPrintFile: async (file, product, copies) => { sent.push([file, product, copies]); return { printStatus: 'submitted', job: null }; } });
+  const backup = path.join(dirs.PHOTOS_DIR, '..', 'Hasil Booth', '14.05.09-4r-abc123.png');
+  fs.mkdirSync(path.dirname(backup), { recursive: true });
+  fs.writeFileSync(backup, 'x');
+  printLog.record({ filename: 'print-own.png', productType: 'struk', status: 'skipped' });
+  const fromBooth = printLog.record({ filename: path.basename(backup), file: backup, booth: 'Booth 1', productType: '4r', copies: 1, status: 'failed', error: 'Kertas habis' });
+
+  const all = response();
+  routes['GET /api/print-log']({ query: {} }, all);
+  assert.deepEqual([...all.body.booths], ['Booth 1']);
+  assert.equal(all.body.counts.all, 2);
+  const [first] = all.body.entries;
+  assert.equal(first.booth, 'Booth 1');
+  assert.equal(first.fileAvailable, true);
+  assert.equal(first.file, undefined, 'the computer path is not sent to the page');
+
+  const one = response();
+  routes['GET /api/print-log']({ query: { booth: 'Booth 1', status: 'failed' } }, one);
+  assert.equal(one.body.entries.length, 1);
+  assert.equal(one.body.counts.all, 1);
+  const own = response();
+  routes['GET /api/print-log']({ query: { booth: THIS_COMPUTER } }, own);
+  assert.deepEqual([...own.body.entries.map((e) => e.filename)], ['print-own.png']);
+
+  const res = response();
+  await routes['POST /api/print-log/:id/reprint']({ params: { id: fromBooth.id }, body: { copies: 1 } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(sent, [[backup, '4r', 1]]);
+  const [latest] = printLog.list();
+  assert.equal(latest.booth, 'Booth 1');
+  assert.equal(latest.file, backup);
+
+  fs.rmSync(backup);
+  const gone = response();
+  await routes['POST /api/print-log/:id/reprint']({ params: { id: fromBooth.id }, body: {} }, gone);
+  assert.equal(gone.statusCode, 410);
+  assert.match(gone.body.error, /folder cadangan/);
 });

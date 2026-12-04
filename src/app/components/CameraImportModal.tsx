@@ -26,6 +26,10 @@ interface SendTarget {
   reachable: boolean;
   busy: boolean;
   screen: string | null;
+  /** Booth app version (reported from 1.0.15). */
+  appVersion?: string | null;
+  /** False for a booth on an app version older than 1.0.14 (cannot take photos from here). */
+  canReceive?: boolean;
 }
 
 interface CameraPreset {
@@ -425,6 +429,8 @@ function AuthenticatedCameraImportModal({
 
       xhr.onload = () => {
         setImporting(false);
+        // Same as apiFetch: an expired admin session asks for the PIN again.
+        if (xhr.status === 401) window.dispatchEvent(new Event("ignos-auth-expired"));
         try {
           const res = JSON.parse(xhr.responseText);
           if (!res.success && res.busy) {
@@ -1090,19 +1096,21 @@ function AuthenticatedCameraImportModal({
               <div className="flex flex-wrap gap-2">
                 {[{ id: "", name: "Komputer ini", online: true, reachable: true, busy: false, screen: null } as SendTarget, ...targets].map((t) => {
                   const active = t.id === targetId;
-                  const disabled = importing || (t.id !== "" && (!t.online || !t.reachable));
+                  const outdated = t.id !== "" && t.canReceive === false;
+                  const disabled = importing || (t.id !== "" && (!t.online || !t.reachable || outdated));
                   return (
                     <button
                       key={t.id || "self"}
                       type="button"
                       disabled={disabled}
                       onClick={() => setTargetId(t.id)}
+                      title={outdated ? `Aplikasi di booth ini masih versi lama${t.appVersion ? ` (${t.appVersion})` : ""}. Perbarui ke 1.0.14 atau lebih baru agar bisa menerima foto dari kasir.` : undefined}
                       className={`px-3 py-1.5 rounded-[7px] border text-[12px] text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${active ? "bg-[#171717] border-[#171717] text-white" : "bg-white border-[#e5e5e5] text-[#333] hover:border-[#bbb]"}`}
                     >
                       <span className="font-medium">{t.name}</span>
                       {t.id !== "" && (
-                        <span className={`block text-[10.5px] ${active ? "text-white/75" : t.busy ? "text-[#b45309]" : "text-[#888]"}`}>
-                          {!t.online ? "Offline" : !t.reachable ? "Alamat belum diketahui" : t.busy ? `Dipakai pelanggan · ${t.screen || "sesi"}` : "Siap"}
+                        <span className={`block text-[10.5px] ${active ? "text-white/75" : outdated ? "text-[#b91c1c]" : t.busy ? "text-[#b45309]" : "text-[#888]"}`}>
+                          {!t.online ? "Offline" : outdated ? "Perlu update" : !t.reachable ? "Alamat belum diketahui" : t.busy ? `Dipakai pelanggan · ${t.screen || "sesi"}` : "Siap"}
                         </span>
                       )}
                     </button>

@@ -18,6 +18,9 @@ type Booth = {
   role: "hub" | "kiosk" | "off";
   branch: string | null;
   platform: string | null;
+  /** Reported from 1.0.15; a 1.0.14 booth reports `port` but no version. */
+  appVersion?: string | null;
+  port?: number | null;
   online: boolean;
   lastSeenAgoSec: number;
   camera: { supported: boolean; connected?: boolean; deviceName?: string | null; cardReaders?: number };
@@ -38,6 +41,8 @@ type Payload = { role: "hub" | "kiosk" | "off"; thisHostname: string; booths: Bo
 
 const ROLE_LABEL = { hub: "Pusat Print", kiosk: "Kiosk", off: "Mandiri" } as const;
 const PLATFORM_LABEL: Record<string, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+/** "Pocip 1.0.15"; booths before 1.0.15 do not report their version. */
+const versionLabel = (b: Booth) => (b.appVersion ? `Pocip ${b.appVersion}` : b.port ? "Pocip 1.0.14" : b.role === "kiosk" ? "Versi lama (perlu update)" : null);
 const PRINT_STATUS: Record<string, string> = { submitted: "terkirim", failed: "gagal", skipped: "tidak dicetak" };
 
 const rupiah = (n: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
@@ -76,7 +81,7 @@ function BoothCard({ booth, isThis }: { booth: Booth; isThis: boolean }) {
             {isThis && <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#c0d0e7] text-[#111b23] font-medium">Komputer ini</span>}
           </div>
           <p className="text-[11px] text-[var(--admin-muted,#92989d)] mt-0.5 truncate">
-            {[booth.branch, booth.platform ? PLATFORM_LABEL[booth.platform] || booth.platform : null, booth.hostname].filter(Boolean).join(" · ")}
+            {[booth.branch, booth.platform ? PLATFORM_LABEL[booth.platform] || booth.platform : null, versionLabel(booth), booth.hostname].filter(Boolean).join(" · ")}
           </p>
         </div>
         <span className="shrink-0 inline-flex items-center gap-1.5 text-[12px] text-[var(--admin-secondary,#c3c7ca)]">

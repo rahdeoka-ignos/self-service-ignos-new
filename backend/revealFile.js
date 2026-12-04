@@ -20,3 +20,17 @@ export function revealFile(filePath, { platform = process.platform, spawnImpl = 
   child.on?.("error", (err) => console.warn(`[RiwayatCetak] File manager tidak bisa dibuka: ${err.message}`));
   child.unref?.();
 }
+
+/** The command that opens a folder itself in the file manager of `platform`. */
+export function openFolderCommand(platform, dir) {
+  if (platform === "win32") return { cmd: "explorer.exe", args: [path.win32.normalize(dir)], options: {} };
+  return { cmd: platform === "darwin" ? "open" : "xdg-open", args: [dir], options: {} };
+}
+
+/** Opens `dir` in File Explorer / Finder on this computer and returns at once. */
+export function openFolder(dir, { platform = process.platform, spawnImpl = spawn } = {}) {
+  const { cmd, args, options } = openFolderCommand(platform, dir);
+  const child = spawnImpl(cmd, args, { ...options, detached: true, stdio: "ignore" });
+  child.on?.("error", (err) => console.warn(`[folder] Folder tidak bisa dibuka: ${err.message}`));
+  child.unref?.();
+}
