@@ -1,23 +1,88 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { usePricing } from "../../context/PricingContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { AddonItemPricing, VariantPricing } from "../../types/pricing";
+import { BranchPriceOverride, PricingConfig, PricingItemList } from "../../types/pricing";
+
+const API = "http://localhost:5000";
+
+type SessionKey = keyof PricingConfig["session"];
+type PrintKey = keyof PricingConfig["prints"];
+// One price on this page: a session/print field, or the price of an item in one of the lists.
+type PricePath = { kind: "session"; key: SessionKey } | { kind: "prints"; key: PrintKey } | { kind: "item"; list: PricingItemList; id: string };
+type BranchInfo = { id: string; name: string };
+
+const ITEM_LISTS: PricingItemList[] = ["keychains", "idCards", "addons"];
+
+function baseValueOf(doc: PricingConfig, p: PricePath): number {
+  if (p.kind === "session") return Number(doc.session?.[p.key] ?? 0);
+  if (p.kind === "prints") return Number(doc.prints?.[p.key] ?? 0);
+  return Number((doc[p.list] as { id: string; price: number }[]).find((i) => i.id === p.id)?.price ?? 0);
+}
+
+function overrideOf(entry: BranchPriceOverride | undefined, p: PricePath): number | undefined {
+  if (!entry) return undefined;
+  const v = p.kind === "session" ? entry.session?.[p.key] : p.kind === "prints" ? entry.prints?.[p.key] : entry.items?.[p.list]?.[p.id];
+  return typeof v === "number" ? v : undefined;
+}
+
+function countOverrides(entry: BranchPriceOverride | undefined): number {
+  if (!entry) return 0;
+  const n = (o: object | undefined) => (o ? Object.keys(o).length : 0);
+  return n(entry.session) + n(entry.prints) + ITEM_LISTS.reduce((s, l) => s + n(entry.items?.[l]), 0);
+}
+
+/** The document with one branch price set (a number) or removed (undefined → follows the base price). Empty parts are dropped. */
+function withOverride(doc: PricingConfig, branchId: string, p: PricePath, value: number | undefined): PricingConfig {
+  const all = { ...(doc.branchPrices || {}) };
+  const entry: BranchPriceOverride = { ...(all[branchId] || {}) };
+  const setIn = <T extends Record<string, number>>(obj: T | undefined, key: string): T | undefined => {
+    const next = { ...(obj || {}) } as Record<string, number>;
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+    return Object.keys(next).length ? (next as T) : undefined;
+  };
+  if (p.kind === "session") entry.session = setIn(entry.session as Record<string, number>, p.key);
+  else if (p.kind === "prints") entry.prints = setIn(entry.prints as Record<string, number>, p.key);
+  else {
+    const items = { ...(entry.items || {}) };
+    items[p.list] = setIn(items[p.list], p.id);
+    if (!items[p.list]) delete items[p.list];
+    entry.items = Object.keys(items).length ? items : undefined;
+  }
+  (["session", "prints", "items"] as const).forEach((k) => entry[k] === undefined && delete entry[k]);
+  if (Object.keys(entry).length) all[branchId] = entry;
+  else delete all[branchId];
+  const next = { ...doc, branchPrices: all };
+  if (!Object.keys(all).length) delete next.branchPrices;
+  return next;
+}
+
+function withBaseValue(doc: PricingConfig, p: PricePath, value: number): PricingConfig {
+  if (p.kind === "session") return { ...doc, session: { ...doc.session, [p.key]: value } };
+  if (p.kind === "prints") return { ...doc, prints: { ...doc.prints, [p.key]: value } };
+  return { ...doc, [p.list]: (doc[p.list] as { id: string }[]).map((i) => (i.id === p.id ? { ...i, price: value } : i)) };
+}
+
+const inputBase =
+  "w-full border focus:border-[var(--admin-focus,#c0d0e7)] outline-none transition-colors font-mono text-[var(--admin-text,#f4f4f5)] disabled:bg-[var(--admin-canvas,#111114)] disabled:text-[var(--admin-muted,#92989d)]";
+const borderFor = (special: boolean) => (special ? "border-[#c0d0e7] bg-[#c0d0e7]/[0.06]" : "border-[var(--admin-border,#2a2d2f)]");
 
 export function AdminPricingPage() {
   usePageTitle("Harga & Paket Studio");
 
-  const {
-    pricing,
-    setPricing,
-    savePricing,
-    resetPricing,
-    formatPrice,
-    saving,
-  } = usePricing();
+  const { savePricing, resetPricing, fetchPricingDocument, formatPrice, saving } = usePricing();
 
+  const [doc, setDoc] = useState<PricingConfig | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [branches, setBranches] = useState<BranchInfo[]>([]);
+  const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
+  // "" = harga dasar (semua cabang); otherwise the branch whose own prices are edited.
+  const [scope, setScope] = useState<string>("");
+  const [dirty, setDirty] = useState(false);
   const [activeTab, setActiveTab] = useState<"session" | "prints" | "addons" | "variants">("session");
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [modalConfig, setModalConfig] = useState<{
@@ -37,34 +102,85 @@ export function AdminPricingPage() {
     description: "",
   });
 
+  const loadDoc = async () => {
+    try {
+      setDoc(await fetchPricingDocument());
+      setDirty(false);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  useEffect(() => {
+    loadDoc();
+    (async () => {
+      try {
+        const res = await fetch(`${API}/api/branches`);
+        const body = await res.json();
+        if (res.ok && body.success) {
+          setBranches((body.branches || []).map((b: BranchInfo) => ({ id: b.id, name: b.name })));
+          setActiveBranchId(body.activeBranchId || null);
+        }
+      } catch {
+        // No branch list: only the base prices can be edited.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const branchName = (id: string) => branches.find((b) => b.id === id)?.name || id;
+  const scopeName = scope ? branchName(scope) : "";
+  const scopeEntry = scope ? doc?.branchPrices?.[scope] : undefined;
+  const scopeCount = countOverrides(scopeEntry);
+
   const handleSave = async () => {
-    const result = await savePricing();
+    if (!doc) return;
+    const result = await savePricing(doc);
     if (result.success) {
+      if (result.pricing) setDoc({ ...doc, ...result.pricing, branchPrices: result.pricing.branchPrices });
+      setDirty(false);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
-
-      if (!result.serverSynced) {
-        notify.warning("Pengaturan Tersimpan di Browser", "Perubahan harga sudah langsung aktif di Kiosk. Namun terminal 'node server.js' perlu di-restart agar data tersimpan permanen ke file disk server.");
-      } else {
-        notify.success("Harga & Paket Tersimpan");
-      }
+      notify.success("Harga & Paket Tersimpan");
     } else {
-      notify.error("Gagal Menyimpan Harga", "Periksa koneksi ke server lalu coba lagi.");
+      notify.error("Gagal Menyimpan Harga", result.error || "Periksa koneksi ke server lalu coba lagi.");
     }
   };
 
   const handleOpenResetModal = () => {
+    if (scope) {
+      setModalConfig({
+        isOpen: true,
+        title: `Samakan ${scopeName} dengan Harga Dasar?`,
+        category: "Harga Khusus Cabang",
+        description: `${scopeCount} harga khusus ${scopeName} dihapus sehingga cabang ini kembali memakai harga dasar. Perubahan berlaku setelah Anda menekan Simpan Perubahan.`,
+        confirmText: "Ya, Samakan",
+        cancelText: "Batal",
+        variant: "warning",
+        onConfirm: () => {
+          if (!doc) return;
+          const next = { ...doc, branchPrices: { ...(doc.branchPrices || {}) } };
+          delete next.branchPrices[scope];
+          if (!Object.keys(next.branchPrices).length) delete next.branchPrices;
+          setDoc(next);
+          setDirty(true);
+        },
+      });
+      return;
+    }
     setModalConfig({
       isOpen: true,
       title: "Kembalikan ke Harga Default?",
       category: "Konfirmasi Reset Harga",
-      description: "Semua pengaturan harga sesi dasar, cetak foto, add-ons, dan varian produk akan dikembalikan ke nilai awal sistem. Tindakan ini tidak dapat dibatalkan.",
+      description: "Semua pengaturan harga sesi dasar, cetak foto, add-ons, varian produk, dan harga khusus setiap cabang akan dikembalikan ke nilai awal sistem. Tindakan ini tidak dapat dibatalkan.",
       confirmText: "Ya, Reset Bawaan",
       cancelText: "Batal",
       isDangerous: true,
       variant: "danger",
       onConfirm: async () => {
         await resetPricing();
+        await loadDoc();
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 2500);
         notify.success("Harga Dikembalikan ke Bawaan");
@@ -72,46 +188,136 @@ export function AdminPricingPage() {
     });
   };
 
-  const updateSessionPricing = (key: keyof typeof pricing.session, value: number) => {
-    setPricing((prev) => ({
-      ...prev,
-      session: {
-        ...prev.session,
-        [key]: Math.max(0, Number(value) || 0),
-      },
-    }));
+  if (!doc) {
+    return (
+      <AdminLayout>
+        <div className="w-full px-5 pb-8 pt-3 lg:px-[34px]">
+          <p className="text-[13px] text-[var(--admin-muted,#92989d)] py-10">{loadError ? `Harga tidak dapat dimuat: ${loadError}` : "Memuat harga…"}</p>
+        </div>
+      </AdminLayout>
+    );
+  }
+
+  // ── Price helpers for the current scope ──
+  const baseOf = (p: PricePath) => baseValueOf(doc, p);
+  const overrideFor = (p: PricePath) => (scope ? overrideOf(scopeEntry, p) : undefined);
+  const valueOf = (p: PricePath) => overrideFor(p) ?? baseOf(p);
+  const isSpecial = (p: PricePath) => overrideFor(p) !== undefined;
+  const setPrice = (p: PricePath, raw: number) => {
+    const value = Math.max(p.kind === "session" && p.key === "includedPeople" ? 1 : 0, Math.round(Number(raw) || 0));
+    // In a branch, the same price as the base simply follows the base price again.
+    setDoc(scope ? withOverride(doc, scope, p, value === baseOf(p) ? undefined : value) : withBaseValue(doc, p, value));
+    setDirty(true);
+  };
+  const followBase = (p: PricePath) => {
+    setDoc(withOverride(doc, scope, p, undefined));
+    setDirty(true);
+  };
+  const shown = (p: PricePath) => (p.kind === "session" && p.key === "includedPeople" ? `${baseOf(p)} orang` : formatPrice(baseOf(p)));
+
+  /** Under each price: in a branch, whether it follows the base price; in the base, which branches charge differently. */
+  const hint = (p: PricePath) => {
+    if (scope) {
+      return isSpecial(p) ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-[1.5]">
+          <span className="rounded-full bg-[#c0d0e7] px-2 py-0.5 font-medium text-[#111b23]">Khusus {scopeName}</span>
+          <button type="button" onClick={() => followBase(p)} className="text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)] underline-offset-2 hover:text-[var(--admin-text,#f4f4f5)] hover:underline cursor-pointer">
+            Ikuti harga dasar ({shown(p)})
+          </button>
+        </div>
+      ) : (
+        <p className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">Mengikuti harga dasar</p>
+      );
+    }
+    const others = Object.entries(doc.branchPrices || {})
+      .map(([id, entry]) => ({ id, value: overrideOf(entry, p) }))
+      .filter((o): o is { id: string; value: number } => o.value !== undefined);
+    if (!others.length) return null;
+    return (
+      <p className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">
+        Harga khusus: {others.map((o) => `${branchName(o.id)} ${p.kind === "session" && p.key === "includedPeople" ? `${o.value} orang` : formatPrice(o.value)}`).join(" · ")}
+      </p>
+    );
   };
 
-  const updatePrintsPricing = (key: keyof typeof pricing.prints, value: number) => {
-    setPricing((prev) => ({
-      ...prev,
-      prints: {
-        ...prev.prints,
-        [key]: Math.max(0, Number(value) || 0),
-      },
-    }));
+  const moneyInput = ({ p, step, compact = false, disabled = false, label }: { p: PricePath; step: number; compact?: boolean; disabled?: boolean; label: string }) => (
+    <div>
+      <div className="relative">
+        <span className={`absolute text-[12px] text-[var(--admin-muted,#92989d)] font-medium ${compact ? "left-2.5 top-1.5" : "left-3.5 top-2.5"}`}>Rp</span>
+        <input
+          type="number"
+          min={0}
+          step={step}
+          aria-label={label}
+          value={valueOf(p)}
+          disabled={disabled}
+          onChange={(e) => setPrice(p, Number(e.target.value))}
+          className={`${inputBase} ${borderFor(isSpecial(p))} ${compact ? "rounded-[6px] pl-8 pr-2.5 py-1 text-[12px]" : "rounded-lg pl-10 pr-3.5 py-2 text-[13px]"}`}
+        />
+      </div>
+      {hint(p)}
+    </div>
+  );
+
+  const toggleTitle = scope ? "Aktif/nonaktif berlaku untuk semua cabang. Ubah di Harga dasar." : undefined;
+  const setEnabled = (list: PricingItemList, id: string, enabled: boolean) => {
+    setDoc({ ...doc, [list]: (doc[list] as { id: string }[]).map((i) => (i.id === id ? { ...i, enabled } : i)) });
+    setDirty(true);
   };
 
-  const updateAddonItem = (id: string, updates: Partial<AddonItemPricing>) => {
-    setPricing((prev) => ({
-      ...prev,
-      addons: prev.addons.map((a) => (a.id === id ? { ...a, ...updates } : a)),
-    }));
-  };
+  const includedPath: PricePath = { kind: "session", key: "includedPeople" };
+  const includedOptions = Array.from(new Set([1, 2, 3, 4, valueOf(includedPath)])).sort((a, b) => a - b);
+  const includedLabel = (n: number) => ({ 1: "1 Orang (Paket Solo)", 2: "2 Orang (Paket Standar / Couple)", 4: "4 Orang (Paket Grup)" } as Record<number, string>)[n] || `${n} Orang`;
 
-  const updateKeychainItem = (id: string, updates: Partial<VariantPricing>) => {
-    setPricing((prev) => ({
-      ...prev,
-      keychains: prev.keychains.map((k) => (k.id === id ? { ...k, ...updates } : k)),
-    }));
-  };
+  const sessionRows: { key: SessionKey; title: string; desc: string; step: number }[] = [
+    { key: "basePrice", title: "Harga Paket Dasar", desc: "Biaya awal sesi foto sebelum tambahan orang atau cetak ekstra.", step: 5000 },
+    { key: "includedPeople", title: "Kuota Pengunjung Termasuk", desc: "Batas jumlah orang yang tercakup dalam harga paket dasar tanpa biaya tambahan.", step: 1 },
+    { key: "extraPersonPrice", title: "Biaya Tambahan per Orang", desc: "Tarif yang dikenakan untuk setiap orang tambahan di atas kuota paket dasar.", step: 5000 },
+    { key: "softcopyCharge", title: "Biaya Softcopy Google Drive (Tanpa Story IG)", desc: "Dikenakan kepada customer yang memilih tidak mengunggah Story Instagram saat mengklaim link foto.", step: 5000 },
+  ];
+  const printRows: { key: PrintKey; title: string; desc: string; step: number }[] = [
+    { key: "print4rPrice", title: "Cetak Foto 4R Tambahan", desc: "Ukuran standar 4R (10 × 15 cm) untuk cetak foto atau photo strip ekstra.", step: 2500 },
+    { key: "printA4Price", title: "Cetak Foto A4 (10R)", desc: "Ukuran format besar A4 (21 × 29.7 cm) berkualitas tinggi.", step: 5000 },
+  ];
 
-  const updateIdCardItem = (id: string, updates: Partial<VariantPricing>) => {
-    setPricing((prev) => ({
-      ...prev,
-      idCards: prev.idCards.map((c) => (c.id === id ? { ...c, ...updates } : c)),
-    }));
-  };
+  const tabClass = (tab: typeof activeTab) =>
+    `rounded-full px-4 py-2 text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
+      activeTab === tab
+        ? "bg-[var(--admin-tab,#343638)] font-medium text-[var(--admin-text,#f4f4f5)]"
+        : "border-transparent text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"
+    }`;
+  const scopePill = (active: boolean) =>
+    `flex flex-col items-start rounded-2xl border px-4 py-2.5 text-left transition-colors cursor-pointer ${
+      active
+        ? "border-[#c0d0e7] bg-[#c0d0e7]/[0.08]"
+        : "border-[var(--admin-border,#2a2d2f)] hover:bg-[var(--admin-raised,#292b2f)]"
+    }`;
+
+  const variantCards = (list: "keychains" | "idCards", fallbackSubtitle: string) => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {doc[list].map((k) => (
+        <div
+          key={k.id}
+          className={`border rounded-2xl p-4 space-y-3 transition-all border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] ${k.enabled ? "" : "opacity-50"}`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] truncate">{k.name}</span>
+            <label className={`select-none ${scope ? "cursor-not-allowed" : "cursor-pointer"}`} title={toggleTitle}>
+              <input type="checkbox" checked={k.enabled} disabled={Boolean(scope)} onChange={(e) => setEnabled(list, k.id, e.target.checked)} className="sr-only peer" />
+              <div className="w-7 h-4 bg-[var(--admin-tab,#343638)] rounded-full peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#c0d0e7] relative" />
+            </label>
+          </div>
+
+          <p className="text-[12px] text-[var(--admin-muted,#92989d)]">{k.subtitle || fallbackSubtitle}</p>
+
+          <div>
+            <span className="text-[12px] tracking-[0.06em] text-[var(--admin-muted,#92989d)] uppercase font-medium block mb-1">Harga Satuan</span>
+            {moneyInput({ p: { kind: "item", list, id: k.id }, step: 5000, compact: true, disabled: !k.enabled, label: `Harga ${k.name} ${k.subtitle || ""}`.trim() })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <AdminLayout>
@@ -131,13 +337,14 @@ export function AdminPricingPage() {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            {dirty && !saving && <span className="text-[12px] text-[var(--admin-muted,#92989d)]">Belum disimpan</span>}
             <button
               type="button"
               onClick={handleOpenResetModal}
-              disabled={saving}
-              className="px-4 py-2 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] rounded-full text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-40"
+              disabled={saving || (Boolean(scope) && scopeCount === 0)}
+              className="px-4 py-2 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] rounded-full text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Reset Bawaan
+              {scope ? "Samakan dengan Harga Dasar" : "Reset Bawaan"}
             </button>
             <button
               type="button"
@@ -150,60 +357,52 @@ export function AdminPricingPage() {
           </div>
         </div>
 
-        {/* ── Minimal Tabs (No Icons, No Loud Badges) ── */}
-        <div className="flex  border-[var(--admin-border,#2a2d2f)] gap-8">
-          <button
-            type="button"
-            onClick={() => setActiveTab("session")}
-            className={`rounded-full px-4 py-2 text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === "session"
-                ? "bg-[var(--admin-tab,#343638)] font-medium text-[var(--admin-text,#f4f4f5)]"
-                : "border-transparent text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"
-            }`}
-          >
-            Sesi Foto Dasar
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("prints")}
-            className={`rounded-full px-4 py-2 text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === "prints"
-                ? "bg-[var(--admin-tab,#343638)] font-medium text-[var(--admin-text,#f4f4f5)]"
-                : "border-transparent text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"
-            }`}
-          >
-            Cetak Tambahan
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("addons")}
-            className={`rounded-full px-4 py-2 text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === "addons"
-                ? "bg-[var(--admin-tab,#343638)] font-medium text-[var(--admin-text,#f4f4f5)]"
-                : "border-transparent text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"
-            }`}
-          >
-            Katalog Add-Ons
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("variants")}
-            className={`rounded-full px-4 py-2 text-[13px] transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === "variants"
-                ? "bg-[var(--admin-tab,#343638)] font-medium text-[var(--admin-text,#f4f4f5)]"
-                : "border-transparent text-[var(--admin-muted,#92989d)] hover:text-[var(--admin-text,#f4f4f5)]"
-            }`}
-          >
-            Varian Produk
-          </button>
+        {/* ── Harga berlaku untuk: dasar atau satu cabang ── */}
+        <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-5 sm:p-6 space-y-4">
+          <div>
+            <p className="text-[12px] tracking-[0.14em] text-[var(--admin-muted,#92989d)] uppercase font-medium">Harga berlaku untuk</p>
+            <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1 max-w-3xl">
+              {scope
+                ? `Harga khusus ${scopeName}. Harga yang diubah di sini hanya berlaku di kiosk cabang ${scopeName}; harga lain tetap mengikuti harga dasar. Isi sama dengan harga dasar untuk kembali mengikutinya.`
+                : branches.length
+                  ? "Harga dasar dipakai semua cabang. Pilih cabang untuk memberi harga berbeda di cabang itu saja."
+                  : "Harga dasar dipakai semua kiosk. Tambah cabang di menu Cabang untuk memberi harga berbeda per cabang."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <button type="button" onClick={() => setScope("")} className={scopePill(scope === "")} aria-pressed={scope === ""}>
+              <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Harga dasar</span>
+              <span className="text-[11px] text-[var(--admin-muted,#92989d)]">Semua cabang</span>
+            </button>
+            {branches.map((b) => {
+              const count = countOverrides(doc.branchPrices?.[b.id]);
+              return (
+                <button key={b.id} type="button" onClick={() => setScope(b.id)} className={scopePill(scope === b.id)} aria-pressed={scope === b.id}>
+                  <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">
+                    {b.name}
+                    {b.id === activeBranchId && <span className="ml-1.5 text-[11px] font-normal text-[var(--admin-muted,#92989d)]">· komputer ini</span>}
+                  </span>
+                  <span className="text-[11px] text-[var(--admin-muted,#92989d)]">{count ? `${count} harga khusus` : "Mengikuti harga dasar"}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* ── TAB 1: SESI FOTO DASAR (Linear / Stripe Spacious Setting Rows) ── */}
+        {/* ── Minimal Tabs (No Icons, No Loud Badges) ── */}
+        <div className="flex  border-[var(--admin-border,#2a2d2f)] gap-8">
+          <button type="button" onClick={() => setActiveTab("session")} className={tabClass("session")}>Sesi Foto Dasar</button>
+          <button type="button" onClick={() => setActiveTab("prints")} className={tabClass("prints")}>Cetak Tambahan</button>
+          <button type="button" onClick={() => setActiveTab("addons")} className={tabClass("addons")}>Katalog Add-Ons</button>
+          <button type="button" onClick={() => setActiveTab("variants")} className={tabClass("variants")}>Varian Produk</button>
+        </div>
+
+        {/* ── TAB 1: SESI FOTO DASAR ── */}
         {activeTab === "session" && (
           <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-8">
             <div className="pb-4  border-[var(--admin-border,#2a2d2f)]">
               <h2 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
-                Tarif & Ketentuan Sesi Dasar
+                Tarif & Ketentuan Sesi Dasar{scope ? ` · ${scopeName}` : ""}
               </h2>
               <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
                 Kombinasi tarif ini digunakan mesin Kiosk untuk menghitung total belanja pengunjung secara otomatis.
@@ -211,101 +410,36 @@ export function AdminPricingPage() {
             </div>
 
             <div className="divide-y divide-[var(--admin-border,#2a2d2f)]">
-              {/* Row 1: Base Price */}
-              <div className="py-6 first:pt-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-7">
-                  <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                    Harga Paket Dasar
-                  </label>
-                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                    Biaya awal sesi foto sebelum tambahan orang atau cetak ekstra.
-                  </p>
-                </div>
-                <div className="md:col-span-5">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-2.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                    <input
-                      type="number"
-                      step={5000}
-                      value={pricing.session.basePrice}
-                      onChange={(e) => updateSessionPricing("basePrice", Number(e.target.value))}
-                      className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg pl-10 pr-3.5 py-2 text-[13px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors"
-                    />
+              {sessionRows.map((row) => {
+                const p: PricePath = { kind: "session", key: row.key };
+                return (
+                  <div key={row.key} className="py-6 first:pt-0 last:pb-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                    <div className="md:col-span-7">
+                      <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">{row.title}</label>
+                      <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">{row.desc}</p>
+                    </div>
+                    <div className="md:col-span-5">
+                      {row.key === "includedPeople" ? (
+                        <div>
+                          <select
+                            aria-label={row.title}
+                            value={valueOf(p)}
+                            onChange={(e) => setPrice(p, Number(e.target.value))}
+                            className={`w-full border ${borderFor(isSpecial(p))} focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg px-3.5 py-2 text-[13px] text-[var(--admin-text,#f4f4f5)] outline-none transition-colors bg-[var(--admin-canvas,#111114)] cursor-pointer`}
+                          >
+                            {includedOptions.map((n) => (
+                              <option key={n} value={n}>{includedLabel(n)}</option>
+                            ))}
+                          </select>
+                          {hint(p)}
+                        </div>
+                      ) : (
+                        moneyInput({ p, step: row.step, label: row.title })
+                      )}
+                    </div>
                   </div>
-                </div>
-              </div>
-
-              {/* Row 2: Included People */}
-              <div className="py-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-7">
-                  <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                    Kuota Pengunjung Termasuk
-                  </label>
-                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                    Batas jumlah orang yang tercakup dalam harga paket dasar tanpa biaya tambahan.
-                  </p>
-                </div>
-                <div className="md:col-span-5">
-                  <select
-                    value={pricing.session.includedPeople}
-                    onChange={(e) => updateSessionPricing("includedPeople", Number(e.target.value))}
-                    className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg px-3.5 py-2 text-[13px] text-[var(--admin-text,#f4f4f5)] outline-none transition-colors bg-[var(--admin-canvas,#111114)] cursor-pointer"
-                  >
-                    <option value={1}>1 Orang (Paket Solo)</option>
-                    <option value={2}>2 Orang (Paket Standar / Couple)</option>
-                    <option value={3}>3 Orang</option>
-                    <option value={4}>4 Orang (Paket Grup)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Row 3: Extra Person Price */}
-              <div className="py-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-7">
-                  <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                    Biaya Tambahan per Orang
-                  </label>
-                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                    Tarif yang dikenakan untuk setiap orang tambahan di atas kuota paket dasar.
-                  </p>
-                </div>
-                <div className="md:col-span-5">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-2.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                    <input
-                      type="number"
-                      step={5000}
-                      value={pricing.session.extraPersonPrice}
-                      onChange={(e) => updateSessionPricing("extraPersonPrice", Number(e.target.value))}
-                      className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg pl-10 pr-3.5 py-2 text-[13px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Row 4: Softcopy Fee */}
-              <div className="py-6 last:pb-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-7">
-                  <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                    Biaya Softcopy Google Drive (Tanpa Story IG)
-                  </label>
-                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                    Dikenakan kepada customer yang memilih tidak mengunggah Story Instagram saat mengklaim link foto.
-                  </p>
-                </div>
-                <div className="md:col-span-5">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-2.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                    <input
-                      type="number"
-                      step={5000}
-                      value={pricing.session.softcopyCharge}
-                      onChange={(e) => updateSessionPricing("softcopyCharge", Number(e.target.value))}
-                      className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg pl-10 pr-3.5 py-2 text-[13px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-              </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -315,7 +449,7 @@ export function AdminPricingPage() {
           <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-8">
             <div className="pb-4  border-[var(--admin-border,#2a2d2f)]">
               <h2 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
-                Tarif Cetak Foto Tambahan
+                Tarif Cetak Foto Tambahan{scope ? ` · ${scopeName}` : ""}
               </h2>
               <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
                 Tarif per lembar untuk setiap cetakan foto tambahan yang dipilih customer di Kiosk.
@@ -323,53 +457,17 @@ export function AdminPricingPage() {
             </div>
 
             <div className="divide-y divide-[var(--admin-border,#2a2d2f)]">
-              {/* Cetak 4R */}
-              <div className="py-6 first:pt-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-7">
-                  <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                    Cetak Foto 4R Tambahan
-                  </label>
-                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                    Ukuran standar 4R (10 × 15 cm) untuk cetak foto atau photo strip ekstra.
-                  </p>
-                </div>
-                <div className="md:col-span-5">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-2.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                    <input
-                      type="number"
-                      step={2500}
-                      value={pricing.prints.print4rPrice}
-                      onChange={(e) => updatePrintsPricing("print4rPrice", Number(e.target.value))}
-                      className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg pl-10 pr-3.5 py-2 text-[13px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors"
-                    />
+              {printRows.map((row) => (
+                <div key={row.key} className="py-6 first:pt-0 last:pb-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                  <div className="md:col-span-7">
+                    <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">{row.title}</label>
+                    <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">{row.desc}</p>
+                  </div>
+                  <div className="md:col-span-5">
+                    {moneyInput({ p: { kind: "prints", key: row.key }, step: row.step, label: row.title })}
                   </div>
                 </div>
-              </div>
-
-              {/* Cetak A4 / 10R */}
-              <div className="py-6 last:pb-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                <div className="md:col-span-7">
-                  <label className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                    Cetak Foto A4 (10R)
-                  </label>
-                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                    Ukuran format besar A4 (21 × 29.7 cm) berkualitas tinggi.
-                  </p>
-                </div>
-                <div className="md:col-span-5">
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-2.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                    <input
-                      type="number"
-                      step={5000}
-                      value={pricing.prints.printA4Price}
-                      onChange={(e) => updatePrintsPricing("printA4Price", Number(e.target.value))}
-                      className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg pl-10 pr-3.5 py-2 text-[13px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
         )}
@@ -380,59 +478,46 @@ export function AdminPricingPage() {
             <div className="pb-4  border-[var(--admin-border,#2a2d2f)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
-                  Katalog Add-Ons & Merchandise
+                  Katalog Add-Ons & Merchandise{scope ? ` · ${scopeName}` : ""}
                 </h2>
                 <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
-                  Atur harga jual per item dan matikan produk yang tidak tersedia di studio Anda.
+                  {scope
+                    ? "Atur harga jual per item untuk cabang ini. Produk aktif/nonaktif berlaku untuk semua cabang."
+                    : "Atur harga jual per item dan matikan produk yang tidak tersedia di studio Anda."}
                 </p>
               </div>
               <span className="text-[12px] text-[var(--admin-muted,#92989d)] shrink-0 font-normal">
-                {pricing.addons.filter((a) => a.enabled).length} dari {pricing.addons.length} item aktif
+                {doc.addons.filter((a) => a.enabled).length} dari {doc.addons.length} item aktif
               </span>
             </div>
 
             <div className="divide-y divide-[var(--admin-border,#2a2d2f)]">
-              {pricing.addons.map((addon) => (
+              {doc.addons.map((addon) => (
                 <div
                   key={addon.id}
-                  className={`py-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity ${
-                    addon.enabled ? "opacity-100" : "opacity-40"
-                  }`}
+                  className={`py-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity ${addon.enabled ? "opacity-100" : "opacity-40"}`}
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">
-                      {addon.title}
-                    </div>
-                    <div className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                      {addon.description || addon.id}
-                    </div>
+                    <div className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">{addon.title}</div>
+                    <div className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">{addon.description || addon.id}</div>
                   </div>
 
-                  <div className="flex items-center gap-6 shrink-0 self-end sm:self-auto">
-                    <div className="relative w-36">
-                      <span className="absolute left-3 top-2 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                      <input
-                        type="number"
-                        step={5000}
-                        value={addon.price}
-                        disabled={!addon.enabled}
-                        onChange={(e) => updateAddonItem(addon.id, { price: Number(e.target.value) })}
-                        className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg pl-9 pr-3 py-1.5 text-[13px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors disabled:bg-[var(--admin-canvas,#111114)] disabled:text-[var(--admin-muted,#92989d)]"
-                      />
+                  <div className="flex items-start gap-6 shrink-0 self-end sm:self-auto">
+                    <div className="w-44">
+                      {moneyInput({ p: { kind: "item", list: "addons", id: addon.id }, step: 5000, compact: true, disabled: !addon.enabled, label: `Harga ${addon.title}` })}
                     </div>
 
                     {/* Minimalist Switch Toggle */}
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <label className={`flex items-center gap-2 select-none pt-1 ${scope ? "cursor-not-allowed" : "cursor-pointer"}`} title={toggleTitle}>
                       <input
                         type="checkbox"
                         checked={addon.enabled}
-                        onChange={(e) => updateAddonItem(addon.id, { enabled: e.target.checked })}
+                        disabled={Boolean(scope)}
+                        onChange={(e) => setEnabled("addons", addon.id, e.target.checked)}
                         className="sr-only peer"
                       />
                       <div className="w-8 h-4.5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-[#c0d0e7] relative" />
-                      <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] w-14">
-                        {addon.enabled ? "Aktif" : "Nonaktif"}
-                      </span>
+                      <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] w-14">{addon.enabled ? "Aktif" : "Nonaktif"}</span>
                     </label>
                   </div>
                 </div>
@@ -444,128 +529,32 @@ export function AdminPricingPage() {
         {/* ── TAB 4: VARIAN GANTUNGAN KUNCI & ID CARD ── */}
         {activeTab === "variants" && (
           <div className="space-y-8">
-            {/* Varian Gantungan Kunci */}
             <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-6">
               <div className="pb-4  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
-                    Varian Gantungan Kunci
+                    Varian Gantungan Kunci{scope ? ` · ${scopeName}` : ""}
                   </h3>
                   <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
                     Atur harga dan tipe frame gantungan kunci yang dapat dipilih pengunjung.
                   </p>
                 </div>
-                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">
-                  {pricing.keychains.filter((k) => k.enabled).length} aktif
-                </span>
+                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.keychains.filter((k) => k.enabled).length} aktif</span>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {pricing.keychains.map((k) => (
-                  <div
-                    key={k.id}
-                    className={`border rounded-2xl p-4 space-y-3 transition-all ${
-                      k.enabled
-                        ? "border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)]"
-                        : "border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] opacity-50"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] truncate">{k.name}</span>
-                      <label className="cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={k.enabled}
-                          onChange={(e) => updateKeychainItem(k.id, { enabled: e.target.checked })}
-                          className="sr-only peer"
-                        />
-                        <div className="w-7 h-4 bg-[var(--admin-tab,#343638)] rounded-full peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#c0d0e7] relative" />
-                      </label>
-                    </div>
-
-                    <p className="text-[12px] text-[var(--admin-muted,#92989d)]">{k.subtitle || "Full Foto"}</p>
-
-                    <div>
-                      <span className="text-[12px] tracking-[0.06em] text-[var(--admin-muted,#92989d)] uppercase font-medium block mb-1">
-                        Harga Satuan
-                      </span>
-                      <div className="relative">
-                        <span className="absolute left-2.5 top-1.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                        <input
-                          type="number"
-                          step={5000}
-                          value={k.price}
-                          disabled={!k.enabled}
-                          onChange={(e) => updateKeychainItem(k.id, { price: Number(e.target.value) })}
-                          className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-[6px] pl-8 pr-2.5 py-1 text-[12px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors disabled:bg-[var(--admin-canvas,#111114)]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {variantCards("keychains", "Full Foto")}
             </div>
 
-            {/* Varian ID Card */}
             <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-6">
               <div className="pb-4  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
-                    Varian ID Card Custom
+                    Varian ID Card Custom{scope ? ` · ${scopeName}` : ""}
                   </h3>
-                  <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
-                    Atur harga dan layout orientasi kartu ID custom.
-                  </p>
+                  <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">Atur harga dan layout orientasi kartu ID custom.</p>
                 </div>
-                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">
-                  {pricing.idCards.filter((c) => c.enabled).length} aktif
-                </span>
+                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.idCards.filter((c) => c.enabled).length} aktif</span>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {pricing.idCards.map((c) => (
-                  <div
-                    key={c.id}
-                    className={`border rounded-2xl p-4 space-y-3 transition-all ${
-                      c.enabled
-                        ? "border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)]"
-                        : "border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] opacity-50"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] truncate">{c.name}</span>
-                      <label className="cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={c.enabled}
-                          onChange={(e) => updateIdCardItem(c.id, { enabled: e.target.checked })}
-                          className="sr-only peer"
-                        />
-                        <div className="w-7 h-4 bg-[var(--admin-tab,#343638)] rounded-full peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#c0d0e7] relative" />
-                      </label>
-                    </div>
-
-                    <p className="text-[12px] text-[var(--admin-muted,#92989d)]">{c.subtitle || "Custom ID Card"}</p>
-
-                    <div>
-                      <span className="text-[12px] tracking-[0.06em] text-[var(--admin-muted,#92989d)] uppercase font-medium block mb-1">
-                        Harga Satuan
-                      </span>
-                      <div className="relative">
-                        <span className="absolute left-2.5 top-1.5 text-[12px] text-[var(--admin-muted,#92989d)] font-medium">Rp</span>
-                        <input
-                          type="number"
-                          step={5000}
-                          value={c.price}
-                          disabled={!c.enabled}
-                          onChange={(e) => updateIdCardItem(c.id, { price: Number(e.target.value) })}
-                          className="w-full border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-[6px] pl-8 pr-2.5 py-1 text-[12px] font-mono text-[var(--admin-text,#f4f4f5)] outline-none transition-colors disabled:bg-[var(--admin-canvas,#111114)]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {variantCards("idCards", "Custom ID Card")}
             </div>
           </div>
         )}

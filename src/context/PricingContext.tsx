@@ -5,12 +5,18 @@ import { DEFAULT_PRICING, PricingConfig } from "../types/pricing";
 export interface SavePricingResult {
   success: boolean;
   serverSynced: boolean;
+  error?: string;
+  pricing?: PricingConfig;
 }
 
 interface PricingContextType {
+  /** Prices this computer charges (its branch's prices on top of the base prices). */
   pricing: PricingConfig;
   setPricing: React.Dispatch<React.SetStateAction<PricingConfig>>;
-  savePricing: (customConfig?: PricingConfig) => Promise<SavePricingResult>;
+  /** Saves the whole pricing document (Admin → Harga & Paket). */
+  savePricing: (doc: PricingConfig) => Promise<SavePricingResult>;
+  /** The whole pricing document: base prices + branchPrices (Admin → Harga & Paket). */
+  fetchPricingDocument: () => Promise<PricingConfig>;
   resetPricing: () => Promise<boolean>;
   refreshPricing: () => Promise<void>;
   formatPrice: (amount: number) => string;
@@ -59,52 +65,42 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
     fetchPricing();
   }, []);
 
-  const savePricing = async (customConfig?: PricingConfig): Promise<SavePricingResult> => {
-    const toSave = customConfig || pricing;
-    // 1. Simpan selalu ke localStorage terlebih dahulu (jaminan instan & offline-safe)
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(toSave));
-    } catch {}
-    setPricing(toSave);
-
-    // 2. Sinkronkan ke server backend
-    let serverSynced = false;
+  // Saves the whole pricing document (base prices + branchPrices, from fetchPricingDocument), then
+  // reloads the prices this computer charges.
+  const savePricing = async (doc: PricingConfig): Promise<SavePricingResult> => {
     try {
       setSaving(true);
+      const { activeBranch: _activeBranch, ...body } = doc;
       const res = await fetch(`${API}/api/pricing`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toSave),
+        body: JSON.stringify(body),
       });
-
-      if (res.ok) {
-        serverSynced = true;
-      } else {
-        console.warn(
-          `[Pricing] Backend mengembalikan status ${res.status}. Data tersimpan di browser storage. Restart 'node server.js' di terminal agar sync ke disk.`
-        );
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, serverSynced: false, error: data.error || `Server menjawab HTTP ${res.status}.` };
+      await fetchPricing();
+      return { success: true, serverSynced: true, pricing: data.pricing };
     } catch (err) {
-      console.warn("[Pricing] Backend offline / belum terhubung. Data tetap aman di browser storage:", err);
+      return { success: false, serverSynced: false, error: err instanceof Error ? err.message : String(err) };
     } finally {
       setSaving(false);
     }
+  };
 
-    return { success: true, serverSynced };
+  const fetchPricingDocument = async (): Promise<PricingConfig> => {
+    const res = await fetch(`${API}/api/pricing?base=1`);
+    if (!res.ok) throw new Error(`Harga tidak dapat dimuat (HTTP ${res.status}).`);
+    return { ...DEFAULT_PRICING, ...(await res.json()) };
   };
 
   const resetPricing = async (): Promise<boolean> => {
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(DEFAULT_PRICING));
-    } catch {}
-    setPricing(DEFAULT_PRICING);
-
-    try {
       setSaving(true);
-      await fetch(`${API}/api/pricing/reset`, { method: "POST" });
-      return true;
+      const res = await fetch(`${API}/api/pricing/reset`, { method: "POST" });
+      await fetchPricing();
+      return res.ok;
     } catch {
-      return true;
+      return false;
     } finally {
       setSaving(false);
     }
@@ -129,6 +125,7 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
         setPricing,
         savePricing,
         resetPricing,
+        fetchPricingDocument,
         refreshPricing: fetchPricing,
         formatPrice,
         loading,
