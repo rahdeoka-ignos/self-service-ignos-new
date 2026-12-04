@@ -3,7 +3,7 @@
   "productName": "Pocip Kiosk",
   "description": "Pocip self-service photo booth kiosk",
   "private": true,
-  "version": "1.0.13",
+  "version": "1.0.14",
   "type": "module",
   "main": "electron/main.cjs",
   "pocip": {
