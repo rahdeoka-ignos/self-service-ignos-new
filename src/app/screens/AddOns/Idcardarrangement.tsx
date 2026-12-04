@@ -1,4 +1,4 @@
-import { notifyPrintError } from "../../../utils/api";
+import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BrutalistCard } from "../../components/BrutalistCard";
@@ -68,6 +68,8 @@ export function IdCardArrangement() {
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
+  // Files saved but not printed (no printer profile / printer offline): staff print them later.
+  const [printPending, setPrintPending] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [countdown, setCountdown] = useState(10);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -198,16 +200,21 @@ export function IdCardArrangement() {
   const handlePrint = async () => {
     try {
       setPrinting(true);
+      let allSent = true;
       for (const slot of slots) {
-        await generatePrintIdCard(filledSlots[slot.globalIndex], {
+        const sent = await printOrKeep(() => generatePrintIdCard(filledSlots[slot.globalIndex], {
           transform: transforms[slot.globalIndex],
           uiSlotW: uiSlotSize?.w,
           uiSlotH: uiSlotSize?.h,
           orientation: slot.orientation,
           cardId: slot.orderId,
           fields: cardFields[slot.globalIndex], // ← tambah ini
-        });
+        }));
+        if (!sent) allSent = false;
       }
+      // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
+      if (!allSent) await waitForPrintNoticeClosed();
+      setPrintPending(!allSent);
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
@@ -927,9 +934,11 @@ export function IdCardArrangement() {
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div data-kiosk-ui="dialog" className="bg-white p-6 rounded-xl border-4 border-black max-w-md w-full text-center">
             <div className="text-6xl mb-4">🎉</div>
-            <h2 className="text-3xl font-bold mb-2">Berhasil!</h2>
+            <h2 className="text-3xl font-bold mb-2">{printPending ? "Foto Tersimpan" : "Berhasil!"}</h2>
             <p className="text-xl text-gray-600 mb-6">
-              Foto ID card berhasil disimpan dan siap diproses.
+              {printPending
+                ? "Foto ID card kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak."
+                : "Foto ID card berhasil disimpan dan siap diproses."}
             </p>
             <div className="flex items-center justify-center mb-6">
               <div className="relative w-20 h-20">

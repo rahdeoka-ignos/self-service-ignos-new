@@ -340,3 +340,36 @@ test("frontend API sends admin credentials and rejects failed print uploads", as
   assert.equal(calls[0].credentials, "include");
   assert.equal(events[0].type, "ignos-print-error");
 });
+
+test("a print the server saved but could not send lets the session go on after the pop-up", async () => {
+  const source = fs.readFileSync(new URL("../src/utils/api.ts", import.meta.url), "utf8");
+  const compiled = await transform(source, { loader: "ts", format: "cjs" });
+  const events = [], listeners = {};
+  const ctx = { module: { exports: {} }, Headers, URL,
+    sessionStorage: { getItem: () => null },
+    window: {
+      location: { href: "http://localhost:5173", hostname: "localhost" },
+      dispatchEvent: (e) => { events.push(e); (listeners[e.type] || []).forEach((fn) => fn(e)); },
+      addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
+    },
+    Event, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    fetch: async () => ({ ok: false, status: 502, json: async () => ({ saved: true, error: "File tersimpan, tetapi pengiriman ke printer gagal: Profil printer untuk 4r belum dikonfigurasi." }) }),
+  };
+  vm.runInNewContext(compiled.code, ctx);
+  const api = ctx.module.exports;
+  const save = () => api.apiFetch("http://localhost:5000/api/save-print?printProfile=4r", { method: "POST" });
+  assert.equal(await api.printOrKeep(save), false); // not thrown: the arrangement screen keeps going
+  assert.equal(events[0].type, "ignos-print-error"); // and the customer still sees why
+  assert.match(events[0].detail, /belum dikonfigurasi/);
+  let closed = false;
+  const waiting = api.waitForPrintNoticeClosed().then(() => { closed = true; });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(closed, false);
+  api.printNoticeClosed();
+  await waiting;
+  assert.equal(closed, true);
+  await api.waitForPrintNoticeClosed(); // nothing open: resolves at once
+  // A file the server did not keep still stops the session.
+  ctx.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: "File cetak wajib dikirim." }) });
+  await assert.rejects(api.printOrKeep(save), /wajib dikirim/);
+});

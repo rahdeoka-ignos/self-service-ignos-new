@@ -1,4 +1,4 @@
-import { notifyPrintError } from "../../../utils/api";
+import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BrutalistCard } from "../../components/BrutalistCard";
@@ -67,6 +67,8 @@ export function KeychainArrangement() {
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
+  // Files saved but not printed (no printer profile / printer offline): staff print them later.
+  const [printPending, setPrintPending] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [countdown, setCountdown] = useState(10);
 
@@ -170,24 +172,30 @@ export function KeychainArrangement() {
   const handlePrint = async () => {
     try {
       setPrinting(true);
+      let allSent = true;
       // Kotak plastik (bolak-balik): all keychains of this order as pairs on 4R sheets, 5 per sheet.
       const kotakPlastik = slots.filter((s) => s.orderId === "kotak-plastik" && filledSlots[s.globalIndex]);
       if (kotakPlastik.length > 0) {
-        await printKotakPlastikSheets(
+        const sent = await printOrKeep(() => printKotakPlastikSheets(
           kotakPlastik.map((s) => ({ photoUrl: filledSlots[s.globalIndex], transform: transforms[s.globalIndex] })),
           { uiSlotW: uiSlotSize?.w, uiSlotH: (uiSlotSize?.h ?? 0) * 0.92, label: keychainLabel }, // photo area: 92% of the slot, above the name strip
-        );
+        ));
+        if (!sent) allSent = false;
       }
       for (const slot of slots) {
         if (!filledSlots[slot.globalIndex] || slot.orderId === "kotak-plastik") continue;
         const effectiveSlotH = uiSlotSize?.h;
-        await generatePrintKeychain(filledSlots[slot.globalIndex], {
+        const sent = await printOrKeep(() => generatePrintKeychain(filledSlots[slot.globalIndex], {
           transform: transforms[slot.globalIndex],
           uiSlotW: uiSlotSize?.w,
           uiSlotH: effectiveSlotH,
           keychainType: slot.orderId,
-        });
+        }));
+        if (!sent) allSent = false;
       }
+      // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
+      if (!allSent) await waitForPrintNoticeClosed();
+      setPrintPending(!allSent);
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
@@ -654,9 +662,11 @@ export function KeychainArrangement() {
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div data-kiosk-ui="dialog" className="bg-white p-6 rounded-xl border-4 border-black max-w-md w-full text-center">
             <div className="text-6xl mb-4">🎉</div>
-            <h2 className="text-3xl font-bold mb-2">Berhasil!</h2>
+            <h2 className="text-3xl font-bold mb-2">{printPending ? "Foto Tersimpan" : "Berhasil!"}</h2>
             <p className="text-xl text-gray-600 mb-6">
-              Foto gantungan kunci berhasil disimpan dan siap diproses.
+              {printPending
+                ? "Foto gantungan kunci kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak."
+                : "Foto gantungan kunci berhasil disimpan dan siap diproses."}
             </p>
             <div className="flex items-center justify-center mb-6">
               <div className="relative w-20 h-20">

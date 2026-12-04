@@ -1,5 +1,5 @@
 import { notify } from "../../utils/notify";
-import { notifyPrintError } from "../../utils/api";
+import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../utils/api";
 import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BrutalistCard } from "../components/BrutalistCard";
@@ -28,6 +28,8 @@ export function PhotoArrangementA4() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
+  // Files saved but not printed (no printer profile / printer offline): staff print them later.
+  const [printPending, setPrintPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [countdown, setCountdown] = useState(5);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -131,14 +133,19 @@ export function PhotoArrangementA4() {
   const handlePrint = async () => {
     try {
       setPrinting(true);
+      let allSent = true;
       for (let i = 0; i < peopleCount; i++) {
         if (!filledSlots[i]) continue;
-        await generatePrintA4(filledSlots[i], {
+        const sent = await printOrKeep(() => generatePrintA4(filledSlots[i], {
           transform: transforms[i],
           uiSlotW: uiSlotSize?.w,
           uiSlotH: uiSlotSize?.h,
-        });
+        }));
+        if (!sent) allSent = false;
       }
+      // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
+      if (!allSent) await waitForPrintNoticeClosed();
+      setPrintPending(!allSent);
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
@@ -457,9 +464,11 @@ export function PhotoArrangementA4() {
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div data-kiosk-ui="dialog" className="bg-white p-6 rounded-xl border-4 border-black max-w-md w-full text-center">
             <div className="text-6xl mb-4">🎉</div>
-            <h2 className="text-3xl font-bold mb-2">Dikirim ke Printer</h2>
+            <h2 className="text-3xl font-bold mb-2">{printPending ? "Foto Tersimpan" : "Dikirim ke Printer"}</h2>
             <p className="text-xl text-gray-600 mb-6">
-              Foto A4 berhasil disimpan dan siap dicetak.
+              {printPending
+                ? "Foto A4 kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak."
+                : "Foto A4 berhasil disimpan dan siap dicetak."}
             </p>
             <div className="flex items-center justify-center mb-6">
               <div className="relative w-20 h-20">

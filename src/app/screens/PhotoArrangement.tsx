@@ -1,5 +1,5 @@
 import { notify } from "../../utils/notify";
-import { notifyPrintError } from "../../utils/api";
+import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../utils/api";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { BrutalistCard } from "../components/BrutalistCard";
@@ -156,6 +156,8 @@ export function PhotoArrangement() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printed, setPrinted] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
+  // Files saved but not printed (no printer profile / printer offline): staff print them later.
+  const [printPending, setPrintPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
   const [previewPhotoOpen, setPreviewPhotoOpen] = useState(false);
@@ -459,6 +461,7 @@ export function PhotoArrangement() {
   const handlePrint = async () => {
     try {
       setPrinting(true);
+      let allSent = true;
       for (let i = 0; i < templates.length; i++) {
         const slotSize = uiSlotSizes[i] || { w: 0, h: 0 };
 
@@ -472,7 +475,7 @@ export function PhotoArrangement() {
 
         const copies = getTemplateCopies(i);
 
-        await generatePrint(filledSlots[i], {
+        const sent = await printOrKeep(() => generatePrint(filledSlots[i], {
           layout: templates[i].layout,
           background: templates[i].background,
           frameOverlay: templates[i].overlay,
@@ -486,8 +489,12 @@ export function PhotoArrangement() {
           printLabel,
           customSlots: templates[i].customSlots ?? undefined,
           copies,
-        });
+        }));
+        if (!sent) allSent = false;
       }
+      // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
+      if (!allSent) await waitForPrintNoticeClosed();
+      setPrintPending(!allSent);
       setPrinted(true);
       setSuccessOpen(true);
     } catch (err) {
@@ -1358,10 +1365,10 @@ export function PhotoArrangement() {
           <div data-kiosk-ui="dialog" className="bg-white p-6 rounded-xl border-4 border-black max-w-md w-full text-center">
             <div className="text-6xl mb-4">🎉</div>
             <h2 className="text-3xl font-bold mb-2">
-              {t("photoArrange.success.title")}
+              {t(printPending ? "photoArrange.success.savedTitle" : "photoArrange.success.title")}
             </h2>
             <p className="text-xl text-gray-600 mb-6">
-              {t("photoArrange.success.description")}
+              {t(printPending ? "photoArrange.success.savedDescription" : "photoArrange.success.description")}
             </p>
 
             {/* Countdown ring */}

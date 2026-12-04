@@ -99,6 +99,8 @@
     "success": {
       "title": "Sent to Printer",
       "description": "Files saved and print jobs submitted. Please check the printer output.",
+      "savedTitle": "Photos Saved",
+      "savedDescription": "Your photos are saved. Our staff will print them for you.",
       "autoNext": "Automatically continuing in {{count}} seconds..."
     },
 
