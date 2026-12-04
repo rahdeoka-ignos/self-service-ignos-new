@@ -44,7 +44,7 @@ import { createQueueUploader } from "./backend/uploadQueue.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
-import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative } from "./backend/pricing.js";
+import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices } from "./backend/pricing.js";
 import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { applyPresetRequest, presetCatalog } from "./backend/themePresetRequest.js";
@@ -407,6 +407,7 @@ app.put("/api/branch", (req, res) => {
     const branchId = writeActiveBranch(BRANCH_JSON, req.body?.branchId || null, data.branches);
     const branch = data.branches.find((b) => b.id === branchId) || null;
     console.log(`[Cabang] Komputer ini sekarang cabang: ${branch?.name || "(belum diatur)"}`);
+    settingsStamp = Date.now(); // the customer screen reloads on Home: prices may differ per branch
     res.json({ success: true, activeBranchId: branchId });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -731,7 +732,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     const minutes = now.getMinutes().toString().padStart(2, "0");
     const timeStr = `${hours}.${minutes}`;
 
-    const priced = priceKioskSession(req.body, readPricing(), readKioskTheme().freeEventMode === true);
+    const priced = priceKioskSession(req.body, branchPricing(), readKioskTheme().freeEventMode === true);
     const { addonsTotal, a4Total, softcopyTotal, basePrice: sessionBasePrice, totalPrice: finalTotalPrice } = priced;
 
     // ─── 1. SESSION STAGING QUEUE (ISOLASI FILE SESI PERTAMA KALI) ─────────
@@ -3137,13 +3138,29 @@ function writePricing(data) {
   }
 }
 
+// Prices this computer charges: the base list with its branch's prices on top (backend/pricing.js).
+function branchPricing() {
+  return applyBranchPrices(readPricing(), activeBranch()?.id || null);
+}
+
+// Customer screens, cashier and receipts get this computer's branch prices. Admin → Harga & Paket
+// edits the whole document (base prices + branchPrices) with ?base=1.
 app.get("/api/pricing", (req, res) => {
-  res.json(readPricing());
+  if (req.query.base === "1") return res.json(readPricing());
+  const branch = activeBranch();
+  res.json({ ...branchPricing(), activeBranch: branch ? { id: branch.id, name: branch.name } : null });
 });
 
 const savePricingHandler = (req, res) => {
+  let updated;
   try {
-    const updated = { ...readPricing(), ...req.body };
+    // activeBranch only describes a GET answer; it is never stored.
+    const { activeBranch: _ignored, ...body } = req.body || {};
+    updated = withCleanBranchPrices({ ...readPricing(), ...body }, { strict: true });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+  try {
     writePricing(updated);
     res.json({ success: true, pricing: updated });
   } catch (err) {

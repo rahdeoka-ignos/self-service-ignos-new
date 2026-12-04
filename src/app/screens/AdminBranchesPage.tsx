@@ -6,6 +6,7 @@ import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { useBranding } from "../../context/BrandingContext";
+import { usePricing } from "../../context/PricingContext";
 import { studioNameOr } from "../../utils/studioIdentity";
 
 const API = "http://localhost:5000";
@@ -27,6 +28,7 @@ const primaryButton =
 export function AdminBranchesPage() {
   usePageTitle("Cabang");
   const { branding, refreshEffectiveBranding } = useBranding();
+  const { refreshPricing } = usePricing();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export function AdminBranchesPage() {
   const afterChange = async (text: string) => {
     await load();
     await refreshEffectiveBranding();
+    await refreshPricing(); // a branch may charge its own prices (Harga & Paket)
     notify.success(text);
   };
 

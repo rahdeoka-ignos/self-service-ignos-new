@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import { transform } from "esbuild";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "../backend/security.js";
 import { childPath, writeJsonAtomic } from "../backend/safety.js";
-import { priceKioskSession, reportPrints, reportSoftcopy } from "../backend/pricing.js";
+import { priceKioskSession, reportPrints, reportSoftcopy, applyBranchPrices } from "../backend/pricing.js";
 import { createQueueUploader } from "../backend/uploadQueue.js";
 import { cupsJobRef, windowsJobIdsFor } from "../backend/printCancel.js";
 
@@ -286,7 +286,7 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
   const ctx = { app: { post: (_p, h) => { handler = h; } }, fs, path, crypto, Buffer,
     PHOTOS_DIR: photos, THUMBS_DIR: thumbs, UPLOAD_QUEUE_DIR: f.queueDir,
     childPath, writeJsonAtomic, priceKioskSession, nonNegative: (v, fallback = 0) => v == null ? fallback : Number(v),
-    readPricing: () => pricing, readKioskTheme: () => ({}), readSessions: () => sessions, writeSessions: (v) => { sessions = v; },
+    branchPricing: () => applyBranchPrices(pricing, "tabanan"), readKioskTheme: () => ({}), readSessions: () => sessions, writeSessions: (v) => { sessions = v; },
     createCustomerFolder: async () => { throw new Error("Mock offline"); },
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
     console: { log() {}, error() {} }, uploadProgress: null, preparingKioskSessions: new Set(),

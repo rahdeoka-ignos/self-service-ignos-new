@@ -39,6 +39,19 @@ export interface PricingConfig {
   idCards: VariantPricing[];
   // Add-ons utama
   addons: AddonItemPricing[];
+  // Harga khusus per cabang di atas harga dasar (backend/pricing.js). Hanya ada di dokumen
+  // lengkap (GET /api/pricing?base=1); GET /api/pricing sudah menerapkannya.
+  branchPrices?: Record<string, BranchPriceOverride>;
+  // Cabang komputer ini, untuk harga dari GET /api/pricing (null = belum diatur → harga dasar).
+  activeBranch?: { id: string; name: string } | null;
+}
+
+export type PricingItemList = "keychains" | "idCards" | "addons";
+
+export interface BranchPriceOverride {
+  session?: Partial<PricingConfig["session"]>;
+  prints?: Partial<PricingConfig["prints"]>;
+  items?: Partial<Record<PricingItemList, Record<string, number>>>;
 }
 
 export const DEFAULT_PRICING: PricingConfig = {
