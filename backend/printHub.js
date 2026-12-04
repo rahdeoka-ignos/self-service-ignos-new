@@ -140,6 +140,41 @@ export function cancelHubJobs({ hub, printerName, jobIds = [], fetchImpl = fetch
   }, fetchImpl, timeoutMs);
 }
 
+/**
+ * Kiosk side: "Bersihkan Semua Printer" on a booth that prints on the hub. Cancels what is still
+ * queued on every printer of the hub, which includes other booths' prints on the same printer.
+ * Uses the hub's per-printer cancel route, so it also works with a hub from before this helper.
+ * Resolves to { cancelled, failed, remaining, message }.
+ */
+export async function clearHubQueues({ hub, fetchImpl = fetch }) {
+  const status = await fetchHubStatus({ hub, fetchImpl, timeoutMs: 8000 });
+  const busy = (status.printers || []).filter((p) => (p.jobsCount ?? p.jobs?.length ?? 0) > 0);
+  let cancelled = 0;
+  let failed = 0;
+  let remaining = 0;
+  const errors = [];
+  for (const p of busy) {
+    try {
+      const reply = await cancelHubJobs({ hub, printerName: p.name, jobIds: [], fetchImpl });
+      cancelled += Number(reply.cancelled) || 0;
+      failed += Number(reply.failed) || 0;
+      remaining += Number(reply.remaining) || 0;
+    } catch (err) {
+      errors.push(`${p.name}: ${err.message}`);
+    }
+  }
+  if (errors.length && !cancelled) throw new Error(errors.join("; "));
+  return { cancelled, failed: failed + errors.length, remaining, message: clearHubMessage({ busy: busy.length, cancelled, failed: failed + errors.length, remaining }) };
+}
+
+export function clearHubMessage({ busy, cancelled, failed = 0, remaining = 0 }) {
+  if (!busy) return "Tidak ada antrean di printer pusat print.";
+  const parts = [`${cancelled} cetakan di pusat print dibatalkan.`];
+  if (failed) parts.push(`${failed} gagal dibatalkan.`);
+  if (remaining) parts.push(`${remaining} masih dalam proses dihapus.`);
+  return parts.join(" ");
+}
+
 /** Alert shown on a kiosk when the hub cannot be reached. */
 export function hubUnreachableStatus(hub, error) {
   return {

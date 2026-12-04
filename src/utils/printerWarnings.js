@@ -6,6 +6,17 @@
  * @param {{ alert?: {printerName?: string} | null, printers?: Array<{name: string, isOffline?: boolean, statusCode?: string, profiles?: Array<{label: string}>}>, error?: string, supplies?: {paper?: Array<{label: string, printerName: string}>} }} status
  * @returns {{ message: string, level: "empty" | "low" }[]}
  */
+// Does a profile's printer name point at this printer? Windows needs the exact name. CUPS (macOS)
+// printers carry a description, and printing there also accepts the display name and the
+// underscored form ("EPSON L8050 Series" → queue EPSON_L8050_Series), like resolveQueueName().
+function profileMatches(printer, profileName) {
+  const want = String(profileName || "").trim().toLowerCase();
+  const name = String(printer.name || "").toLowerCase();
+  if (!want || name === want) return !!want;
+  if (printer.description === undefined) return false; // Windows
+  return String(printer.description || "").toLowerCase() === want || name === want.replace(/\s+/g, "_");
+}
+
 export function printerWarnings(status) {
   if (!status || typeof status !== "object") return [];
   const warnings = [];
@@ -26,11 +37,10 @@ export function printerWarnings(status) {
   // Profiles whose printer is not on this computer at all (renamed, removed, or a profile from
   // another computer). Only checkable when the printer list was read successfully.
   if (printers.length && !status.error) {
-    const names = new Set(printers.map((p) => (p.name || "").toLowerCase()));
     const missing = new Map();
     for (const prof of status.supplies?.paper || []) {
       const name = prof.printerName || "";
-      if (!name || names.has(name.toLowerCase())) continue;
+      if (!name || printers.some((p) => profileMatches(p, name))) continue;
       missing.set(name, [...(missing.get(name) || []), prof.label]);
     }
     for (const [name, labels] of missing) {
