@@ -163,12 +163,15 @@ export function AdminPrinterPage() {
   }, []);
 
   const handleClearJobs = () => {
+    const viaHub = monitorData?.source === "hub";
     setModalConfig({
       isOpen: true,
-      title: "Bersihkan Antrean Cetak Windows?",
-      category: "Windows Print Spooler",
-      description: "Seluruh antrean cetak dokumen yang macet atau menggantung di Windows Spooler akan dibatalkan.",
-      confirmText: "Bersihkan Spooler",
+      title: viaHub ? "Bersihkan Antrean di Pusat Print?" : "Bersihkan Semua Antrean Cetak?",
+      category: viaHub ? "Pusat print" : "Antrean printer komputer ini",
+      description: viaHub
+        ? "Semua cetakan yang masih antre di printer pusat print dibatalkan, termasuk cetakan dari booth lain di printer yang sama. Kertas yang sudah masuk ke printer tidak bisa ditarik: hentikan dengan tombol ⊘ di printer."
+        : "Semua cetakan yang masih antre di printer komputer ini dibatalkan. Kertas yang sudah masuk ke printer tidak bisa ditarik: hentikan dengan tombol ⊘ di printer.",
+      confirmText: viaHub ? "Bersihkan Pusat Print" : "Bersihkan Antrean",
       cancelText: "Batal",
       isDangerous: true,
       variant: "danger",
@@ -176,11 +179,12 @@ export function AdminPrinterPage() {
         try {
           setClearingJobs(true);
           const res = await fetch(`${API}/api/printers/clear-jobs`, { method: "POST" });
-          if (res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success !== false) {
             await fetchMonitorStatus();
-            notify.success("Antrean Cetak Dibersihkan");
+            notify.success(data.viaHub ? "Antrean Pusat Print Dibersihkan" : "Antrean Cetak Dibersihkan", data.message || "");
           } else {
-            notify.error("Gagal Membersihkan Spooler", "Server tidak dapat mengosongkan antrean printer Windows. Pastikan hak akses Administrator terpenuhi.");
+            notify.error("Gagal Membersihkan Antrean", data.error || "Server tidak dapat mengosongkan antrean printer. Di Windows, pastikan hak akses Administrator terpenuhi.");
           }
         } catch (err: any) {
           notify.error("Gagal Menghubungi Spooler", "Terjadi kesalahan saat memicu pembersihan spooler: " + err.message);
@@ -409,7 +413,7 @@ export function AdminPrinterPage() {
               onClick={handleClearJobs}
               disabled={clearingJobs}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] rounded-full text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-40"
-              title="Batalkan antrean cetak yang macet di Windows Spooler"
+              title="Batalkan semua antrean cetak (di pusat print bila booth ini mencetak di sana)"
             >
               <Ban size={13} />
               <span>{clearingJobs ? "Membersihkan..." : "Bersihkan Semua Printer"}</span>

@@ -9,7 +9,7 @@ const API = "http://localhost:5000";
 
 type Status = "submitted" | "failed" | "skipped" | "cancelled";
 /** Where a sent print is now in the printer queue (from the server, live). */
-type QueueState = "queued" | "printing" | "done" | "unknown" | null;
+type QueueState = "queued" | "printing" | "done" | "unknown" | "untracked" | null;
 type Entry = {
   id: string;
   at: string;
@@ -322,6 +322,12 @@ export function AdminPrintHistoryPage() {
                     )}
                     {queueState === "printing" && (
                       <p className="text-[12px] mt-0.5 text-[var(--admin-pending,#d7b8d6)]">Sedang dicetak di {printerOf(e)}</p>
+                    )}
+                    {queueState === "untracked" && (
+                      <p className="text-[12px] mt-0.5 text-[var(--admin-muted,#92989d)]">
+                        Tidak bisa dibatalkan dari sini: nomor antrean cetakan ini tidak tercatat (pusat print belum diperbarui, atau dikirim
+                        sebelum versi ini). Hentikan dengan tombol ⊘ di printer.
+                      </p>
                     )}
                     {queueState === "unknown" && (
                       <p className="text-[12px] mt-0.5 text-[var(--admin-muted,#92989d)]">Status antrean {printerOf(e)} belum terbaca</p>

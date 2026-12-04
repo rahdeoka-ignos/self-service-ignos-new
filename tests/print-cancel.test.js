@@ -154,3 +154,45 @@ test("staff (Kasir) may cancel a print from Riwayat Cetak", () => {
   assert.equal(staffMayCall("POST /print-log/0d6c1d3e-1111-4222-8333-944455556666/cancel"), true);
   assert.equal(staffMayCall("GET /print-log/queue"), true);
 });
+
+// ── "Bersihkan Semua Printer" on a booth that prints on the print hub ───────
+import { clearHubQueues, clearHubMessage } from "../backend/printHub.js";
+
+test("a booth clears the hub's queues printer by printer, with the hub token", async () => {
+  const calls = [];
+  const hub = { url: "http://192.168.1.10:5000", token: "t0k3n-t0k3n-t0k3n", name: "Booth 2" };
+  const fakeFetch = async (url, init) => {
+    calls.push({ url, init });
+    const json = (body) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+    if (url.endsWith("/status")) {
+      return json({ success: true, printers: [
+        { name: "EPSON_L8050_Series", jobsCount: 2, jobs: [{ Id: 1 }, { Id: 2 }] },
+        { name: "Struk", jobsCount: 0, jobs: [] },
+      ] });
+    }
+    return json({ success: true, cancelled: 2, failed: 0, remaining: 0 });
+  };
+  const reply = await clearHubQueues({ hub, fetchImpl: fakeFetch });
+  assert.equal(reply.cancelled, 2);
+  assert.equal(reply.message, "2 cetakan di pusat print dibatalkan.");
+  assert.equal(calls.length, 2); // status, then only the printer that has jobs
+  assert.equal(calls[1].url, "http://192.168.1.10:5000/api/print-hub/cancel-jobs");
+  assert.equal(calls[1].init.headers[HUB_TOKEN_HEADER], hub.token);
+  assert.deepEqual(JSON.parse(calls[1].init.body), { printerName: "EPSON_L8050_Series", jobIds: [], kiosk: "Booth 2" });
+});
+
+test("clearing the hub says when there was nothing, and fails loudly when the hub refuses", async () => {
+  assert.equal(clearHubMessage({ busy: 0, cancelled: 0 }), "Tidak ada antrean di printer pusat print.");
+  assert.match(clearHubMessage({ busy: 1, cancelled: 1, failed: 1, remaining: 1 }), /1 gagal.*1 masih/);
+  const hub = { url: "http://hub:5000", token: "t0k3n-t0k3n-t0k3n", name: "Booth 2" };
+  const refusing = async (url) => url.endsWith("/status")
+    ? new Response(JSON.stringify({ success: true, printers: [{ name: "EPSON", jobsCount: 1 }] }), { headers: { "Content-Type": "application/json" } })
+    : new Response(JSON.stringify({ success: false, error: "Printer tidak ditemukan" }), { status: 400, headers: { "Content-Type": "application/json" } });
+  await assert.rejects(clearHubQueues({ hub, fetchImpl: refusing }), /EPSON: Printer tidak ditemukan/);
+});
+
+test("the clear-queue route forwards to the hub on a booth", () => {
+  const server = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
+  const route = server.slice(server.indexOf('app.post("/api/printers/clear-jobs"'), server.indexOf("// Cancel what is still queued on ONE printer"));
+  assert.match(route, /hub\.role === "kiosk"[\s\S]*clearHubQueues\(\{ hub \}\)/);
+});

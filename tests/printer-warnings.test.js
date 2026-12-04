@@ -37,3 +37,12 @@ test("an unreadable printer status is shown instead of silence", () => {
   assert.match(w.message, /tidak bisa dibaca: powershell timeout/);
   assert.deepEqual(printerWarnings(null), []);
 });
+
+test("on a Mac the profile's display name matches the CUPS queue, as it does when printing", () => {
+  const cups = { name: "EPSON_L8050_Series", description: "EPSON L8050 Series", isOffline: false, statusCode: "ready", profiles: [{ label: "IGNOS ABIANSEMAL" }] };
+  const paper = (printerName) => ({ printers: [cups], supplies: { paper: [{ label: "IGNOS ABIANSEMAL", printerName }] } });
+  assert.deepEqual(printerWarnings(paper("EPSON L8050 Series")), []);
+  assert.deepEqual(printerWarnings(paper("EPSON_L8050_Series")), []);
+  assert.deepEqual(printerWarnings({ ...paper("EPSON L8050 Series"), printers: [{ ...cups, description: "" }] }), []); // underscored form
+  assert.match(printerWarnings(paper("Canon SELPHY"))[0].message, /"Canon SELPHY" untuk profil IGNOS ABIANSEMAL tidak ditemukan/);
+});

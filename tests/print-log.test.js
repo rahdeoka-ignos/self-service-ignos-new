@@ -265,3 +265,12 @@ test('the hub tells the kiosk which job it made, so the kiosk can cancel it late
   const route = source.slice(source.indexOf('app.post("/api/print-hub/jobs"'), source.indexOf('// ── Print hub setup'));
   assert.match(route, /res\.json\(\{ success: true, printStatus, job: job && \{ printerName: job\.printerName, jobIds: job\.jobIds/);
 });
+
+test('a recent print without a queue reference is reported as untracked, so the page can say why', async (t) => {
+  const { routes, printLog, entry } = cancelSetup(t, { jobs: [] });
+  const old = printLog.record({ filename: 'from-old-hub.png', productType: '4r', copies: 1, status: 'submitted' });
+  const queue = response();
+  await routes['GET /api/print-log/queue']({ query: {} }, queue);
+  assert.equal(queue.body.states[old.id], 'untracked');
+  assert.equal(queue.body.states[entry.id], 'done');
+});

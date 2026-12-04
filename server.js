@@ -29,7 +29,7 @@ import {
   readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding, normalizeReviewUrl,
 } from "./backend/branch.js";
-import { cancelHubJobs, readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
+import { cancelHubJobs, clearHubQueues, readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
 // Windows: pdf-to-printer (SumatraPDF) + PowerShell spooler. macOS/Linux: CUPS (lp/lpstat).
 const IS_WINDOWS = process.platform === "win32";
 
@@ -2656,10 +2656,16 @@ app.get("/api/print-log", (req, res) => {
 
 // Where each tracked print stands in its queue now: { [entryId]: "queued" | "printing" | "done" | "unknown" }.
 // Separate from the list because reading the Windows spooler takes a few seconds.
+// "untracked": a recent print without a queue reference (sent before 1.0.11, or by a print hub that
+// does not send one back yet), so the page can say why it cannot be cancelled here.
 app.get("/api/print-log/queue", async (req, res) => {
-  const tracked = printLog.list({ status: "submitted", limit: 200 }).filter((e) => e.job);
+  const submitted = printLog.list({ status: "submitted", limit: 200 });
+  const tracked = submitted.filter((e) => e.job);
   const queues = await printQueuesFor(tracked);
-  res.json({ success: true, states: Object.fromEntries(tracked.map((e) => [e.id, printQueueState(e, queues[e.job.via]).state])) });
+  const states = Object.fromEntries(tracked.map((e) => [e.id, printQueueState(e, queues[e.job.via]).state]));
+  const since = Date.now() - CANCEL_WINDOW_MS;
+  for (const e of submitted) if (!e.job && Date.parse(e.at) > since) states[e.id] = "untracked";
+  res.json({ success: true, states });
 });
 
 // "Batalkan cetak": remove ONE print from the queue it is waiting in (here or on the print hub).
@@ -2816,6 +2822,19 @@ app.post("/api/printer-status/test-alert", (req, res) => {
 });
 
 app.post("/api/printers/clear-jobs", async (req, res) => {
+  let hub = { role: "off" };
+  try { hub = readHubConfig(PRINT_HUB_JSON); } catch { /* broken config: clear this computer's queue */ }
+  if (hub.role === "kiosk") {
+    // This booth prints on the print hub: its own queue is empty, the prints wait on the hub.
+    try {
+      const reply = await clearHubQueues({ hub });
+      hubStatusCacheTime = 0;
+      console.log(`[print] Antrean pusat print dibersihkan dari booth: ${reply.cancelled} cetakan`);
+      return res.json({ success: true, viaHub: true, ...reply });
+    } catch (err) {
+      return res.status(502).json({ success: false, viaHub: true, error: err.message });
+    }
+  }
   if (!IS_WINDOWS) {
     try {
       await cupsCancelAllJobs();
