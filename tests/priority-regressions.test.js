@@ -9,6 +9,7 @@ import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "
 import { childPath, writeJsonAtomic } from "../backend/safety.js";
 import { priceKioskSession, reportPrints, reportSoftcopy } from "../backend/pricing.js";
 import { createQueueUploader } from "../backend/uploadQueue.js";
+import { cupsJobRef, windowsJobIdsFor } from "../backend/printCancel.js";
 
 const pricing = {
   session: { basePrice: 100000, includedPeople: 2, extraPersonPrice: 15000, softcopyCharge: 25000 },
@@ -185,6 +186,7 @@ test("receipt without a thermal printer profile is kept silently; photo products
   const logged = [];
   const used = [];
   const ctx = {
+    path, cupsJobRef, windowsJobIdsFor, printLog: { list: () => [], update() {} }, fetchWindowsPrinterStatus: async () => ({ success: true, jobs: [] }), console,
     IS_WINDOWS: true, PRINT_HUB_JSON: "unused", recordPrint: (e) => logged.push(e), paperStock: { consume: (id, n) => used.push([id, n]) }, readHubConfig: () => ({ role: "off" }),
     hasInset: () => false, applyPrintInset: async () => { throw new Error("unused"); }, removeQuietly() {},
     app: { post(_route, _middleware, fn) { handler = fn; } }, upload: { single() {} },
@@ -215,7 +217,7 @@ test("print API waits for driver submission and returns failure while retaining 
   const cupsCalls = [];
   const logged = [];
   const used = [];
-  const ctx = { IS_WINDOWS: true, PRINT_HUB_JSON: "unused", recordPrint: (e) => logged.push(e), paperStock: { consume: (id, n) => used.push([id, n]) }, readHubConfig: () => ({ role: "off" }), hasInset: () => false, applyPrintInset: async () => { throw new Error("unused"); }, removeQuietly() {}, app: { post(_route, _middleware, fn) { handler = fn; } }, upload: { single() {} }, findPrinterProfile: () => ({ id: "4r-mock", printerName: "Mock", copies: 1 }), print: async () => { if (fail) throw new Error("mock offline"); }, cupsPrint: async (file, opts) => { cupsCalls.push([file, opts.printer, opts.copies]); if (fail) throw new Error("mock offline"); } };
+  const ctx = { path, cupsJobRef, windowsJobIdsFor, printLog: { list: () => [], update() {} }, fetchWindowsPrinterStatus: async () => ({ success: true, jobs: [] }), console, IS_WINDOWS: true, PRINT_HUB_JSON: "unused", recordPrint: (e) => logged.push(e), paperStock: { consume: (id, n) => used.push([id, n]) }, readHubConfig: () => ({ role: "off" }), hasInset: () => false, applyPrintInset: async () => { throw new Error("unused"); }, removeQuietly() {}, app: { post(_route, _middleware, fn) { handler = fn; } }, upload: { single() {} }, findPrinterProfile: () => ({ id: "4r-mock", printerName: "Mock", copies: 1 }), print: async () => { if (fail) throw new Error("mock offline"); }, cupsPrint: async (file, opts) => { cupsCalls.push([file, opts.printer, opts.copies]); if (fail) throw new Error("mock offline"); } };
   vm.runInNewContext(source.slice(source.indexOf("async function autoPrintFile"), source.indexOf("let latestDriveSession")), ctx);
   const request = { file: { path: "fixture.png", filename: "fixture.png" }, query: { printProfile: "4r" } };
   const failure = response();

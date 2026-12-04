@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createPrintLog, findPrintFiles, reprintCopies, PRINT_STATUSES } from '../backend/printLog.js';
+import { printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from '../backend/printCancel.js';
 
 const tmp = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'print-log-'));
@@ -61,7 +62,7 @@ test('reprint copies are validated', () => {
 });
 
 // Runs the real /api/print-log routes from server.js against temp folders.
-function loadRoutes(t, { autoPrintFile }) {
+function loadRoutes(t, { autoPrintFile, ...overrides }) {
   const root = tmp(t);
   const dirs = { PHOTOS_DIR: path.join(root, 'photos'), UPLOAD_QUEUE_DIR: path.join(root, 'queue'), ARCHIVE_DIR: path.join(root, 'archive') };
   Object.values(dirs).forEach((d) => fs.mkdirSync(d, { recursive: true }));
@@ -70,6 +71,14 @@ function loadRoutes(t, { autoPrintFile }) {
   const ctx = {
     ...dirs, printLog, findPrintFiles, reprintCopies, PRINT_STATUSES, autoPrintFile, printerStatusCacheTime: 1,
     recordPrint: (entry) => printLog.record({ ...entry, branch: 'Tabanan' }),
+    recordPrintWithJob: (entry, job) => printLog.record({ ...entry, job, branch: 'Tabanan' }),
+    printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS, setTimeout, clearTimeout, console,
+    PRINT_HUB_JSON: 'unused', readHubConfig: () => ({ role: 'off' }),
+    getDetailedPrinterStatus: async () => ({ success: true, printers: [] }),
+    fetchHubStatus: async () => { throw new Error('no hub'); },
+    cancelLocalJobs: async () => { throw new Error('unused'); },
+    cancelHubJobs: async () => { throw new Error('unused'); },
+    ...overrides,
     app: { get: (p, fn) => { routes[`GET ${p}`] = fn; }, post: (p, fn) => { routes[`POST ${p}`] = fn; } },
   };
   const source = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
@@ -79,7 +88,7 @@ function loadRoutes(t, { autoPrintFile }) {
 
 test('reprint finds the archived file, sends it with the chosen copies, and records the result', async (t) => {
   const sent = [];
-  const { routes, printLog, dirs } = loadRoutes(t, { autoPrintFile: async (file, product, copies) => { sent.push([path.basename(file), product, copies]); return 'submitted'; } });
+  const { routes, printLog, dirs } = loadRoutes(t, { autoPrintFile: async (file, product, copies) => { sent.push([path.basename(file), product, copies]); return { printStatus: 'submitted', job: null }; } });
   const failed = printLog.record({ filename: 'print-4r-1.png', productType: '4r', copies: 1, status: 'failed', error: 'Printer offline' });
   // the session has since been uploaded, so the file now lives in the archive
   fs.mkdirSync(path.join(dirs.ARCHIVE_DIR, '2026-11-28', 'KIOSK-1'), { recursive: true });
@@ -123,4 +132,136 @@ test('reprint reports a deleted file and a failing printer without crashing', as
   const badCopies = response();
   await routes['POST /api/print-log/:id/reprint']({ params: { id: here.id }, body: { copies: 50 } }, badCopies);
   assert.equal(badCopies.statusCode, 400);
+});
+
+test('print history entries can be updated, keeping their id and time', (t) => {
+  const log = createPrintLog({ file: path.join(tmp(t), 'print-log.json') });
+  const e = log.record({ filename: 'a.png', productType: '4r', copies: 1, status: 'submitted', job: { via: 'local', printerName: 'EPSON', jobIds: null } });
+  assert.deepEqual(e.job, { via: 'local', printerName: 'EPSON', jobIds: null });
+  const updated = log.update(e.id, { id: 'other', at: 'never', job: { ...e.job, jobIds: [5] } });
+  assert.equal(updated.id, e.id);
+  assert.equal(updated.at, e.at);
+  assert.deepEqual(log.get(e.id).job.jobIds, [5]);
+  assert.equal(log.update('nope', { status: 'cancelled' }), null);
+  assert.ok(PRINT_STATUSES.includes('cancelled'));
+});
+
+// "Batalkan cetak": the real routes against a fake spooler.
+function cancelSetup(t, { jobs = [], isPrinting = false, cancelReply, via = 'local', hubConfig = { role: 'off' } } = {}) {
+  const calls = [];
+  const printers = [{ name: 'EPSON L8050 Series', isPrinting, jobs }];
+  const loaded = loadRoutes(t, {
+    autoPrintFile: async () => { throw new Error('unused'); },
+    getDetailedPrinterStatus: async () => ({ success: true, printers }),
+    fetchHubStatus: async () => ({ success: true, printers }),
+    readHubConfig: () => hubConfig,
+    cancelLocalJobs: async (request) => { calls.push(['local', JSON.parse(JSON.stringify(request))]); return { status: 200, body: { success: true, ...cancelReply } }; },
+    cancelHubJobs: async ({ hub, ...request }) => { calls.push(['hub', request, hub.name]); return { success: true, ...cancelReply }; },
+  });
+  const entry = loaded.printLog.record({
+    filename: 'print-4r-1.png', productType: '4r', copies: 1, status: 'submitted',
+    job: { via, printerName: 'EPSON L8050 Series', documentName: 'print-4r-1.png', jobIds: [5] },
+  });
+  const cancel = async (id = entry.id) => {
+    const res = response();
+    await loaded.routes['POST /api/print-log/:id/cancel']({ params: { id }, body: {} }, res);
+    return res;
+  };
+  return { ...loaded, calls, entry, cancel };
+}
+
+test('a print still waiting in the queue is cancelled and recorded as Dibatalkan', async (t) => {
+  const { routes, printLog, calls, entry, cancel } = cancelSetup(t, {
+    jobs: [{ Id: 5, DocumentName: 'print-4r-1.png', JobStatus: 0, PagesPrinted: 0 }],
+    cancelReply: { cancelled: 1, failed: 0, remaining: 0 },
+  });
+  const queue = response();
+  await routes['GET /api/print-log/queue']({ query: {} }, queue);
+  assert.deepEqual({ ...queue.body.states }, { [entry.id]: 'queued' }); // the page shows the button
+
+  const res = await cancel();
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls, [['local', { printerName: 'EPSON L8050 Series', jobIds: [5] }]]);
+  const saved = printLog.get(entry.id);
+  assert.equal(saved.status, 'cancelled');
+  assert.equal(saved.cancelledWhile, 'queued');
+  assert.ok(Date.parse(saved.cancelledAt) >= Date.parse(saved.at));
+  assert.equal(res.body.message, 'Dihapus dari antrean sebelum dicetak.');
+
+  const again = await cancel();
+  assert.equal(again.statusCode, 409);
+  assert.match(again.body.error, /sudah dibatalkan/);
+  assert.equal(calls.length, 1);
+
+  const cancelledTab = response();
+  routes['GET /api/print-log']({ query: { status: 'cancelled' } }, cancelledTab);
+  assert.equal(cancelledTab.body.counts.cancelled, 1);
+  assert.equal(cancelledTab.body.entries[0].cancelledWhile, 'queued');
+  const after = response();
+  await routes['GET /api/print-log/queue']({ query: {} }, after);
+  assert.deepEqual({ ...after.body.states }, {}); // no longer followed
+});
+
+test('a print being printed is cancelled with an honest note about the sheet in the printer', async (t) => {
+  const { printLog, entry, cancel } = cancelSetup(t, {
+    jobs: [{ Id: 5, DocumentName: 'print-4r-1.png', JobStatus: 'Printing', PagesPrinted: 0 }],
+    cancelReply: { cancelled: 0, failed: 0, remaining: 1 }, // Windows still shows it as "Deleting"
+  });
+  const res = await cancel();
+  assert.equal(res.statusCode, 200);
+  assert.equal(printLog.get(entry.id).cancelledWhile, 'printing');
+  assert.match(res.body.message, /bisa tetap keluar.*Menghapus/);
+});
+
+test('a finished print cannot be cancelled and stays as it was', async (t) => {
+  const { routes, printLog, calls, entry, cancel } = cancelSetup(t, { jobs: [] });
+  const queue = response();
+  await routes['GET /api/print-log/queue']({ query: {} }, queue);
+  assert.equal(queue.body.states[entry.id], 'done');
+  const res = await cancel();
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /tidak bisa dibatalkan/);
+  assert.equal(calls.length, 0);
+  assert.equal(printLog.get(entry.id).status, 'submitted');
+});
+
+test('a print that finishes while staff confirm is not marked as cancelled', async (t) => {
+  const { printLog, entry, cancel } = cancelSetup(t, {
+    jobs: [{ Id: 5, DocumentName: 'print-4r-1.png', JobStatus: 0 }],
+    cancelReply: { cancelled: 0, failed: 0, remaining: 0 },
+  });
+  const res = await cancel();
+  assert.equal(res.statusCode, 409);
+  assert.equal(printLog.get(entry.id).status, 'submitted');
+});
+
+test('failed, untracked or unreadable prints are refused without touching the printer', async (t) => {
+  const { printLog, calls, cancel } = cancelSetup(t, { jobs: [{ Id: 5, DocumentName: 'print-4r-1.png' }] });
+  const failed = printLog.record({ filename: 'x.png', productType: '4r', status: 'failed', error: 'Printer offline' });
+  assert.equal((await cancel(failed.id)).statusCode, 409);
+  const old = printLog.record({ filename: 'old.png', productType: '4r', status: 'submitted' }); // before this feature
+  assert.match((await cancel(old.id)).body.error, /sebelum fitur pembatalan/);
+  const lookingUp = printLog.record({ filename: 'print-4r-1.png', productType: '4r', status: 'submitted', job: { via: 'local', printerName: 'EPSON L8050 Series', jobIds: null } });
+  assert.equal((await cancel(lookingUp.id)).statusCode, 503);
+  assert.equal((await cancel('nope')).statusCode, 404);
+  assert.equal(calls.length, 0);
+});
+
+test('a print sent to the print hub is cancelled on the hub', async (t) => {
+  const hub = { role: 'kiosk', name: 'Booth 2', url: 'http://192.168.1.10:5000', token: 'x'.repeat(20) };
+  const { printLog, calls, entry, cancel } = cancelSetup(t, {
+    via: 'hub', hubConfig: hub,
+    jobs: [{ Id: 5 }],
+    cancelReply: { cancelled: 1, failed: 0, remaining: 0 },
+  });
+  const res = await cancel();
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls, [['hub', { printerName: 'EPSON L8050 Series', jobIds: [5] }, 'Booth 2']]);
+  assert.equal(printLog.get(entry.id).status, 'cancelled');
+});
+
+test('the hub tells the kiosk which job it made, so the kiosk can cancel it later', () => {
+  const source = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const route = source.slice(source.indexOf('app.post("/api/print-hub/jobs"'), source.indexOf('// ── Print hub setup'));
+  assert.match(route, /res\.json\(\{ success: true, printStatus, job: job && \{ printerName: job\.printerName, jobIds: job\.jobIds/);
 });

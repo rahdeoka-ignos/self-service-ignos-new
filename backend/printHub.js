@@ -90,14 +90,26 @@ async function hubFetch(hub, route, init, fetchImpl, timeoutMs) {
   return body;
 }
 
-/** Kiosk side: send the saved print file to the hub. Resolves to the hub's printStatus. */
+/**
+ * Kiosk side: send the saved print file to the hub. Resolves to { printStatus, job }: job points at
+ * the hub's spooler job (for "Batalkan cetak"), or is null when the hub is older and does not say.
+ */
 export async function forwardPrintJob({ hub, filePath, productType, copies, fetchImpl = fetch, timeoutMs = 60000 }) {
   const form = new FormData();
   form.append("file", new Blob([await fs.promises.readFile(filePath)]), path.basename(filePath));
   const params = new URLSearchParams({ printProfile: productType, kiosk: hub.name });
   if (copies !== undefined) params.set("copies", String(copies));
   const body = await hubFetch(hub, `jobs?${params}`, { method: "POST", body: form }, fetchImpl, timeoutMs);
-  return body.printStatus || "submitted";
+  return { printStatus: body.printStatus || "submitted", job: hubJobRef(body.job) };
+}
+
+/** The job reference a hub sends back, checked before it is stored in this kiosk's history. */
+export function hubJobRef(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.printerName !== "string" || !raw.printerName) return null;
+  const jobIds = Array.isArray(raw.jobIds) ? raw.jobIds.filter((id) => Number.isInteger(id) && id >= 0).slice(0, 50) : null;
+  const job = { via: "hub", printerName: raw.printerName.slice(0, 200), jobIds };
+  if (typeof raw.documentName === "string" && raw.documentName) job.documentName = raw.documentName.slice(0, 200);
+  return job;
 }
 
 /** Kiosk side: the hub's printer monitor, so paper-out alerts show on every booth. */

@@ -38,8 +38,8 @@ const staffRoutes = [
   "GET /printers", "GET /system-printers", "POST /printers/clear-jobs", "POST /printers/cancel-jobs",
   /^(PUT|DELETE) \/paper-stock\/[^/]+$/,
   // Riwayat Cetak
-  "GET /print-log", /^GET \/print-log\/[^/]+\/thumb$/, /^POST \/print-log\/[^/]+\/reprint$/,
-  /^GET \/print-log\/[^/]+\/file$/, /^POST \/print-log\/[^/]+\/reveal$/,
+  "GET /print-log", "GET /print-log/queue", /^GET \/print-log\/[^/]+\/thumb$/, /^POST \/print-log\/[^/]+\/reprint$/,
+  /^GET \/print-log\/[^/]+\/file$/, /^POST \/print-log\/[^/]+\/reveal$/, /^POST \/print-log\/[^/]+\/cancel$/,
   // Status Booth
   "GET /booths",
 ];
