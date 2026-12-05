@@ -46,7 +46,7 @@ import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, cleanStudioRates } from "./backend/pricing.js";
-import { createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
+import { cleanInstagram, createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { presetCatalog } from "./backend/themePresetRequest.js";
 import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./backend/branchTheme.js";
@@ -770,6 +770,8 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       makeStory: Boolean(makeStory),
       softcopyType: makeStory ? "story_free" : "paid",
       softcopyCharge: softcopyTotal,
+      // Free softcopy (Story): the Instagram accounts that post it, for the owner to check.
+      instagramUsernames: makeStory ? cleanInstagram(req.body.instagramUsernames) : [],
       prints: {
         regular: nonNegative(regularPrint, Number(peopleCount) || 1) + priced.miscAddons.filter((a) => a.productId === "4r-print" || a.name === "Cetak Foto 4R").reduce((n, a) => n + a.qty, 0),
         bonus: Number(bonusPrint) || (joinedBonus ? Number(peopleCount) : 0),

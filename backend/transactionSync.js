@@ -32,11 +32,31 @@ export function cleanPhone(value) {
   return /^628\d{7,11}$/.test(d) ? d : null;
 }
 
+/**
+ * The Instagram usernames a customer typed for the free softcopy (Story): "@Dewa.Ayu " → "Dewa.Ayu".
+ * Kept as typed otherwise (the owner checks the Story by hand); empty ones and repeats are dropped,
+ * at most 10 of at most 40 characters.
+ */
+export function cleanInstagram(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const v of list) {
+    if (typeof v !== "string") continue;
+    const name = v.replace(/[\u0000-\u001f\u007f]/g, "").trim().replace(/^@+/, "").trim().slice(0, 40);
+    if (name && !out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 /** The record sent for one session of data/sessions.json. */
 export function buildTransaction(s, { booth = null } = {}) {
   const prints = reportPrints(s);
   const isKiosk = s.source !== "cashier";
   const softcopy = isKiosk ? reportSoftcopy(s) : null;
+  // Only for the free softcopy, and only when there are any: adding the field to every record would
+  // change the hash of every session already sent and make the booth send them all again.
+  const instagram = softcopy?.free ? cleanInstagram(s.instagramUsernames) : [];
   return {
     id: String(s.id),
     timestamp: s.timestamp,
@@ -49,6 +69,7 @@ export function buildTransaction(s, { booth = null } = {}) {
     joinedBonus: Boolean(s.joinedBonus),
     softcopyType: softcopy ? (softcopy.free ? "story_free" : "paid") : null,
     softcopyCharge: softcopy?.revenue || 0,
+    ...(instagram.length ? { instagramUsernames: instagram } : {}),
     prints: { regular: prints.regular, bonus: prints.bonus },
     a4Count: nonNegative(s.a4Count),
     addons: (Array.isArray(s.miscAddons) ? s.miscAddons : []).map((a) => ({ name: String(a.name || "Addon"), qty: Number(a.qty) || 1, price: nonNegative(a.price) })),

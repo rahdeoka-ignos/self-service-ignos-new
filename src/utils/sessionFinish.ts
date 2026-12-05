@@ -291,6 +291,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
       coupleMode: sum.coupleMode,
       joinedBonus: sum.joinedBonus,
       makeStory: sum.makeStory,
+      instagramUsernames: sum.makeStory ? sum.instagramUsernames : [],
       extraCharge: sum.extraCharge,
       totalPrint: sum.totalPrint,
       regularPrint: sum.regularPrint,
