@@ -12,6 +12,7 @@ import { TimerBar } from "../components/TimerBar";
 import { TimerExpiredModal } from "../components/TimerExpiredModal";
 import type { TemplateCategory, TemplateEntry, TemplatesData } from "../../types/template";
 import { preloadGallery } from "../../utils/photoPreloader";
+import { toArrangeTemplate } from "../../utils/arrangeSlots.js";
 
 import { useKioskTheme } from "../../context/KioskThemeContext";
 import { WosetArtwork } from "../components/WosetArtwork";
@@ -85,12 +86,7 @@ export function TemplateSelection() {
   };
 
   const handleContinue = () => {
-    const selectedTemplates = Object.values(userTemplates).map((tpl) => ({
-      background: `/templates/${tpl.name}/background.png`,
-      overlay: tpl.overlay || undefined,
-      layout: tpl.layout,
-      customSlots: tpl.slots,
-    }));
+    const selectedTemplates = Object.values(userTemplates).map(toArrangeTemplate);
 
     navigate("/arrange-photos", {
       state: {

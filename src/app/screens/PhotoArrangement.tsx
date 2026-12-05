@@ -2,6 +2,7 @@ import { notify } from "../../utils/notify";
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../utils/api";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { ArrowLeftRight } from "lucide-react";
 import { BrutalistCard } from "../components/BrutalistCard";
 import { BrutalistButton } from "../components/BrutalistButton";
 import { Navigation } from "../components/Navigation";
@@ -18,6 +19,9 @@ import { ARRANGE_TOUR_STEPS, ARRANGE_TOUR_DONE_KEY, tourStepFor } from "../compo
 import type { CustomSlotDef } from "../../types/template";
 import { useKioskTheme } from "../../context/KioskThemeContext";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
+import { ChangeTemplateModal } from "../components/ChangeTemplateModal";
+import { refitSlots, slotCountOf, swapSlots, toArrangeTemplate } from "../../utils/arrangeSlots.js";
+import type { TemplateEntry } from "../../types/template";
 
 import { preloadGallery, subscribeToProgress, type PreloadProgress } from "../../utils/photoPreloader";
 import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
@@ -137,9 +141,13 @@ export function PhotoArrangement() {
     totalPrint = peopleCount * 2;
   }
 
-  const templates: Template[] = location.state?.templates || [];
+  // State, not a constant: "Ganti Template" swaps the template of one print on this screen.
+  const [templates, setTemplates] = useState<Template[]>(() => location.state?.templates || []);
   const [activeTemplate, setActiveTemplate] = useState(0);
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [changeTemplateOpen, setChangeTemplateOpen] = useState(false);
+  // "Tukar posisi": the slot whose photo is being moved; the next slot tapped swaps with it.
+  const [swapFrom, setSwapFrom] = useState<number | null>(null);
   const [filledSlots, setFilledSlots] = useState<{
     [templateIndex: number]: { [slotNumber: number]: string };
   }>({});
@@ -243,26 +251,40 @@ export function PhotoArrangement() {
   }, []);
 
   const activeLayout = templates[activeTemplate]?.layout || "4";
-  const totalSlots =
-    activeLayout === "1"
-      ? 1
-      : activeLayout === "2"
-        ? 2
-        : activeLayout === "4"
-          ? 4
-          : activeLayout === "8"
-            ? 8
-            : activeLayout === "newspaper"
-              ? 1
-              : activeLayout === "wannabeyours"
-                ? 1
-                : activeLayout === "300days"
-                  ? 1
-                  : activeLayout === "aboutu-v2"
-                    ? 2
-                    : activeLayout === "custom"
-                      ? (templates[activeTemplate]?.customSlots?.length ?? 0)
-                      : 6;
+  const totalSlots = slotCountOf(templates[activeTemplate] ?? { layout: activeLayout });
+
+  // A swap in progress belongs to the print on screen.
+  useEffect(() => {
+    setSwapFrom(null);
+  }, [activeTemplate]);
+
+  /**
+   * "Ganti Template" for the print on screen: the other prints are untouched, the photos already
+   * placed move to the new template in order (zoom/position reset: the slots have a new shape).
+   */
+  const changeTemplate = (entry: TemplateEntry) => {
+    const index = activeTemplate;
+    const next = toArrangeTemplate(entry) as Template;
+    const { slots, dropped } = refitSlots(filledSlots[index], slotCountOf(next));
+    setTemplates((prev) => prev.map((tpl, i) => (i === index ? next : tpl)));
+    setFilledSlots((prev) => ({ ...prev, [index]: slots }));
+    setSlotTransforms((prev) => ({ ...prev, [index]: {} }));
+    setSwapFrom(null);
+    setSelectedPhoto(null);
+    setChangeTemplateOpen(false);
+    if (dropped.length > 0) {
+      notify.info(t("photoArrange.changeTemplate.dropped", { count: dropped.length }));
+    }
+  };
+
+  /** Second tap of "Tukar posisi": swap the photos (and their zoom/position) of the two slots. */
+  const swapWith = (slotNumber: number) => {
+    const from = swapFrom;
+    setSwapFrom(null);
+    if (from === null || from === slotNumber) return;
+    setFilledSlots((prev) => ({ ...prev, [activeTemplate]: swapSlots(prev[activeTemplate], from, slotNumber) }));
+    setSlotTransforms((prev) => ({ ...prev, [activeTemplate]: swapSlots(prev[activeTemplate], from, slotNumber) }));
+  };
 
   const preloadImage = (src: string) => {
     const img = new Image();
@@ -399,7 +421,8 @@ export function PhotoArrangement() {
       }
     }, 100);
     return () => clearTimeout(timeout);
-  }, [activeTemplate, activeLayout, filledSlots]);
+    // templates[activeTemplate]: a changed template may keep the layout but not the slot shape.
+  }, [activeTemplate, activeLayout, filledSlots, templates[activeTemplate]]);
   const handleDragStart = (e: React.DragEvent, photoUrl: string) => {
     e.dataTransfer.setData("photoUrl", photoUrl);
   };
@@ -562,26 +585,6 @@ export function PhotoArrangement() {
   const endTour = () => setTourStep(ARRANGE_TOUR_STEPS.length);
   const firstFilledSlot = Math.min(...Object.keys(filledSlots[activeTemplate] || {}).map(Number));
 
-  const slotCountOf = (tpl: (typeof templates)[number]) =>
-    tpl.layout === "1"
-      ? 1
-      : tpl.layout === "2"
-        ? 2
-        : tpl.layout === "4"
-          ? 4
-          : tpl.layout === "8"
-            ? 8
-            : tpl.layout === "newspaper"
-              ? 1
-              : tpl.layout === "wannabeyours"
-                ? 1
-                : tpl.layout === "300days"
-                  ? 1
-                  : tpl.layout === "aboutu-v2"
-                    ? 2
-                    : tpl.layout === "custom"
-                      ? (tpl.customSlots?.length ?? 0)
-                      : 6;
   const isTemplateFull = (index: number) =>
     Boolean(templates[index]) && Object.keys(filledSlots[index] || {}).length === slotCountOf(templates[index]);
   const canConfirm = templates.every((_, templateIndex) => isTemplateFull(templateIndex));
@@ -642,15 +645,59 @@ export function PhotoArrangement() {
           >
             ✕
           </button>
+          {totalSlots > 1 && swapFrom === null && (
+            <button data-kiosk-ui="control"
+              aria-label={t("photoArrange.swap.button")}
+              title={t("photoArrange.swap.button")}
+              className="absolute top-1 left-1 z-50 bg-black hover:bg-gray-800 text-white rounded-full w-8 h-8 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity border-2 border-white shadow-lg cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedPhoto(null);
+                setSwapFrom(slotNum);
+              }}
+            >
+              <ArrowLeftRight size={16} strokeWidth={3} />
+            </button>
+          )}
+          {renderSwapOverlay(slotNum)}
         </div>
       );
     }
     return (
-      <div className="h-full bg-gray-100 flex flex-col items-center justify-center text-gray-400">
+      <div className="relative h-full bg-gray-100 flex flex-col items-center justify-center text-gray-400">
         <div className="text-8xl font-bold mb-2">{slotNum}</div>
         <p className="text-xl font-bold">
           {selectedPhoto ? "Click to place" : "Empty Slot"}
         </p>
+        {renderSwapOverlay(slotNum)}
+      </div>
+    );
+  };
+
+  // While "Tukar posisi" is on, every slot of the print takes the next tap: the slot the swap
+  // started from cancels it, any other slot (filled or empty) swaps with it.
+  const renderSwapOverlay = (slotNum: number) => {
+    if (swapFrom === null) return null;
+    const isSource = slotNum === swapFrom;
+    return (
+      <div
+        role="button"
+        data-kiosk-ui="control"
+        onClick={(e) => {
+          e.stopPropagation();
+          swapWith(slotNum);
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        className={`absolute inset-0 z-[60] flex items-center justify-center cursor-pointer ${
+          isSource ? "ring-8 ring-inset ring-yellow-400 bg-yellow-300/20" : "bg-black/35 hover:bg-black/20"
+        }`}
+      >
+        <span className={`flex items-center gap-1 px-2 py-1 rounded-full border-2 border-black text-sm font-black shadow-[2px_2px_0px_0px_#000] ${
+          isSource ? "bg-white text-black" : "bg-yellow-300 text-black"
+        }`}>
+          {isSource ? "✕ " + t("photoArrange.swap.cancel") : <><ArrowLeftRight size={14} strokeWidth={3} /> {t("photoArrange.swap.here")}</>}
+        </span>
       </div>
     );
   };
@@ -690,15 +737,42 @@ export function PhotoArrangement() {
             {/* LEFT SIDE - Photo Gallery */}
             <div className="col-span-8 h-full">
               <BrutalistCard data-kiosk-ui="surface" data-tour="arrange-gallery" className="p-6">
-                <div className="flex justify-between items-center mb-6">
+                <div className="flex justify-between items-center gap-4 mb-6">
                   <h2 className="text-3xl font-bold">
                     {t("photoArrange.gallery")}
                   </h2>
-                  {!preloadStatus.isDone && preloadStatus.total > 0 && (
-                    <span data-kiosk-ui="badge" className="bg-yellow-300 border-4 border-black px-4 py-2 font-bold text-lg shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] animate-pulse">
-                      ⏳ Memuat foto ({preloadStatus.loaded}/{preloadStatus.total})...
-                    </span>
-                  )}
+                  <div className="flex items-center gap-3">
+                    {!preloadStatus.isDone && preloadStatus.total > 0 && (
+                      <span data-kiosk-ui="badge" className="bg-yellow-300 border-4 border-black px-4 py-2 font-bold text-lg shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] animate-pulse">
+                        ⏳ Memuat foto ({preloadStatus.loaded}/{preloadStatus.total})...
+                      </span>
+                    )}
+                    {/* Ganti Template / Tukar posisi live here, not in the cramped Layout Template panel. */}
+                    {!printed && (
+                      swapFrom !== null ? (
+                        <div data-kiosk-ui="badge" className="flex items-center gap-3 bg-yellow-300 border-4 border-black rounded-xl px-4 py-2">
+                          <ArrowLeftRight size={22} strokeWidth={3} className="shrink-0" />
+                          <p className="font-bold text-lg leading-tight">{t("photoArrange.swap.hint")}</p>
+                          <button data-kiosk-ui="control"
+                            onClick={() => setSwapFrom(null)}
+                            className="shrink-0 bg-white border-2 border-black rounded-lg px-3 py-1 font-bold cursor-pointer hover:bg-gray-100"
+                          >
+                            {t("photoArrange.swap.cancel")}
+                          </button>
+                        </div>
+                      ) : (
+                        <BrutalistButton
+                          onClick={() => setChangeTemplateOpen(true)}
+                          disabled={printing || !templates[activeTemplate]}
+                          size="sm"
+                          variant="outline"
+                          className="whitespace-nowrap"
+                        >
+                          🔄 {t("photoArrange.changeTemplate.button", { label: templateLabel(activeTemplate) })}
+                        </BrutalistButton>
+                      )
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-5 gap-4 max-h-[995px] overflow-y-auto pr-2">
                   {displayPhotos.length === 0 ? (
@@ -1503,7 +1577,16 @@ export function PhotoArrangement() {
         </div>
       )}
 
-      {tourOpen && !previewOpen && !confirmOpen && !previewPhotoOpen && !successOpen && !(timer.isExpired && !timerDismissed && !isAddonFlow) && (
+      {changeTemplateOpen && templates[activeTemplate] && (
+        <ChangeTemplateModal
+          label={templateLabel(activeTemplate)}
+          currentBackground={templates[activeTemplate].background}
+          onPick={changeTemplate}
+          onCancel={() => setChangeTemplateOpen(false)}
+        />
+      )}
+
+      {tourOpen && !previewOpen && !confirmOpen && !changeTemplateOpen && !previewPhotoOpen && !successOpen && !(timer.isExpired && !timerDismissed && !isAddonFlow) && (
         <ArrangeTour
           step={tourStep}
           onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
