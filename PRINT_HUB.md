@@ -41,6 +41,11 @@ Semua pengaturan dilakukan lewat **Admin → Printer & Kertas → Pusat Print**.
 4. Klik **Tes Koneksi**. Kalau berhasil, muncul daftar printer yang ada di MacBook.
    - Kalau alamat `.local` gagal, salin ulang kode dengan alamat IP dari MacBook.
 5. Klik **Simpan**. Cetakan berikutnya dari booth ini akan keluar di printer MacBook.
+6. (Opsional) Supaya disk booth tidak penuh: **Admin → Penyimpanan → Hapus Foto Setelah Terunggah**.
+   Begitu semua file sesi masuk Google Drive, file itu langsung dihapus dari booth. Hasil cetak tetap ada
+   di MacBook (folder Hasil Booth). Foto mentah hanya tersimpan di Google Drive. Kalau upload gagal atau
+   Drive offline, foto tetap di booth sampai berhasil terunggah. Cetak ulang sesi yang sudah terhapus
+   dilakukan dari MacBook: **Admin → Riwayat Cetak**, pilih booth-nya.
 
 ## 3. Kalau ada masalah
 

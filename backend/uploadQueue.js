@@ -2,7 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { childPath, writeJsonAtomic } from "./safety.js";
 
-export function createQueueUploader({ queueDir, archiveDir, createFolder, uploadFiles, updateSession, io = fs }) {
+/**
+ * deleteUploaded: () => boolean. True on a booth that sends its prints to a print hub and whose
+ * owner turned on "Hapus foto setelah terunggah" (Admin → Penyimpanan): once every file of the
+ * session is in Google Drive, those files are removed from this computer. Files that were not
+ * uploaded (the owner's "Isi upload" choice) and session_info.json stay in the archive.
+ */
+export function createQueueUploader({ queueDir, archiveDir, createFolder, uploadFiles, updateSession, deleteUploaded = () => false, io = fs }) {
   const active = new Set();
   return async function uploadQueuedSession(folderName, onProgress) {
     const folder = childPath(queueDir, folderName);
@@ -42,8 +48,11 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       const dateDir = childPath(archiveDir, date);
       io.mkdirSync(dateDir, { recursive: true });
       // If archiving fails, keep the queue and its completed-file manifest for retry.
-      io.renameSync(folder, childPath(dateDir, folderName));
-      return { folderResult: meta.driveFolder, filesUploaded: names.length };
+      const archived = childPath(dateDir, folderName);
+      io.renameSync(folder, archived);
+      let localDeleted = 0;
+      if (names.length && deleteUploaded()) localDeleted = removeUploaded(archived, meta, io, updateSession);
+      return { folderResult: meta.driveFolder, filesUploaded: names.length, localDeleted };
     } catch (error) {
       if (meta) {
         updateSession(meta.id, { driveStatus: meta.status === "uploaded" ? "archive_pending" : "upload_failed", driveError: error.message });
@@ -53,4 +62,26 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       active.delete(folder);
     }
   };
+}
+
+/** Removes the session's uploaded files from its archive folder; the upload itself already succeeded. */
+function removeUploaded(archived, meta, io, updateSession) {
+  const removed = [];
+  for (const name of meta.uploadedFiles) {
+    try {
+      io.unlinkSync(childPath(archived, name));
+      removed.push(name);
+    } catch (err) {
+      if (err?.code === "ENOENT") removed.push(name);
+      else console.warn(`[GDrive] ${name} tidak bisa dihapus dari booth setelah terunggah: ${err.message}`);
+    }
+  }
+  meta.localDeleted = removed;
+  meta.localDeletedAt = new Date().toISOString();
+  try {
+    writeJsonAtomic(path.join(archived, "session_info.json"), meta);
+  } catch { /* the files are gone either way; the note is only for the archive list */ }
+  updateSession(meta.id, { localFilesDeleted: removed.length });
+  console.log(`[GDrive] ${removed.length} file sesi dihapus dari booth ini (sudah ada di Google Drive).`);
+  return removed.length;
 }

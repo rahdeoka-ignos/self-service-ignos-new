@@ -544,6 +544,7 @@ const uploadQueuedSession = createQueueUploader({
   queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR,
   createFolder: (name, options) => createCustomerFolder(name, { ...options, studioName: readBranding().studioName }),
   uploadFiles: uploadMultipleFiles, updateSession: updateDriveSession,
+  deleteUploaded: () => deleteAfterUploadActive(),
 });
 
 app.post("/api/gdrive-upload-pending", async (req, res) => {
@@ -1066,8 +1067,15 @@ const STORAGE_CONFIG_JSON = path.join(SESSIONS_DIR, "storage-config.json");
 const DEFAULT_STORAGE_CONFIG = {
   autoCleanEnabled: true,
   retentionDays: 7,
+  // Booth with a print hub: remove a session's files once they are all in Google Drive
+  // (backend/uploadQueue.js). Only works while this computer sends its prints to a hub.
+  deleteAfterUpload: false,
   lastCleanedAt: null,
 };
+
+function deleteAfterUploadActive() {
+  return readStorageConfig().deleteAfterUpload === true && currentHubRole() === "kiosk";
+}
 
 function readStorageConfig() {
   if (!fs.existsSync(STORAGE_CONFIG_JSON)) {
@@ -1296,6 +1304,8 @@ function getFullStorageStats() {
       },
     },
     retentionPolicy: config,
+    // "Hapus foto setelah terunggah" needs this computer to be a booth of a print hub.
+    deleteAfterUpload: { available: currentHubRole() === "kiosk", active: deleteAfterUploadActive() },
   };
 }
 
@@ -1352,11 +1362,15 @@ app.get("/api/storage-stats", (req, res) => {
 app.post("/api/storage-policy", (req, res) => {
   try {
     const current = readStorageConfig();
-    const { autoCleanEnabled, retentionDays } = req.body;
+    const { autoCleanEnabled, retentionDays, deleteAfterUpload } = req.body;
+    if (deleteAfterUpload === true && !current.deleteAfterUpload && currentHubRole() !== "kiosk") {
+      return res.status(409).json({ error: "Hapus foto setelah terunggah hanya untuk booth yang tersambung ke pusat print (Admin → Printer & Kertas → Pusat Print)." });
+    }
     const updated = {
       ...current,
       autoCleanEnabled: typeof autoCleanEnabled === "boolean" ? autoCleanEnabled : current.autoCleanEnabled,
       retentionDays: typeof retentionDays === "number" ? Math.max(1, retentionDays) : current.retentionDays,
+      deleteAfterUpload: typeof deleteAfterUpload === "boolean" ? deleteAfterUpload : current.deleteAfterUpload === true,
     };
     writeStorageConfig(updated);
     res.json({ success: true, policy: updated });
@@ -2926,7 +2940,9 @@ app.post("/api/print-log/:id/reprint", async (req, res) => {
   if (!filePath) {
     return res.status(410).json({ success: false, error: original.file
       ? "Salinan hasil booth sudah tidak ada di folder cadangan (dipindah atau dihapus)."
-      : "File cetak sudah dihapus dari komputer ini (melewati masa simpan arsip)." });
+      : deleteAfterUploadActive()
+        ? "File cetak sudah dihapus dari booth ini setelah terunggah ke Google Drive. Cetak ulang dari pusat print (Admin → Riwayat Cetak, pilih booth ini)."
+        : "File cetak sudah dihapus dari komputer ini (melewati masa simpan arsip)." });
   }
   const logEntry = { filename: original.filename, label: original.label, productType: original.productType, copies, reprintOf: original.id,
     booth: original.booth || null, file: original.file || null };

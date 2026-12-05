@@ -163,6 +163,47 @@ test("archive failure never deletes local photos and retry does not upload again
   assert.deepEqual(batches, [3, 0]);
 });
 
+test("a booth of a print hub drops uploaded files once the whole session is in Drive", async (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.folder, "raw-only-local.jpg"), "fixture"); // not chosen for Drive (Isi upload)
+  let first = true, deleteOn = true;
+  const updates = [];
+  const upload = createQueueUploader({ ...f,
+    deleteUploaded: () => deleteOn,
+    createFolder: async () => ({ folderId: "drive-id" }),
+    updateSession: (_id, changes) => updates.push(changes),
+    uploadFiles: async (files, _id, progress) => {
+      if (first) {
+        first = false;
+        await progress(1, 3, "one.jpg", "done");
+        throw new Error("Mock network failure");
+      }
+      for (const file of files) await progress(0, 0, path.basename(file), "done");
+    },
+  });
+  await assert.rejects(upload("session"), /network failure/);
+  assert.ok(fs.existsSync(path.join(f.folder, "one.jpg")), "nothing is removed while the session is only partly uploaded");
+
+  const result = await upload("session");
+  assert.equal(result.localDeleted, 3);
+  const archived = path.join(f.archiveDir, "2026-11-13", "session");
+  for (const name of ["one.jpg", "two.jpg", "receipt.pdf"]) assert.equal(fs.existsSync(path.join(archived, name)), false);
+  assert.ok(fs.existsSync(path.join(archived, "raw-only-local.jpg")), "files not uploaded stay");
+  const meta = JSON.parse(fs.readFileSync(path.join(archived, "session_info.json"), "utf8"));
+  assert.deepEqual(meta.localDeleted, ["one.jpg", "two.jpg", "receipt.pdf"]);
+  assert.equal(updates.at(-1).localFilesDeleted, 3);
+});
+
+test("without the switch (or without a print hub) uploaded files stay in the archive", async (t) => {
+  const f = fixture(t);
+  const upload = createQueueUploader({ ...f, deleteUploaded: () => false,
+    createFolder: async () => ({ folderId: "drive-id" }), updateSession() {},
+    uploadFiles: async (files, _id, progress) => { for (const file of files) await progress(0, 0, path.basename(file), "done"); },
+  });
+  assert.equal((await upload("session")).localDeleted, 0);
+  assert.ok(fs.existsSync(path.join(f.archiveDir, "2026-11-13", "session", "one.jpg")));
+});
+
 test("concurrent retries for one queue folder are rejected", async (t) => {
   const f = fixture(t);
   let release;

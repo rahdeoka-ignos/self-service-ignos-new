@@ -73,7 +73,7 @@ function loadRoutes(t, { autoPrintFile, ...overrides }) {
     recordPrint: (entry) => printLog.record({ ...entry, branch: 'Tabanan' }),
     recordPrintWithJob: (entry, job) => printLog.record({ ...entry, job, branch: 'Tabanan' }),
     printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS, setTimeout, clearTimeout, console,
-    PRINT_HUB_JSON: 'unused', readHubConfig: () => ({ role: 'off' }),
+    PRINT_HUB_JSON: 'unused', readHubConfig: () => ({ role: 'off' }), deleteAfterUploadActive: () => false,
     getDetailedPrinterStatus: async () => ({ success: true, printers: [] }),
     fetchHubStatus: async () => { throw new Error('no hub'); },
     cancelLocalJobs: async () => { throw new Error('unused'); },
@@ -111,12 +111,16 @@ test('reprint finds the archived file, sends it with the chosen copies, and reco
 });
 
 test('reprint reports a deleted file and a failing printer without crashing', async (t) => {
-  const { routes, printLog, dirs } = loadRoutes(t, { autoPrintFile: async () => { throw new Error('Kertas habis'); } });
+  const { routes, printLog, dirs, ctx } = loadRoutes(t, { autoPrintFile: async () => { throw new Error('Kertas habis'); } });
   const gone = printLog.record({ filename: 'gone.png', productType: '4r', copies: 1, status: 'failed' });
   const missing = response();
   await routes['POST /api/print-log/:id/reprint']({ params: { id: gone.id }, body: {} }, missing);
   assert.equal(missing.statusCode, 410);
   assert.match(missing.body.error, /sudah dihapus/);
+  ctx.deleteAfterUploadActive = () => true; // booth that drops files after upload: point to the hub
+  const atHub = response();
+  await routes['POST /api/print-log/:id/reprint']({ params: { id: gone.id }, body: {} }, atHub);
+  assert.match(atHub.body.error, /pusat print/);
 
   fs.writeFileSync(path.join(dirs.PHOTOS_DIR, 'here.png'), 'x');
   const here = printLog.record({ filename: 'here.png', productType: '4r', copies: 1, status: 'failed' });

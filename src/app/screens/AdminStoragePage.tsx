@@ -82,8 +82,11 @@ interface StorageStats {
   retentionPolicy: {
     autoCleanEnabled: boolean;
     retentionDays: number;
+    deleteAfterUpload?: boolean;
     lastCleanedAt: string | null;
   };
+  /** Booth of a print hub: may remove a session's files once they are in Google Drive. */
+  deleteAfterUpload?: { available: boolean; active: boolean };
 }
 
 const API = "http://localhost:5000";
@@ -103,6 +106,7 @@ export function AdminStoragePage() {
   const [autoCleanEnabled, setAutoCleanEnabled] = useState(true);
   const [retentionDays, setRetentionDays] = useState(7);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [savingDeleteAfterUpload, setSavingDeleteAfterUpload] = useState(false);
 
   // Reusable confirmation modal state
   const [modalConfig, setModalConfig] = useState<{
@@ -208,6 +212,34 @@ export function AdminStoragePage() {
       notify.error("Gagal Menyimpan Kebijakan Penyimpanan", err);
     } finally {
       setSavingPolicy(false);
+    }
+  };
+
+  // Saved right away: "Hapus foto setelah terunggah" (booths of a print hub only).
+  const handleDeleteAfterUpload = async (enabled: boolean) => {
+    try {
+      setSavingDeleteAfterUpload(true);
+      const res = await fetch(`${API}/api/storage-policy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleteAfterUpload: enabled }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify.success(
+          enabled ? "Hapus Setelah Terunggah Aktif" : "Hapus Setelah Terunggah Nonaktif",
+          enabled
+            ? "Foto sesi berikutnya dihapus dari booth ini begitu semuanya sudah ada di Google Drive."
+            : "Foto sesi kembali disimpan di arsip booth ini sesuai batas retensi.",
+        );
+        fetchStats();
+      } else {
+        notify.error("Gagal Menyimpan Pengaturan", data.error || `Server menolak perubahan (HTTP ${res.status}).`);
+      }
+    } catch (err) {
+      notify.error("Gagal Menyimpan Pengaturan", err);
+    } finally {
+      setSavingDeleteAfterUpload(false);
     }
   };
 
@@ -699,6 +731,45 @@ export function AdminStoragePage() {
                 </div>
               </div>
             </div>
+
+            {/* Box 4: Hapus foto setelah terunggah (booth dengan pusat print) */}
+            {(stats?.deleteAfterUpload?.available || stats?.retentionPolicy.deleteAfterUpload) && (
+              <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
+                      Hapus Foto Setelah Terunggah
+                    </h3>
+                    <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
+                      Begitu semua file sesi berhasil masuk Google Drive, foto dan hasil cetaknya langsung dihapus dari booth ini.
+                      Hasil cetak tetap tersimpan di pusat print (folder Hasil Booth); foto mentah hanya ada di Google Drive.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer select-none shrink-0 mt-1">
+                    <input
+                      type="checkbox"
+                      checked={stats?.retentionPolicy.deleteAfterUpload === true}
+                      disabled={savingDeleteAfterUpload || (!stats?.deleteAfterUpload?.available && stats?.retentionPolicy.deleteAfterUpload !== true)}
+                      onChange={(e) => handleDeleteAfterUpload(e.target.checked)}
+                      className="sr-only peer"
+                      aria-label="Hapus foto setelah terunggah"
+                    />
+                    <div className="w-8 h-4.5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-[#c0d0e7] peer-disabled:opacity-40 relative" />
+                  </label>
+                </div>
+                <ul className="text-[12px] text-[var(--admin-muted,#92989d)] leading-[1.7] list-disc pl-5 space-y-0.5">
+                  <li>Kalau upload gagal atau Google Drive offline, foto tetap di booth sampai berhasil terunggah.</li>
+                  <li>File yang tidak diunggah (pilihan "Isi upload" di panel owner) tetap disimpan di sini sesuai batas retensi.</li>
+                  <li>Cetak ulang sesi yang sudah terhapus dilakukan dari pusat print: Admin → Riwayat Cetak, pilih booth ini.</li>
+                  <li>Kalau "Hapus otomatis" Google Drive dinyalakan di panel owner, foto mentah ikut hilang saat folder Drive-nya dihapus.</li>
+                </ul>
+                {stats?.retentionPolicy.deleteAfterUpload && !stats?.deleteAfterUpload?.available && (
+                  <p className="text-[12px] text-amber-300">
+                    Tidak berjalan: komputer ini sedang tidak tersambung ke pusat print, jadi foto tetap disimpan di sini.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
 
