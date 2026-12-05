@@ -135,9 +135,7 @@ export function ArrangeTour({ step, onNext, onSkip }: { step: number; onNext: ()
           >
             {current.button}
           </button>
-        ) : (
-          <p className="mt-4 text-lg font-semibold text-gray-500">👆 Coba sekarang</p>
-        )}
+        ) : null}
       </div>
     </div>
   );

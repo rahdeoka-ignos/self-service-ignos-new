@@ -15,6 +15,7 @@ import { useCountdownTimer } from "../../hooks/useCountdownTimer";
 import { TimerExpiredModal } from "../components/TimerExpiredModal";
 import { TimerBar } from "../components/TimerBar";
 import { ArrangeTour } from "../components/arrange-tour/ArrangeTour";
+import { ArrangeTourIntro } from "../components/arrange-tour/ArrangeTourIntro";
 import { ARRANGE_TOUR_STEPS, ARRANGE_TOUR_DONE_KEY, tourStepFor } from "../components/arrange-tour/arrangeTourSteps.js";
 import type { CustomSlotDef } from "../../types/template";
 import { useKioskTheme } from "../../context/KioskThemeContext";
@@ -191,6 +192,8 @@ export function PhotoArrangement() {
       return 0;
     }
   });
+  // The tour starts with a pop-up that offers it (ArrangeTourIntro); the spotlight comes after "Mulai".
+  const [tourIntro, setTourIntro] = useState(true);
   const [tourAdjusted, setTourAdjusted] = useState(false);
   const [tourPreviewed, setTourPreviewed] = useState(false);
   const [timerDismissed, setTimerDismissed] = useState(false);
@@ -1587,11 +1590,15 @@ export function PhotoArrangement() {
       )}
 
       {tourOpen && !previewOpen && !confirmOpen && !changeTemplateOpen && !previewPhotoOpen && !successOpen && !(timer.isExpired && !timerDismissed && !isAddonFlow) && (
-        <ArrangeTour
-          step={tourStep}
-          onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
-          onSkip={endTour}
-        />
+        tourIntro ? (
+          <ArrangeTourIntro onStart={() => setTourIntro(false)} onSkip={endTour} />
+        ) : (
+          <ArrangeTour
+            step={tourStep}
+            onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
+            onSkip={endTour}
+          />
+        )
       )}
     </div>
   );
