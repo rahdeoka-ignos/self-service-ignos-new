@@ -13,7 +13,8 @@ import { useTranslation } from "react-i18next";
 import { useCountdownTimer } from "../../hooks/useCountdownTimer";
 import { TimerExpiredModal } from "../components/TimerExpiredModal";
 import { TimerBar } from "../components/TimerBar";
-import { PhotoArrangementTutorial } from "../components/PhotoArrangementTutorial";
+import { ArrangeTour } from "../components/arrange-tour/ArrangeTour";
+import { ARRANGE_TOUR_STEPS, ARRANGE_TOUR_DONE_KEY, tourStepFor } from "../components/arrange-tour/arrangeTourSteps.js";
 import type { CustomSlotDef } from "../../types/template";
 import { useKioskTheme } from "../../context/KioskThemeContext";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
@@ -174,7 +175,16 @@ export function PhotoArrangement() {
   // apply, otherwise an expired session pops "time's up" the moment the customer arrives here.
   const isAddonFlow = !!location.state?.returnState;
   const navigatedRef = useRef(false);
-  const [showTutorial, setShowTutorial] = useState(true);
+  // Guided "Susun Foto" tour, once per customer session (arrangeTourSteps.js).
+  const [tourStep, setTourStep] = useState<number>(() => {
+    try {
+      return sessionStorage.getItem(ARRANGE_TOUR_DONE_KEY) ? ARRANGE_TOUR_STEPS.length : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [tourAdjusted, setTourAdjusted] = useState(false);
+  const [tourPreviewed, setTourPreviewed] = useState(false);
   const [timerDismissed, setTimerDismissed] = useState(false);
   const [preloadStatus, setPreloadStatus] = useState<PreloadProgress>({ loaded: 0, total: 0, isDone: false });
 
@@ -533,29 +543,58 @@ export function PhotoArrangement() {
     }
   };
 
-  const canConfirm = templates.every((tpl, templateIndex) => {
-    const slots =
-      tpl.layout === "1"
-        ? 1
-        : tpl.layout === "2"
-          ? 2
-          : tpl.layout === "4"
-            ? 4
-            : tpl.layout === "8"
-              ? 8
-              : tpl.layout === "newspaper"
+  const tourOpen = tourStep < ARRANGE_TOUR_STEPS.length;
+  const tourFilled = Object.keys(filledSlots[activeTemplate] || {}).length;
+  const tourState = { filledCount: tourFilled, slotCount: totalSlots, adjusted: tourAdjusted, previewed: tourPreviewed };
+  const tourStepId = tourOpen ? ARRANGE_TOUR_STEPS[tourStep]?.id : null;
+  useEffect(() => {
+    setTourStep((step) => tourStepFor(step, tourState));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourFilled, totalSlots, tourAdjusted, tourPreviewed]);
+  useEffect(() => {
+    if (tourOpen) return;
+    try {
+      sessionStorage.setItem(ARRANGE_TOUR_DONE_KEY, "1");
+    } catch {
+      // private mode: the tour may show again on this screen
+    }
+  }, [tourOpen]);
+  const endTour = () => setTourStep(ARRANGE_TOUR_STEPS.length);
+  const firstFilledSlot = Math.min(...Object.keys(filledSlots[activeTemplate] || {}).map(Number));
+
+  const slotCountOf = (tpl: (typeof templates)[number]) =>
+    tpl.layout === "1"
+      ? 1
+      : tpl.layout === "2"
+        ? 2
+        : tpl.layout === "4"
+          ? 4
+          : tpl.layout === "8"
+            ? 8
+            : tpl.layout === "newspaper"
+              ? 1
+              : tpl.layout === "wannabeyours"
                 ? 1
-                : tpl.layout === "wannabeyours"
+                : tpl.layout === "300days"
                   ? 1
-                  : tpl.layout === "300days"
-                    ? 1
-                    : tpl.layout === "aboutu-v2"
-                      ? 2
-                      : tpl.layout === "custom"
-                        ? (tpl.customSlots?.length ?? 0)
-                        : 6;
-    return Object.keys(filledSlots[templateIndex] || {}).length === slots;
-  });
+                  : tpl.layout === "aboutu-v2"
+                    ? 2
+                    : tpl.layout === "custom"
+                      ? (tpl.customSlots?.length ?? 0)
+                      : 6;
+  const isTemplateFull = (index: number) =>
+    Boolean(templates[index]) && Object.keys(filledSlots[index] || {}).length === slotCountOf(templates[index]);
+  const canConfirm = templates.every((_, templateIndex) => isTemplateFull(templateIndex));
+  // Per print: Preview and "Lanjut ke Cetak 2" work as soon as the print on screen is full.
+  const currentFull = isTemplateFull(activeTemplate);
+  const nextIncomplete = canConfirm
+    ? -1
+    : ([
+        ...templates.map((_, i) => i).slice(activeTemplate + 1),
+        ...templates.map((_, i) => i).slice(0, activeTemplate),
+      ].find((i) => !isTemplateFull(i)) ?? -1);
+  const templateLabel = (index: number) =>
+    joinedBonus && index >= regularCount ? `Bonus ${index - regularCount + 1}` : `Cetak ${index + 1}`;
 
   // Helper render slot isi — sama untuk semua layout
   const renderSlotContent = (slotNum: number) => {
@@ -564,6 +603,7 @@ export function PhotoArrangement() {
       return (
         <div
           key={`${activeTemplate}-${slotNum}`}
+          data-tour={slotNum === firstFilledSlot ? "arrange-filled-slot" : undefined}
           className="relative w-full h-full group"
         >
           <SlotImage
@@ -582,6 +622,7 @@ export function PhotoArrangement() {
               updateTransform(activeTemplate, slotNum, t.scale, t.x, t.y)
             }
             filter={FILTERS.find((f) => f.id === activeFilter)?.style || ""}
+            onUserAdjust={tourOpen && !tourAdjusted ? () => setTourAdjusted(true) : undefined}
           />
           <button data-kiosk-ui="control" data-kiosk-tone="danger"
             className="absolute top-1 right-1 z-50 bg-red-500 hover:bg-red-600 text-white rounded-full w-7 h-7 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity border-2 border-white shadow-lg cursor-pointer"
@@ -648,7 +689,7 @@ export function PhotoArrangement() {
           <div className="grid grid-cols-12 gap-8 flex-1 overflow-hidden mb-5">
             {/* LEFT SIDE - Photo Gallery */}
             <div className="col-span-8 h-full">
-              <BrutalistCard data-kiosk-ui="surface" className="p-6">
+              <BrutalistCard data-kiosk-ui="surface" data-tour="arrange-gallery" className="p-6">
                 <div className="flex justify-between items-center mb-6">
                   <h2 className="text-3xl font-bold">
                     {t("photoArrange.gallery")}
@@ -673,6 +714,7 @@ export function PhotoArrangement() {
                     displayPhotos.map((photo, index) => (
                       <BrutalistCard data-kiosk-ui="surface"
                         key={index}
+                        data-tour={index === 0 ? "arrange-gallery-photo" : undefined}
                         draggable
                         onDragStart={(e) => handleDragStart(e, photo.full)}
                         onClick={() => handlePhotoClick(photo)}
@@ -686,9 +728,10 @@ export function PhotoArrangement() {
                           style={{ imageRendering: "auto" }}
                         />
                         <button data-kiosk-ui="control"
-                          className="absolute top-2 right-2 z-50 bg-white text-black text-base font-bold px-5 py-2 rounded-lg border-2 border-black opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black hover:text-white cursor-pointer"
+                          className={`absolute top-2 right-2 z-50 bg-white text-black text-base font-bold px-5 py-2 rounded-lg border-2 border-black ${tourStepId === "preview" && index === 0 ? "opacity-100" : "opacity-0"} group-hover:opacity-100 transition-opacity hover:bg-black hover:text-white cursor-pointer`}
                           onClick={(e) => {
                             e.stopPropagation();
+                            setTourPreviewed(true);
                             setPreviewPhotoIndex(index);
                             setPreviewPhotoUrl(photoGallery[index]?.full || photo.full);
                             setIsFlippedX(false);
@@ -749,7 +792,7 @@ export function PhotoArrangement() {
 
               <div className="flex-1 overflow-y-auto mt-8">
                 <div className="px-6 mt-2">
-                  <div className="relative aspect-[2/3] w-full max-w-xl rounded-2xl border-4 border-black overflow-hidden">
+                  <div data-tour="arrange-template" className="relative aspect-[2/3] w-full max-w-xl rounded-2xl border-4 border-black overflow-hidden">
                     {/* TEMPLATE BACKGROUND */}
                     <img
                       src={templates[activeTemplate]?.background}
@@ -1129,11 +1172,12 @@ export function PhotoArrangement() {
                     )}
                   </div>
 
-                  <div className="mt-12 space-y-4">
+                  {/* Pressing Preview or Lanjutkan ends the tour: the customer has got there. */}
+                  <div data-tour="arrange-actions" className="mt-12 space-y-4" onClickCapture={() => tourOpen && endTour()}>
                     <div className="flex gap-x-4 w-full">
                       <BrutalistButton
                         onClick={handlePreviewPrint}
-                        disabled={!canConfirm}
+                        disabled={!currentFull}
                         size="sm"
                         variant="outline"
                         className="w-full"
@@ -1144,9 +1188,11 @@ export function PhotoArrangement() {
                         onClick={
                           printed
                             ? () => navigateBackToAddons()
-                            : () => setConfirmOpen(true)
+                            : canConfirm
+                              ? () => setConfirmOpen(true)
+                              : () => setActiveTemplate(nextIncomplete)
                         }
-                        disabled={!canConfirm || printing}
+                        disabled={printing || (!printed && !canConfirm && (!currentFull || nextIncomplete < 0))}
                         size="sm"
                         className="w-full"
                       >
@@ -1154,7 +1200,11 @@ export function PhotoArrangement() {
                           ? t("photoArrange.actions.generating")
                           : printed
                             ? t("photoArrange.actions.next")
-                            : t("photoArrange.actions.finishPrint")}
+                            : canConfirm
+                              ? t("photoArrange.actions.finishPrint")
+                              : currentFull
+                                ? t("photoArrange.actions.nextPrint", { label: templateLabel(nextIncomplete) })
+                                : t("photoArrange.actions.finishPrint")}
                       </BrutalistButton>
                     </div>
                   </div>
@@ -1453,8 +1503,12 @@ export function PhotoArrangement() {
         </div>
       )}
 
-      {showTutorial && (
-        <PhotoArrangementTutorial onDone={() => setShowTutorial(false)} />
+      {tourOpen && !previewOpen && !confirmOpen && !previewPhotoOpen && !successOpen && !(timer.isExpired && !timerDismissed && !isAddonFlow) && (
+        <ArrangeTour
+          step={tourStep}
+          onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
+          onSkip={endTour}
+        />
       )}
     </div>
   );

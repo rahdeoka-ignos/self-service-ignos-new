@@ -253,9 +253,9 @@ export function PeopleCount() {
                   variant="outline"
                   onClick={handleDecrement}
                   disabled={count <= minCount}
-                  className="w-20 h-20 p-0 flex items-center justify-center cursor-pointer"
+                  aria-label="Kurangi" className="w-28 h-28 p-0 flex items-center justify-center cursor-pointer"
                 >
-                  <Minus size={32} strokeWidth={4} />
+                  <Minus size={48} strokeWidth={4} />
                 </BrutalistButton>
 
                 <div data-kiosk-ui="surface" className={`font-bold min-w-[160px] text-center py-6 px-8 ${illustrated ? "woset-display text-8xl" : "text-9xl border-8 border-black rounded-3xl bg-white"}`}>
@@ -267,9 +267,9 @@ export function PeopleCount() {
                   variant="outline"
                   onClick={handleIncrement}
                   disabled={count >= maxCount}
-                  className="w-20 h-20 p-0 flex items-center justify-center cursor-pointer"
+                  aria-label="Tambah" className="w-28 h-28 p-0 flex items-center justify-center cursor-pointer"
                 >
-                  <Plus size={32} strokeWidth={4} />
+                  <Plus size={48} strokeWidth={4} />
                 </BrutalistButton>
               </div>
             </div>
