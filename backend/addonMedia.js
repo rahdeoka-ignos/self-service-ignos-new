@@ -18,6 +18,8 @@ const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/;
 const TMP_PREFIX = ".upload-";
 /** Written in the data folder once the videos of the old kiosk folder have been looked for. */
 export const COPY_DONE_FILE = "data/addon-media.json";
+/** Files already brought over from the installer's own app folder (each one once). */
+export const INSTALLER_COPY_FILE = "data/addon-media-installer.json";
 
 /**
  * File name an add-on's `image` points at, when it is one of our add-on files: "/addons/cetak4r.mp4"
@@ -217,5 +219,72 @@ export function createAddonMedia({ dataRoot, appDir }) {
     return copied;
   }
 
-  return { customDir, editable, list, status, save, reset, copyFromOldFolder };
+  /**
+   * A Mac installed from a .dmg that was built in a folder holding the videos carries them inside the
+   * installer's app folder (Resources/app/dist/addons). An update runs another app folder without
+   * them, so the kiosk lost its preview videos. The installer's folder stays on the computer: copy
+   * every add-on file it has and the running app does not into the data folder, where they survive
+   * any update or reinstall. Each file once, so "Pakai bawaan" on one of them is not undone.
+   */
+  async function copyFromInstaller(installerDir, { log = () => {} } = {}) {
+    if (!editable || !installerDir || path.resolve(installerDir) === path.resolve(appDir)) return [];
+    const recordFile = path.join(dataRoot, INSTALLER_COPY_FILE);
+    let record = {};
+    try { record = JSON.parse(fs.readFileSync(recordFile, "utf8")) || {}; } catch {}
+    const done = new Set(Array.isArray(record.copied) ? record.copied : []);
+    const copied = [];
+    for (const dir of [path.join(installerDir, "dist", "addons"), path.join(installerDir, "public", "addons")]) {
+      let names = [];
+      try { names = fs.readdirSync(dir).filter(isAddonMediaName); } catch {}
+      for (const name of names) {
+        if (done.has(name) || builtIn(name) || customFile(name)) continue;
+        const src = path.join(dir, name);
+        try {
+          if (!(await copyMedia(src, name))) continue;
+          done.add(name);
+          copied.push(name);
+        } catch (e) {
+          log(`Video add-on ${name} tidak tersalin dari aplikasi bawaan installer: ${e.message}`);
+        }
+      }
+    }
+    if (copied.length) {
+      fs.mkdirSync(path.dirname(recordFile), { recursive: true });
+      fs.writeFileSync(recordFile, JSON.stringify({ updatedAt: new Date().toISOString(), from: installerDir, copied: [...done].sort() }, null, 2), "utf8");
+    }
+    return copied;
+  }
+
+  /** Copies one checked media file into the data folder through a temp file. False when skipped. */
+  async function copyMedia(src, name) {
+    const st = fs.statSync(src);
+    if (!st.isFile() || st.size === 0 || st.size > MAX_ADDON_MEDIA_BYTES) return false;
+    const fd = fs.openSync(src, "r");
+    const head = Buffer.alloc(16);
+    try { fs.readSync(fd, head, 0, 16, 0); } finally { fs.closeSync(fd); }
+    if (mediaProblem(name, sniffMedia(head))) return false;
+    fs.mkdirSync(customDir, { recursive: true });
+    const tmp = path.join(customDir, `${TMP_PREFIX}${crypto.randomBytes(6).toString("hex")}`);
+    try {
+      await fs.promises.copyFile(src, tmp);
+      fs.renameSync(tmp, path.join(customDir, name));
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+    return true;
+  }
+
+  return { customDir, editable, list, status, save, reset, copyFromOldFolder, copyFromInstaller };
+}
+
+/**
+ * The app folder the installer put on this computer (the .app's Resources/app on a Mac,
+ * resources/app next to the .exe on Windows), found from the Electron binary that runs the server.
+ * Null outside the desktop app or when it is not there.
+ */
+export function installerAppDir({ desktop = process.env.POCIP_DESKTOP === "1", execPath = process.execPath, platform = process.platform } = {}) {
+  if (!desktop) return null;
+  const exeDir = path.dirname(execPath);
+  const dir = platform === "darwin" ? path.join(exeDir, "..", "Resources", "app") : path.join(exeDir, "resources", "app");
+  return fs.existsSync(path.join(dir, "package.json")) ? path.resolve(dir) : null;
 }

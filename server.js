@@ -51,7 +51,7 @@ import { cleanInstagram, createTransactionSync, startTransactionSync } from "./b
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { presetCatalog } from "./backend/themePresetRequest.js";
 import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./backend/branchTheme.js";
-import { createAddonMedia } from "./backend/addonMedia.js";
+import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
@@ -4170,7 +4170,11 @@ app.listen(SERVER_PORT, () => {
   startFileWatcher();
   addonMedia.copyFromOldFolder({ log: console.warn })
     .then((copied) => { if (copied.length) console.log(`Video add-on dari folder lama disalin: ${copied.join(", ")}`); })
-    .catch((e) => console.warn("Video add-on dari folder lama tidak tersalin:", e.message));
+    .catch((e) => console.warn("Video add-on dari folder lama tidak tersalin:", e.message))
+    // After an update the running app folder may lack videos the installer's own folder still has.
+    .then(() => addonMedia.copyFromInstaller(installerAppDir(), { log: console.warn }))
+    .then((copied) => { if (copied?.length) console.log(`Video add-on dari aplikasi bawaan installer disalin: ${copied.join(", ")}`); })
+    .catch((e) => console.warn("Video add-on dari aplikasi bawaan installer tidak tersalin:", e.message));
   deviceWatcher.start();
   startDeviceEvents();
   // Kiosk mode: report this booth's status to the print hub every 30 s (Admin → Status Booth).

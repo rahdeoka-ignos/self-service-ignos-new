@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { createAddonMedia, addonMediaSlot, sniffMedia, mediaProblem, COPY_DONE_FILE, MAX_ADDON_MEDIA_BYTES } from "../backend/addonMedia.js";
+import { createAddonMedia, installerAppDir, addonMediaSlot, sniffMedia, mediaProblem, COPY_DONE_FILE, MAX_ADDON_MEDIA_BYTES } from "../backend/addonMedia.js";
 import { staffMayCall } from "../backend/security.js";
 
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from("ftypisom"), Buffer.alloc(200, 7)]);
@@ -116,6 +116,49 @@ test("videos left in the old kiosk folder are copied once; pictures the build al
   assert.deepEqual(await media.copyFromOldFolder(), []);
   assert.equal(fs.existsSync(path.join(dataRoot, "public", "addons", "cetak4r.mp4")), false);
   assert.ok(appDir);
+});
+
+test("after an update, videos the installer's own app folder still has come back, each once", async (t) => {
+  const { dataRoot, media } = setup(t);
+  const installer = fs.mkdtempSync(path.join(os.tmpdir(), "pocip-addon-installer-"));
+  t.after(() => fs.rmSync(installer, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(installer, "dist", "addons"), { recursive: true });
+  fs.writeFileSync(path.join(installer, "dist", "addons", "cetak4r.mp4"), MP4);
+  fs.writeFileSync(path.join(installer, "dist", "addons", "keychain.mp4"), MP4);
+  fs.writeFileSync(path.join(installer, "dist", "addons", "broken.mp4"), PNG); // not a video: skipped
+  fs.writeFileSync(path.join(installer, "dist", "addons", "keychain-kotak-plastik.png"), Buffer.concat([PNG, Buffer.from("old")])); // the running app has its own
+  fs.mkdirSync(path.join(dataRoot, "public", "addons"), { recursive: true });
+  const own = Buffer.concat([MP4, Buffer.from("own")]);
+  fs.writeFileSync(path.join(dataRoot, "public", "addons", "keychain.mp4"), own); // studio's own video stays
+
+  assert.deepEqual(await media.copyFromInstaller(null), []);
+  assert.deepEqual(await media.copyFromInstaller(installer), ["cetak4r.mp4"]);
+  assert.deepEqual(fs.readFileSync(path.join(dataRoot, "public", "addons", "cetak4r.mp4")), MP4);
+  assert.deepEqual(fs.readFileSync(path.join(dataRoot, "public", "addons", "keychain.mp4")), own);
+  assert.deepEqual(fs.readdirSync(path.join(dataRoot, "public", "addons")).sort(), ["cetak4r.mp4", "keychain.mp4"]);
+  assert.equal(media.list().files["cetak4r.mp4"].custom.size, MP4.length);
+
+  // "Pakai bawaan" afterwards is not undone at the next start.
+  media.reset("cetak4r.mp4");
+  assert.deepEqual(await media.copyFromInstaller(installer), []);
+  // Running straight from the installer's folder (no update yet): nothing to copy.
+  const same = createAddonMedia({ dataRoot, appDir: installer });
+  assert.deepEqual(await same.copyFromInstaller(installer), []);
+});
+
+test("the installer's app folder is found next to the Electron binary on Mac and Windows", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pocip-addon-exe-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const mac = path.join(root, "Pocip Kiosk.app", "Contents");
+  fs.mkdirSync(path.join(mac, "Resources", "app"), { recursive: true });
+  fs.writeFileSync(path.join(mac, "Resources", "app", "package.json"), "{}");
+  assert.equal(installerAppDir({ desktop: true, platform: "darwin", execPath: path.join(mac, "MacOS", "Pocip Kiosk") }), path.join(mac, "Resources", "app"));
+  const win = path.join(root, "Pocip Kiosk");
+  fs.mkdirSync(path.join(win, "resources", "app"), { recursive: true });
+  fs.writeFileSync(path.join(win, "resources", "app", "package.json"), "{}");
+  assert.equal(installerAppDir({ desktop: true, platform: "win32", execPath: path.join(win, "Pocip Kiosk.exe") }), path.join(win, "resources", "app"));
+  assert.equal(installerAppDir({ desktop: false, platform: "win32", execPath: path.join(win, "Pocip Kiosk.exe") }), null);
+  assert.equal(installerAppDir({ desktop: true, platform: "win32", execPath: path.join(root, "nowhere", "x.exe") }), null);
 });
 
 test("replacing add-on media is for the owner only, and the server serves the data folder before the build", () => {
