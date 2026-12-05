@@ -34,7 +34,26 @@ tidak bisa mengakses Drive vendor, dan vendor tidak bisa mengakses Drive mereka.
 Selama file itu belum ada, aplikasi memakai client lama yang ada di folder data
 (`client_secret_….json` dari setup IGNOS), jadi IGNOS tetap berjalan.
 
-## Di setiap studio
+## Sekali dari panel owner (disarankan, semua booth sekaligus)
+
+Owner membuka panel owner → **Pengaturan kiosk → Google Drive** → **Sambungkan Google Drive** dan login
+dengan akun Google studio. Dalam sekitar 1 menit, semua booth yang tersambung ke server owner (Admin →
+Status Booth → Laporan ke Owner) mengunggah softcopy ke folder "Pocip Softcopy" di akun itu, tanpa login
+di tiap komputer.
+
+- Izin jangka panjang Google disimpan terenkripsi di server owner. Booth hanya menerima akses sementara
+  (sekitar 1 jam, `POST /api/v1/drive/token`) dan mengunggah langsung ke Google; foto tidak lewat server.
+- Di halaman yang sama owner mengatur **susunan folder**, **awalan nama folder sesi**, **akses link**
+  (siapa saja yang punya link / hanya akun studio), **isi upload** (semua, hasil cetak saja, atau foto mentah
+  saja) dan **hapus otomatis** setelah N hari (dijalankan server, folder sesi masuk Sampah Drive).
+  Pilihan ini juga berlaku untuk booth yang memakai login di komputernya sendiri.
+- Data di booth: `data/drive-cloud.json` (status sambungan dan pilihan owner, tanpa token), diisi oleh
+  sinkron pengaturan (`backend/configSync.js` → `backend/driveCloud.js`).
+- Kalau Drive tersambung di panel, login di komputer kiosk (cara di bawah) tidak dipakai. Kalau Google menolak
+  login panel (izin dicabut), booth kembali ke login komputernya sendiri bila ada, dan Admin → Pesan Softcopy
+  meminta owner menyambungkan ulang di panel.
+
+## Login di komputer kiosk (cadangan)
 
 1. Admin → **Pesan Softcopy** → **Sambungkan Google Drive**.
 2. Browser terbuka ke Google: login dengan **akun Google studio**, lalu izinkan akses.

@@ -7,6 +7,7 @@ import {
   readJson, readDriveSettings, writeDriveSettings, findLegacyClientFile,
   pickOAuthClient, tokenIssuer, rootFolderPlan, settingsAfterLogin,
 } from "./backend/driveAccount.js";
+import { readDriveCloud, usesPanelDrive, sessionFolderPlan } from "./backend/driveCloud.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +21,14 @@ const DRIVE_SETTINGS_PATH = path.join(DATA_ROOT, "data", "google-drive.json");
 const BUNDLED_CLIENT_PATH = path.join(APP_DIR, "config", "google-oauth-client.json");
 const SERVICE_KEY_FILE_PATH = path.join(DATA_ROOT, "ignos-kiosk-960d579fddd3.json");
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+// Google Drive connected in the owner panel, and the owner's Drive choices (backend/driveCloud.js).
+export const DRIVE_CLOUD_PATH = path.join(DATA_ROOT, "data", "drive-cloud.json");
+let panelTokens = null;
+/** server.js hands over the panel token source (createPanelTokenSource) once the server starts. */
+export function usePanelTokens(source) { panelTokens = source; }
+export const driveCloud = () => readDriveCloud(DRIVE_CLOUD_PATH);
+/** Uploads use the panel's login: it is connected there and this computer can reach the panel. */
+export const panelDriveActive = () => Boolean(panelTokens?.available?.()) && usesPanelDrive(driveCloud());
 
 // The Drive library is loaded the first time Drive is used, not when the server starts: loading it
 // opens dozens of files, which on a freshly installed kiosk (antivirus scanning every new file)
@@ -44,6 +53,7 @@ function oauthClient({ forNewLogin = false } = {}) {
 
 /** Drive login or service key present on this computer (a file check; nothing is loaded or sent). */
 export function hasDriveCredentials() {
+  if (panelDriveActive()) return true;
   return (fs.existsSync(TOKEN_FILE_PATH) && oauthClient() !== null) || fs.existsSync(SERVICE_KEY_FILE_PATH);
 }
 
@@ -55,6 +65,18 @@ export function canConnectDrive() {
 // Inisialisasi Google Drive Client (Menggunakan OAuth 2.0 user credentials)
 export async function getDriveClient() {
   const { drive: createDrive, auth: googleAuth } = await loadDriveLib();
+  if (panelDriveActive()) {
+    // The panel keeps the login; this computer only ever holds an access token of about an hour.
+    const token = await panelTokens.get();
+    const panelClient = new googleAuth.OAuth2();
+    panelClient.refreshHandler = async () => {
+      panelTokens.clear();
+      const fresh = await panelTokens.get();
+      return { access_token: fresh.accessToken, expiry_date: fresh.expiresAt };
+    };
+    panelClient.setCredentials({ access_token: token.accessToken, expiry_date: token.expiresAt });
+    return createDrive({ version: "v3", auth: panelClient });
+  }
   const client = fs.existsSync(TOKEN_FILE_PATH) ? oauthClient() : null;
   if (client) {
     const tokens = readToken();
@@ -99,6 +121,11 @@ export async function getDriveClient() {
  * needed. IGNOS's old full-Drive login keeps using IGNOS's original folder until it signs in again.
  */
 export async function rootFolderId(drive) {
+  if (panelDriveActive()) {
+    const id = (await panelTokens.get()).rootFolderId || driveCloud().rootFolderId;
+    if (!id) throw new Error("Folder Pocip Softcopy studio belum dibuat. Sambungkan ulang Google Drive dari panel owner.");
+    return id;
+  }
   const settings = driveSettings();
   const plan = rootFolderPlan(settings, readToken());
   if (plan.id) return plan.id;
@@ -161,6 +188,15 @@ export function disconnectDrive() {
 /** What Admin shows: account, folder, and whether the login still works. */
 export async function driveStatus() {
   const drive = await getDriveClient();
+  if (panelDriveActive()) {
+    const cloud = driveCloud();
+    const id = await rootFolderId(drive);
+    const folder = (await drive.files.get({ fileId: id, fields: "id, name" })).data;
+    return {
+      email: cloud.email, folderId: folder.id, folderName: folder.name,
+      folderUrl: `https://drive.google.com/drive/folders/${folder.id}`, legacyFolder: false, client: "panel", viaPanel: true,
+    };
+  }
   const settings = driveSettings();
   let id = await rootFolderId(drive);
   let folder;
@@ -195,16 +231,6 @@ export async function testFolderAccess(folderId) {
   });
   return res.data;
 }
-
-const MONTH_NAMES = [
-  "januari", "februari", "maret", "april", "mei", "juni",
-  "juli", "agustus", "september", "oktober", "november", "desember"
-];
-
-const MONTH_SHORTS = [
-  "JAN", "FEB", "MAR", "APR", "MEI", "JUN",
-  "JUL", "AGU", "SEP", "OKT", "NOV", "DES"
-];
 
 /**
  * Cari folder di dalam parentId secara case-insensitive. Jika belum ada, buat baru.
@@ -246,77 +272,50 @@ export async function getOrCreateSubfolder(drive, folderName, parentId, alternat
 }
 
 /**
- * Membuat subfolder khusus untuk sesi customer dengan struktur hirarki:
- * Root -> [Folder Cabang (contoh: "Tabanan")] -> Folder Bulan (contoh: "oktober") -> Folder Tanggal (contoh: "26 - OKT") -> Folder Sesi Customer
- * Format folder sesi customer:
- * - Jika ada nama: <NAMA STUDIO> - 16.37 (arikulantariiii)
- * - Jika nama kosong: <NAMA STUDIO> - 16.37
+ * Folder for one customer session, placed as the owner chose in the panel (backend/driveCloud.js
+ * sessionFolderPlan). Default: Pocip Softcopy → [Cabang] → bulan → tanggal → "<STUDIO> - 16.37 (nama)".
+ * The session folder is tagged appProperties.pocipSession=1 so the panel's auto-delete can find it,
+ * and is opened to anyone with the link unless the owner chose "Hanya akun Google studio".
  * @param {string} customerName - Nama customer (opsional)
- * @param {{ branch?: string|null, parentFolderId?: string, studioName?: string }} [options] - cabang komputer ini, ID folder induk root, nama studio (Identitas Studio)
- * @returns {Promise<{ folderId: string, folderName: string, webViewLink: string }>}
+ * @param {{ branch?: string|null, parentFolderId?: string, studioName?: string, now?: Date }} [options]
+ * @returns {Promise<{ folderId: string, photosFolderId: string, folderName: string, webViewLink: string }>}
  */
-export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = null, studioName = "" } = {}) {
+export async function createCustomerFolder(customerName = "", { branch = null, parentFolderId = null, studioName = "", now = new Date() } = {}) {
   const drive = await getDriveClient();
   parentFolderId ??= await rootFolderId(drive); // this studio's "Pocip Softcopy" folder
+  const { settings } = driveCloud();
+  const plan = sessionFolderPlan({ settings, branch, studioName, customerName, now });
 
-  // 0. Each branch (cabang) gets its own tree: Folder Induk → Tabanan → bulan → tanggal → sesi.
-  //    Without a branch the old layout is kept: Folder Induk → bulan → tanggal → sesi.
-  const rootId = branch ? await getOrCreateSubfolder(drive, branch, parentFolderId) : parentFolderId;
-
-  const now = new Date();
-  const hours = now.getHours().toString().padStart(2, "0");
-  const minutes = now.getMinutes().toString().padStart(2, "0");
-  const timeStr = `${hours}.${minutes}`;
-
-  const monthIndex = now.getMonth();
-  const monthName = MONTH_NAMES[monthIndex]; // e.g. "oktober"
-  const day = now.getDate();
-  const dayPadded = String(day).padStart(2, "0");
-  const monthShort = MONTH_SHORTS[monthIndex]; // e.g. "OKT"
-  const dateFolderName = `${day} - ${monthShort}`; // e.g. "26 - OKT"
-
-  // 1. Dapatkan atau buat folder bulan di dalam root (misal: "oktober")
-  const monthFolderId = await getOrCreateSubfolder(drive, monthName, rootId);
-
-  // 2. Dapatkan atau buat folder tanggal di dalam folder bulan (misal: "26 - OKT" atau "05 - OKT")
-  const dateFolderId = await getOrCreateSubfolder(
-    drive,
-    dateFolderName,
-    monthFolderId,
-    [`${dayPadded} - ${monthShort}`, `${day} - ${monthShort}`]
-  );
-
-  // 3. Tentukan nama folder sesi customer
-  const cleanName = customerName ? customerName.trim() : "";
-  const label = String(studioName || "").trim().toUpperCase() || "SESI FOTO";
-  const folderName = cleanName
-    ? `${label} - ${timeStr} (${cleanName})`
-    : `${label} - ${timeStr}`;
-
-  // 4. Buat folder sesi customer di dalam folder tanggal
-  const folderMetadata = {
-    name: folderName,
-    mimeType: "application/vnd.google-apps.folder",
-    parents: [dateFolderId],
-  };
+  let parentId = parentFolderId;
+  for (const part of plan.parents) {
+    parentId = await getOrCreateSubfolder(drive, part.name, parentId, part.alternatives);
+  }
+  const folderName = plan.name;
 
   const folder = await drive.files.create({
-    resource: folderMetadata,
+    resource: {
+      name: folderName,
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [parentId],
+      appProperties: { pocipSession: "1" },
+    },
     fields: "id, name, webViewLink",
     supportsAllDrives: true,
   });
 
   const folderId = folder.data.id;
 
-  // 5. Set permission: anyone with link can view/download
-  await drive.permissions.create({
-    fileId: folderId,
-    resource: {
-      role: "reader",
-      type: "anyone",
-    },
-    supportsAllDrives: true,
-  });
+  // 5. Siapa saja yang punya link boleh melihat & mengunduh (kecuali owner memilih akses terbatas).
+  if (settings.link !== "private") {
+    await drive.permissions.create({
+      fileId: folderId,
+      resource: {
+        role: "reader",
+        type: "anyone",
+      },
+      supportsAllDrives: true,
+    });
+  }
 
   // 6. Buat subfolder untuk membungkus hasil foto customer: "FOTONYA DI SINI KAKAK"
   const photosFolderId = await getOrCreateSubfolder(

@@ -130,7 +130,11 @@ export function compareVersions(a, b) {
  * catalog: () => { appVersion, items } — the styles this kiosk can apply, shown in the owner panel.
  * Sent when the server's copy differs, unless the server already has one from a newer kiosk.
  */
-export function createConfigSync({ stateFile, docs, assets, catalog, booth = () => "Kiosk", log = console, now = Date.now }) {
+/**
+ * onDrive(drive): the panel's Google Drive block (backend/driveCloud.js); returns true when it changed.
+ * Servers older than that feature send none, and nothing happens.
+ */
+export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, booth = () => "Kiosk", log = console, now = Date.now }) {
   const readState = () => {
     try {
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
@@ -146,6 +150,9 @@ export function createConfigSync({ stateFile, docs, assets, catalog, booth = () 
     const remote = await api.get();
     const serverAssets = new Set(remote.assets || []);
     const changes = [];
+    if (onDrive && remote.drive && typeof remote.drive === "object" && onDrive(remote.drive)) {
+      changes.push("pengaturan Google Drive diperbarui");
+    }
     for (const key of CONFIG_KEYS) {
       const doc = docs[key];
       if (!doc) continue;

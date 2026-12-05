@@ -37,7 +37,8 @@ const IS_WINDOWS = process.platform === "win32";
 // Disable sharp cache to release file locks on Windows
 sharp.cache(false);
 import { fileURLToPath } from "url";
-import { createCustomerFolder, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus } from "./gdrive.js";
+import { createCustomerFolder, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH } from "./gdrive.js";
+import { createPanelTokenSource, writeDriveCloud, filesToUpload } from "./backend/driveCloud.js";
 import { createStateStore } from "./backend/driveAccount.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
@@ -430,20 +431,26 @@ app.get("/api/branding/effective", (req, res) => {
 // ── Google Drive: each studio signs in with its own Google account (backend/driveAccount.js) ──
 const isExpiredLogin = (msg) => /invalid_grant|expired|revoked|unauthorized_client|invalid_client|tidak ada lagi/i.test(msg);
 const driveStates = createStateStore();
+// Drive connected in the owner panel: access tokens come from there (backend/driveCloud.js).
+usePanelTokens(createPanelTokenSource({ getConfig: () => transactionNotifyConfig() }));
 // Google sends the browser back here. Same host as the page that started the sign-in, so this
 // works from the app's Admin window and from a browser on this computer.
 const driveRedirectUri = (req) => `http://${/^127\.0\.0\.1(:\d+)?$/.test(req.headers.host || "") ? "127.0.0.1" : "localhost"}:5000/api/gdrive/oauth2callback`;
 
 app.get("/api/gdrive-auth-status", async (req, res) => {
+  // The owner panel's Drive (connected there for every booth), shown even while this computer uses its own login.
+  const cloud = driveCloud();
+  const panel = { connected: cloud.connected, needsReconnect: cloud.needsReconnect, email: cloud.email, settings: cloud.settings };
   if (!hasDriveCredentials()) {
-    return res.json({ connected: false, notConnected: true, canConnect: canConnectDrive(), error: "Google Drive belum disambungkan." });
+    return res.json({ connected: false, notConnected: true, canConnect: canConnectDrive(), panel,
+      error: cloud.needsReconnect ? "Google Drive studio perlu disambungkan ulang oleh owner di panel." : "Google Drive belum disambungkan." });
   }
   try {
     const status = await driveStatus();
-    res.json({ connected: true, ...status, canConnect: canConnectDrive() });
+    res.json({ connected: true, ...status, canConnect: canConnectDrive(), panel });
   } catch (err) {
     const errMsg = err?.message || String(err);
-    res.json({ connected: false, isTokenExpired: isExpiredLogin(errMsg), canConnect: canConnectDrive(), error: errMsg });
+    res.json({ connected: false, isTokenExpired: isExpiredLogin(errMsg), canConnect: canConnectDrive(), panel, error: errMsg });
   }
 });
 
@@ -802,6 +809,10 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       return destPath;
     }
 
+    // Files that are prints (template results), so the owner's "Isi upload" choice can pick them.
+    const printNames = [];
+    const isPrintFile = (f) => printFiles.some((v) => typeof v === "string" && (v === f || v.endsWith("/" + encodeURIComponent(f)) || v.endsWith("/" + f)));
+
     // A. Simpan data:image base64 langsung ke staging folder
     const uniqueItems = Array.from(new Set([...rawPhotos, ...printFiles]));
     for (const item of uniqueItems) {
@@ -815,6 +826,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
           const destPath = path.join(sessionStagingDir, tempName);
           fs.writeFileSync(destPath, buffer);
           filePathsToUpload.push(destPath);
+          if (printFiles.includes(item)) printNames.push(tempName);
         }
       }
     }
@@ -823,10 +835,11 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     if (fs.existsSync(PHOTOS_DIR)) {
       const existingPhotos = fs.readdirSync(PHOTOS_DIR);
       for (const f of existingPhotos) {
-        if (f.match(/\.(jpg|jpeg|png|webp)$/i) || (f.toLowerCase().endsWith(".pdf") && printFiles.some((v) => typeof v === "string" && (v === f || v.endsWith("/" + encodeURIComponent(f)) || v.endsWith("/" + f))))) {
+        if (f.match(/\.(jpg|jpeg|png|webp)$/i) || (f.toLowerCase().endsWith(".pdf") && isPrintFile(f))) {
           const srcPath = path.join(PHOTOS_DIR, f);
           const stagedPath = stageFile(srcPath, f);
           filePathsToUpload.push(stagedPath);
+          if (isPrintFile(f)) printNames.push(f);
 
           // Hapus thumbnail di THUMBS_DIR agar galeri sesi berikutnya juga bersih
           const thumbPath = path.join(THUMBS_DIR, f);
@@ -841,7 +854,13 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     console.log(`[GDrive] Folder ${PHOTOS_DIR} kini telah bersih dan siap untuk sesi berikutnya.`);
 
     // ─── 2. SIMPAN METADATA SESI SECARA LOKAL ──────────────────────
-    sessionMeta.files = filePathsToUpload.map((p) => path.basename(p));
+    // Only what the owner chose goes to Drive (Isi upload); every file stays in the local archive.
+    const stagedNames = filePathsToUpload.map((p) => path.basename(p));
+    const uploadNames = filesToUpload(stagedNames, printNames, driveCloud().settings.contents);
+    filePathsToUpload.splice(0, filePathsToUpload.length, ...filePathsToUpload.filter((p) => uploadNames.includes(path.basename(p))));
+    sessionMeta.printFiles = printNames;
+    sessionMeta.localOnlyFiles = stagedNames.filter((n) => !uploadNames.includes(n));
+    sessionMeta.files = uploadNames;
     sessionMeta.totalFiles = filePathsToUpload.length;
     sessionMeta.status = "queued";
 
@@ -4155,6 +4174,8 @@ app.listen(SERVER_PORT, () => {
     stateFile: CONFIG_SYNC_JSON,
     booth: boothName,
     catalog: () => ({ appVersion: APP_VERSION, items: presetCatalog() }),
+    // Google Drive connected in the owner panel and the owner's Drive choices.
+    onDrive: (drive) => writeDriveCloud(DRIVE_CLOUD_PATH, drive),
     docs: {
       pricing: { read: readPricing, write: writePricing, mtime: () => fileTime(PRICING_JSON) },
       branding: { read: readBranding, write: writeBranding, mtime: () => fileTime(BRANDING_JSON) },

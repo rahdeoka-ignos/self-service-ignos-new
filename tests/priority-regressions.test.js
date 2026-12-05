@@ -1,4 +1,5 @@
 import test from "node:test";
+import { filesToUpload } from "../backend/driveCloud.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -292,6 +293,7 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
     console: { log() {}, error() {} }, uploadProgress: null, preparingKioskSessions: new Set(),
     activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram,
+    driveCloud: () => ({ settings: { contents: "all" } }), filesToUpload,
   };
   vm.runInNewContext(source.slice(source.indexOf('app.post("/api/upload-session-gdrive"'), source.indexOf("async function generateThumbnail")), ctx);
   const id = `KIOSK-${crypto.randomUUID()}`;
@@ -303,6 +305,8 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].basePrice, 130000);
   assert.equal(sessions[0].totalPrice, 165000);
+  assert.deepEqual([...sessions[0].printFiles], ["receipt.pdf"]); // a print, for the owner's "Isi upload" choice
+  assert.deepEqual([...sessions[0].files].sort(), ["camera.jpg", "receipt.pdf"]);
   assert.ok(sessions[0].files.includes("receipt.pdf"));
   assert.ok(fs.existsSync(path.join(f.queueDir, id, "camera.jpg")));
   assert.equal(sessions[0].driveStatus, "offline_pending");

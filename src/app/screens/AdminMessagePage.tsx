@@ -77,6 +77,9 @@ export function AdminMessagePage() {
     legacyFolder?: boolean;
     isTokenExpired?: boolean;
     error?: string;
+    /** Uploads use the Google Drive the owner connected in the panel (one login for every booth). */
+    viaPanel?: boolean;
+    panel?: { connected: boolean; needsReconnect: boolean; email?: string | null };
   } | null>(null);
   // Google sign-in link, shown so it can be copied when the browser does not open by itself.
   const [driveAuthLink, setDriveAuthLink] = useState<string | null>(null);
@@ -429,7 +432,9 @@ ${disclaimer}`;
                       {gdriveAuthStatus.folderName}
                     </a>
                   ) : <span className="truncate">{gdriveAuthStatus.folderName}</span>}
-                  {!isStaff && <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>}
+                  {gdriveAuthStatus.viaPanel
+                    ? <span className="shrink-0" title="Disambungkan owner di panel (Pengaturan kiosk → Google Drive), berlaku untuk semua booth">Lewat panel owner</span>
+                    : !isStaff && <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>}
                 </>
               ) : (
                 <span>Otorisasi: Perlu Aksi</span>
@@ -511,7 +516,9 @@ ${disclaimer}`;
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#d7b8d6]" />
                   <strong className="text-[14px] font-semibold text-[var(--admin-text,#f4f4f5)]">
-                    {gdriveAuthStatus.notConnected
+                    {gdriveAuthStatus.panel?.needsReconnect
+                      ? "Google Drive Studio Perlu Disambungkan Ulang"
+                      : gdriveAuthStatus.notConnected
                       ? "Google Drive Belum Disambungkan"
                       : gdriveAuthStatus.isTokenExpired
                         ? "Login Google Drive Perlu Diulang"
@@ -519,8 +526,10 @@ ${disclaimer}`;
                   </strong>
                 </div>
                 <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-1 leading-[1.6] max-w-2xl">
-                  {gdriveAuthStatus.notConnected
-                    ? "Sambungkan dengan akun Google milik studio. Aplikasi membuat folder \"Pocip Softcopy\" di Drive studio dan hanya bisa mengakses file yang dibuatnya sendiri."
+                  {gdriveAuthStatus.panel?.needsReconnect
+                    ? `Google menolak login Drive ${gdriveAuthStatus.panel.email || "studio"} yang disambungkan di panel owner. Owner perlu membuka panel → Pengaturan kiosk → Google Drive → Sambungkan ulang. Sementara itu foto aman di antrean lokal PC.`
+                    : gdriveAuthStatus.notConnected
+                    ? "Sambungkan dengan akun Google milik studio. Aplikasi membuat folder \"Pocip Softcopy\" di Drive studio dan hanya bisa mengakses file yang dibuatnya sendiri. Studio dengan banyak booth: owner cukup menyambungkan sekali di panel owner → Pengaturan kiosk → Google Drive."
                     : gdriveAuthStatus.isTokenExpired
                       ? "Login Google Drive sudah tidak berlaku. Login ulang agar foto sesi kembali otomatis ter-upload. Sementara itu foto aman di antrean lokal PC."
                       : `Koneksi Google Drive bermasalah (${gdriveAuthStatus.error || "Periksa koneksi internet"}). Foto sesi saat ini aman disimpan di antrean lokal PC.`}

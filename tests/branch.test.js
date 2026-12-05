@@ -9,6 +9,7 @@ import {
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
 } from '../backend/branch.js';
 import { createQueueUploader } from '../backend/uploadQueue.js';
+import { sessionFolderPlan } from '../backend/driveCloud.js';
 
 const BRANDING = {
   studioName: 'IGNOS STUDIO', address: 'Jl. Raya Abiansemal No. 12, Badung, Bali', phone: '081234567890', instagram: '@ignos.studio',
@@ -109,7 +110,7 @@ test('active branch overrides address, phone and Instagram; empty fields keep th
 });
 
 // Runs the real createCustomerFolder from gdrive.js against an in-memory fake Drive.
-function loadCreateCustomerFolder() {
+function loadCreateCustomerFolder(settings = {}) {
   const source = fs.readFileSync(new URL('../gdrive.js', import.meta.url), 'utf8');
   const folders = [{ id: 'old-abiansemal', name: 'abiansemal', parent: 'ROOT' }];
   let seq = 0;
@@ -120,19 +121,18 @@ function loadCreateCustomerFolder() {
         return { data: { files: folders.filter((f) => f.parent === parent) } };
       },
       create: async ({ resource }) => {
-        const folder = { id: `f${++seq}`, name: resource.name, parent: resource.parents[0] };
+        const folder = { id: `f${++seq}`, name: resource.name, parent: resource.parents[0], appProperties: resource.appProperties };
         folders.push(folder);
         return { data: { id: folder.id, name: folder.name } };
       },
       get: async ({ fileId }) => ({ data: { id: fileId, webViewLink: `https://drive/${fileId}` } }),
     },
-    permissions: { create: async () => ({}) },
+    permissions: { create: async ({ fileId }) => { shared.push(fileId); return {}; } },
   };
+  const shared = [];
   const ctx = {
     getDriveClient: () => drive, PARENT_FOLDER_ID: 'ROOT', rootFolderId: async () => 'ROOT', fs: { existsSync: () => false }, path, __dirname: '/app',
-    uploadFileToDrive: async () => {}, console,
-    MONTH_NAMES: ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'],
-    MONTH_SHORTS: ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'],
+    uploadFileToDrive: async () => {}, console, sessionFolderPlan, driveCloud: () => ({ settings }),
   };
   const start = source.indexOf('export async function getOrCreateSubfolder');
   const end = source.indexOf('export async function uploadFileToDrive');
@@ -142,8 +142,26 @@ function loadCreateCustomerFolder() {
     for (let f = folders.find((x) => x.id === id); f; f = folders.find((x) => x.id === f.parent)) names.unshift(f.name);
     return names;
   };
-  return { createCustomerFolder: ctx.createCustomerFolder, folders, chain };
+  return { createCustomerFolder: ctx.createCustomerFolder, folders, chain, shared };
 }
+
+test('owner Drive choices: folder layout, name prefix, private link, auto-delete tag', async () => {
+  const at = new Date(2026, 11, 5, 16, 7);
+  const byDate = loadCreateCustomerFolder({ layout: 'date', folderPrefix: 'Ignos Bali', link: 'private' });
+  const a = await byDate.createCustomerFolder('budi', { branch: 'Tabanan', studioName: 'Lumen', now: at });
+  assert.deepEqual(byDate.chain(a.folderId), ['2026-12-05', 'IGNOS BALI - 16.07 (budi)']);
+  assert.equal(byDate.shared.includes(a.folderId), false); // not opened to anyone with the link
+  assert.equal(byDate.folders.find((f) => f.id === a.folderId).appProperties.pocipSession, '1');
+
+  const flat = loadCreateCustomerFolder({ layout: 'flat' });
+  const b = await flat.createCustomerFolder('', { branch: 'Tabanan', studioName: 'Lumen', now: at });
+  assert.deepEqual(flat.chain(b.folderId), ['2026-12-05 16.07 - LUMEN']);
+  assert.equal(flat.shared.includes(b.folderId), true);
+
+  const noBranch = loadCreateCustomerFolder({ layout: 'month_date' });
+  const c = await noBranch.createCustomerFolder('x', { branch: 'Tabanan', studioName: 'Lumen', now: at });
+  assert.deepEqual(noBranch.chain(c.folderId).slice(0, 2), ['desember', '5 - DES']);
+});
 
 test('Drive session folder goes under the branch folder; existing branch folder is reused', async () => {
   const { createCustomerFolder, folders, chain } = loadCreateCustomerFolder();
