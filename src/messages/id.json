@@ -80,7 +80,8 @@
       "previewPrint": "Lihat Preview Cetak",
       "generating": "Sedang membuat cetakan...",
       "next": "Selanjutnya →",
-      "finishPrint": "Lanjutkan"
+      "finishPrint": "Lanjutkan",
+      "nextPrint": "Lanjut ke {{label}} →"
     },
 
     "previewModal": {

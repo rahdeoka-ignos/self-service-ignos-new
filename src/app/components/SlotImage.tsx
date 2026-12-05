@@ -8,6 +8,8 @@ interface SlotImageProps {
   transform: { scale: number; x: number; y: number };
   onTransformChange: (t: { scale: number; x: number; y: number }) => void;
   filter?: string;
+  /** Called when the customer zooms or drags the photo (not on automatic re-clamps). */
+  onUserAdjust?: () => void;
 }
 
 export function SlotImage({
@@ -17,6 +19,7 @@ export function SlotImage({
   transform,
   onTransformChange,
   filter = "",
+  onUserAdjust,
 }: SlotImageProps) {
   const { scale, x, y } = transform;
   const isDragging = useRef(false);
@@ -84,8 +87,9 @@ export function SlotImage({
       const delta = e.deltaY > 0 ? -0.1 : 0.1;
       const newScale = Math.min(3, Math.max(1, scale + delta));
       onTransformChange(clamp(newScale, x, y));
+      onUserAdjust?.();
     },
-    [scale, x, y, clamp, onTransformChange],
+    [scale, x, y, clamp, onTransformChange, onUserAdjust],
   );
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -102,8 +106,9 @@ export function SlotImage({
       const dy = e.clientY - lastPos.current.y;
       lastPos.current = { x: e.clientX, y: e.clientY };
       onTransformChange(clamp(scale, x + dx, y + dy));
+      onUserAdjust?.();
     },
-    [scale, x, y, clamp, onTransformChange],
+    [scale, x, y, clamp, onTransformChange, onUserAdjust],
   );
 
   const handleMouseUp = useCallback(() => {

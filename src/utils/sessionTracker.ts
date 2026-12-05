@@ -1,4 +1,5 @@
 import type { ServiceId } from "./sessionRates";
+import { ARRANGE_TOUR_DONE_KEY } from "../app/components/arrange-tour/arrangeTourSteps.js";
 const RAW_PHOTOS_KEY = "ignos_session_raw_photos";
 const SESSION_ID_KEY = "ignos_session_id";
 
@@ -87,6 +88,7 @@ export function clearSessionData() {
     sessionStorage.removeItem(DRIVE_LINK_KEY);
     sessionStorage.removeItem(RECEIPT_DONE_KEY);
     sessionStorage.removeItem(SOFTCOPY_SEND_KEY);
+    sessionStorage.removeItem(ARRANGE_TOUR_DONE_KEY); // next customer sees the Susun Foto tour again
   } catch (err) {
     console.error("Gagal reset session data:", err);
   }

@@ -80,7 +80,8 @@
       "previewPrint": "View Print Preview",
       "generating": "Generating Print...",
       "next": "Next →",
-      "finishPrint": "Finish and Print!"
+      "finishPrint": "Finish and Print!",
+      "nextPrint": "Continue to {{label}} →"
     },
 
     "previewModal": {
