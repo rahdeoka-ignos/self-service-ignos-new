@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildTransaction, cleanPhone, createTransactionSync, startTransactionSync, targetOf, BATCH_SIZE, SYNC_DAYS } from "../backend/transactionSync.js";
+import { buildTransaction, cleanInstagram, cleanPhone, createTransactionSync, startTransactionSync, targetOf, BATCH_SIZE, SYNC_DAYS } from "../backend/transactionSync.js";
 
 const NOW = Date.parse("2026-12-03T07:00:00Z");
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tx-sync-")), "state.json");
@@ -29,6 +29,22 @@ test("a session becomes the record the server expects, without photos or local p
   assert.equal(cashier.driveStatus, null);
   assert.equal(buildTransaction(kiosk({ customerName: "Customer" })).customerName, null);
   assert.equal(cleanPhone("021-555"), null);
+});
+
+test("the free softcopy (Story) carries the customer's Instagram usernames", () => {
+  const story = kiosk({ makeStory: true, softcopyType: "story_free", softcopyCharge: 0, instagramUsernames: ["@dewa.ayu", " Budi_99 ", "", "dewa.ayu"] });
+  assert.deepEqual(buildTransaction(story).instagramUsernames, ["dewa.ayu", "Budi_99"]);
+  // Paid softcopy or no usernames: no field at all, so records already sent keep their hash.
+  assert.equal("instagramUsernames" in buildTransaction(kiosk({ instagramUsernames: ["dewa"] })), false);
+  assert.equal("instagramUsernames" in buildTransaction(kiosk({ makeStory: true, softcopyType: "story_free" })), false);
+  assert.equal("instagramUsernames" in buildTransaction({ ...kiosk(), source: "cashier", instagramUsernames: ["x"] }), false);
+});
+
+test("Instagram usernames are trimmed, de-duplicated and capped", () => {
+  assert.deepEqual(cleanInstagram(["@@Kak.Dewa", "kak.dewa", 5, null, "a\u0000b"]), ["Kak.Dewa", "ab"]);
+  assert.deepEqual(cleanInstagram("dewa"), []);
+  assert.equal(cleanInstagram(Array.from({ length: 15 }, (_, i) => `u${i}`)).length, 10);
+  assert.equal(cleanInstagram(["x".repeat(60)])[0].length, 40);
 });
 
 test("only new or changed sessions are sent, deleted ones are reported once", () => {

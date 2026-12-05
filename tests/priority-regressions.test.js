@@ -10,6 +10,7 @@ import { childPath, writeJsonAtomic } from "../backend/safety.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, applyBranchPrices } from "../backend/pricing.js";
 import { createQueueUploader } from "../backend/uploadQueue.js";
 import { cupsJobRef, windowsJobIdsFor } from "../backend/printCancel.js";
+import { cleanInstagram } from "../backend/transactionSync.js";
 
 const pricing = {
   session: { basePrice: 100000, includedPeople: 2, extraPersonPrice: 15000, softcopyCharge: 25000 },
@@ -290,11 +291,11 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
     createCustomerFolder: async () => { throw new Error("Mock offline"); },
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
     console: { log() {}, error() {} }, uploadProgress: null, preparingKioskSessions: new Set(),
-    activeBranch: () => ({ id: "tabanan", name: "Tabanan" }),
+    activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram,
   };
   vm.runInNewContext(source.slice(source.indexOf('app.post("/api/upload-session-gdrive"'), source.indexOf("async function generateThumbnail")), ctx);
   const id = `KIOSK-${crypto.randomUUID()}`;
-  const req = { body: { sessionId: id, customerName: "Test", peopleCount: 4, makeStory: true, printFiles: ["receipt.pdf"], miscAddons: [{ productId: "portrait-full", kind: "idcard", name: "ID Card", qty: 1 }] } };
+  const req = { body: { sessionId: id, customerName: "Test", peopleCount: 4, makeStory: true, instagramUsernames: ["@test.ig", ""], printFiles: ["receipt.pdf"], miscAddons: [{ productId: "portrait-full", kind: "idcard", name: "ID Card", qty: 1 }] } };
   const first = response(), second = response();
   await Promise.all([handler(req, first), handler(req, second)]);
   assert.equal(first.body.success, true);
@@ -307,6 +308,7 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
   assert.equal(sessions[0].driveStatus, "offline_pending");
   assert.equal(sessions[0].branch, "Tabanan"); // cabang stamped on the sale for per-branch reports
   assert.equal(sessions[0].branchId, "tabanan");
+  assert.deepEqual(sessions[0].instagramUsernames, ["test.ig"]); // free softcopy: who posts the Story
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.queueDir, id, "session_info.json"), "utf8")).branch, "Tabanan");
 });
 
