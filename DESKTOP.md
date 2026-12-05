@@ -96,11 +96,21 @@ Update hanya mengganti isi aplikasi (server + tampilan). Setiap paket ditandatan
 rahasia penjual; aplikasi menolak paket yang tanda tangannya tidak cocok.
 
 1. Naikkan `version` di `package.json` (misalnya `1.0.0` → `1.0.1`).
-2. Build dan kemas, **sekali per platform** (Windows di Windows, Mac di Mac):
+2. Build dan kemas di Windows (sisihkan dulu `public/kiosk-theme.json`, data tema komputer ini):
    ```
    npm run dist:dir
    npm run release:update
+   npm run release:mac
    ```
+   `release:mac` membuat paket Mac (Apple Silicon, `darwin-arm64`) dari build Windows yang sama:
+   isi aplikasi hanya JavaScript, kecuali file `sharp` yang beda per OS/CPU. Skrip
+   `scripts/cross-platform-app.mjs` membuang `@img/sharp-win32-x64` (dan SumatraPDF, yang hanya untuk
+   Windows), lalu mengambil `@img/sharp-darwin-arm64` + `@img/sharp-libvips-darwin-arm64` dari npm
+   persis versi di `package-lock.json` (sha512 dicek). Hasilnya sama dengan build di Mac (dicek
+   2026-12-05 terhadap build Mac 1.0.16). Kalau perlu build di Mac sendiri: `npm run dist:mac` di Mac,
+   bawa folder `Pocip Kiosk.app/Contents/Resources/app` ke Windows, lalu
+   `node scripts/release-payload.mjs --from <folder app> --platform darwin-arm64` (kunci rahasia
+   tetap di Windows).
    Hasilnya di `release/updates/<platform>/`: `latest.json` dan `pocip-kiosk-<versi>-<platform>.tar.gz`.
    Ada dua paket: yang **lengkap** (~160 MB, untuk kiosk yang aplikasinya dipasang sebelum 1.0.8)
    dan yang **ramping** (~23 MB) plus `assets/templates-<hash>.tar.gz` dan `assets/addons-<hash>.tar.gz`.
@@ -109,6 +119,7 @@ rahasia penjual; aplikasi menolak paket yang tanda tangannya tidak cocok.
 3. Unggah ke hosting (buka kunci SSH dulu: `ssh-add ~/.ssh/ignos_deploy`):
    ```
    npm run publish:update
+   npm run publish:mac
    ```
    Skrip mengunggah arsip dulu (aset yang sudah ada di hosting dilewati) lalu `latest.json`, masing-masing dengan nama sementara yang
    baru diganti setelah lengkap, menyimpan arsip versi sebelumnya, lalu mengecek bahwa
