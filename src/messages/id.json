@@ -110,6 +110,22 @@
       "description": "Apakah kamu sudah yakin dengan susunan foto ini? foto tidak akan bisa diubah lagi setelah ini.",
       "cancel": "Belum, kembali",
       "confirm": "Yakin banget!"
+    },
+
+    "changeTemplate": {
+      "button": "Ganti Template {{label}}",
+      "title": "Ganti template {{label}}",
+      "subtitle": "Cetakan lain tidak berubah. Foto yang sudah kamu pilih dipindah ke template baru.",
+      "current": "Dipakai",
+      "cancel": "Batal",
+      "loading": "Memuat template...",
+      "dropped": "{{count}} foto dilepas karena template baru punya slot lebih sedikit."
+    },
+    "swap": {
+      "button": "Tukar posisi foto",
+      "hint": "Ketuk slot tujuan untuk menukar foto",
+      "here": "Tukar ke sini",
+      "cancel": "Batal tukar"
     }
   },
   "addons": {

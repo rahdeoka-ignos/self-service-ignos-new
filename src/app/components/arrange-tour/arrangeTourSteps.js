@@ -31,7 +31,7 @@ export const ARRANGE_TOUR_STEPS = [
     id: "fill",
     target: "arrange-template",
     title: "Isi semua slotnya",
-    body: "Ketuk foto lain sampai semua slot terisi. Salah pilih? Tekan ✕ di pojok foto.",
+    body: "Ketuk foto lain sampai semua slot terisi. Salah pilih? Tekan ✕ di pojok foto. Mau tukar posisi? Tekan ⇄.",
     until: (s) => s.slotCount > 0 && s.filledCount >= s.slotCount,
   },
   {

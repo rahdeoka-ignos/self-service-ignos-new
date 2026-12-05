@@ -110,6 +110,22 @@
       "description": "Are you sure with this photo arrangement? The photos will be printed immediately.",
       "cancel": "Not yet, go back",
       "confirm": "Yes, Print!"
+    },
+
+    "changeTemplate": {
+      "button": "Change {{label}} Template",
+      "title": "Change template for {{label}}",
+      "subtitle": "Your other prints stay the same. Photos you picked move to the new template.",
+      "current": "In use",
+      "cancel": "Cancel",
+      "loading": "Loading templates...",
+      "dropped": "{{count}} photo(s) removed because the new template has fewer slots."
+    },
+    "swap": {
+      "button": "Swap photo position",
+      "hint": "Tap the target slot to swap photos",
+      "here": "Swap here",
+      "cancel": "Cancel swap"
     }
   },
   "addons": {
