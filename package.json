@@ -20,6 +20,8 @@
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:dir": "npm run build && electron-builder --dir",
     "release:update": "node scripts/release-payload.mjs",
+    "release:mac": "node scripts/cross-platform-app.mjs --platform darwin-arm64 && node scripts/release-payload.mjs --from release/cross/darwin-arm64/app --platform darwin-arm64",
+    "publish:mac": "node scripts/publish-update.mjs --platform darwin-arm64",
     "publish:update": "node scripts/publish-update.mjs",
     "update:keygen": "node scripts/update-keygen.mjs"
   },
