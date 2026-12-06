@@ -1,4 +1,5 @@
 import { apiFetch as fetch } from "./api";
+import { printPhotoUrl } from "./printPhotoUrl.js";
 import { studioNameOr } from "./studioIdentity";
 type SlotTransform = {
   scale: number;
@@ -86,7 +87,7 @@ export async function generatePrintKeychain(
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, W, H);
 
-    const img = await loadImage(photoUrl);
+    const img = await loadImage(printPhotoUrl(photoUrl));
     const imgAspect = img.width / img.height;
     const frameAspect = W / H;
 
@@ -156,7 +157,7 @@ export async function generatePrintKeychain(
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, W, H);
 
-    const img = await loadImage(photoUrl);
+    const img = await loadImage(printPhotoUrl(photoUrl));
     const imgAspect = img.width / img.height;
     const frameAspect = W / H;
 
@@ -238,7 +239,7 @@ export async function generatePrintKeychain(
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, W, H);
 
-    const img = await loadImage(photoUrl);
+    const img = await loadImage(printPhotoUrl(photoUrl));
     const imgAspect = img.width / img.height;
     const frameAspect = W / H;
 
@@ -313,7 +314,7 @@ export async function generatePrintKeychain(
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  const img = await loadImage(photoUrl);
+  const img = await loadImage(printPhotoUrl(photoUrl));
   const imgAspect = img.width / img.height;
 
   let drawW: number, drawH: number;

@@ -1,4 +1,5 @@
 import { apiFetch as fetch } from "./api";
+import { printPhotoUrl } from "./printPhotoUrl.js";
 import { trackRawPhoto, trackPrintFile } from "./sessionTracker";
 type SlotTransform = {
   scale: number;
@@ -46,7 +47,7 @@ export async function generatePrintA4(
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-  const img = await loadImage(photoUrl);
+  const img = await loadImage(printPhotoUrl(photoUrl));
 
   const slotX = 0;
   const slotY = 0;
