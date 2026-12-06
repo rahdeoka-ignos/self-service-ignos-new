@@ -6,13 +6,18 @@ import { useKioskTheme } from "../../context/KioskThemeContext";
 import { usePricing } from "../../context/PricingContext";
 import { DEFAULT_PRICING } from "../../types/pricing";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
+import { hasAddonPurchases } from "../../utils/homeShortcuts.js";
 
 import { WosetProductMedia } from "../components/WosetProductMedia";
 import { WosetArtwork } from "../components/WosetArtwork";
 
 export function AddOnQuestion() {
   const location = useLocation();
-  const peopleCount = location.state?.peopleCount || 1;
+  // Dari shortcut Add-ons di Home: sesi tanpa foto utama (tanpa orang, tanpa print reguler).
+  const addonsOnly = location.state?.addonsOnly === true;
+  const peopleCount = addonsOnly ? 0 : location.state?.peopleCount || 1;
+  // Belum memilih apa pun di sesi hanya add-on: tombol bawah kembali ke Home, tanpa struk kosong.
+  const backHomeOnly = addonsOnly && !hasAddonPurchases(location.state);
   const a4Count: number = location.state?.a4Count ?? 0;
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -25,6 +30,10 @@ export function AddOnQuestion() {
   const illustrated = isIllustratedPack(themeConfig?.assetPack);
 
   const handleSkipOrFinish = async () => {
+    if (backHomeOnly) {
+      navigate("/");
+      return;
+    }
     const nextState = {
       ...location.state,
       peopleCount,
@@ -212,7 +221,7 @@ export function AddOnQuestion() {
             onClick={handleSkipOrFinish}
             className="woset-plain-button text-2xl font-bold border-4 border-black px-16 py-5 bg-white hover:bg-black hover:text-white transition-colors rounded-xl shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-1 hover:translate-y-1"
           >
-            {t("addons.skip")}
+            {backHomeOnly ? t("addons.backHome") : t("addons.skip")}
           </button>
         </div>
       </div>

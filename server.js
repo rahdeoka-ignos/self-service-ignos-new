@@ -772,7 +772,9 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       branchId: sessionBranch?.id || null,
       // Photo Box or Photo Studio (priced separately in Harga & Paket).
       serviceId: priced.serviceId,
-      peopleCount: Number(peopleCount) || 1,
+      peopleCount: priced.addonsOnly ? 0 : Number(peopleCount) || 1,
+      // Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih.
+      ...(priced.addonsOnly ? { addonsOnly: true } : {}),
       coupleMode: Boolean(coupleMode),
       joinedBonus: Boolean(joinedBonus),
       makeStory: Boolean(makeStory),
@@ -781,9 +783,9 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       // Free softcopy (Story): the Instagram accounts that post it, for the owner to check.
       instagramUsernames: makeStory ? cleanInstagram(req.body.instagramUsernames) : [],
       prints: {
-        regular: nonNegative(regularPrint, Number(peopleCount) || 1) + priced.miscAddons.filter((a) => a.productId === "4r-print" || a.name === "Cetak Foto 4R").reduce((n, a) => n + a.qty, 0),
-        bonus: Number(bonusPrint) || (joinedBonus ? Number(peopleCount) : 0),
-        total: nonNegative(totalPrint, Number(peopleCount) || 1) + priced.miscAddons.filter((a) => a.productId === "4r-print" || a.name === "Cetak Foto 4R").reduce((n, a) => n + a.qty, 0),
+        regular: (priced.addonsOnly ? 0 : nonNegative(regularPrint, Number(peopleCount) || 1)) + priced.miscAddons.filter((a) => a.productId === "4r-print" || a.name === "Cetak Foto 4R").reduce((n, a) => n + a.qty, 0),
+        bonus: priced.addonsOnly ? 0 : Number(bonusPrint) || (joinedBonus ? Number(peopleCount) : 0),
+        total: (priced.addonsOnly ? 0 : nonNegative(totalPrint, Number(peopleCount) || 1)) + priced.miscAddons.filter((a) => a.productId === "4r-print" || a.name === "Cetak Foto 4R").reduce((n, a) => n + a.qty, 0),
       },
       a4Count: Number(a4Count) || 0,
       miscAddons: priced.miscAddons,
@@ -3241,6 +3243,8 @@ const DEFAULT_KIOSK_THEME = {
   enableAddonsStep: true,
   enableStoryQuestion: true,
   freeEventMode: false,
+  enableHomeAddonsShortcut: true,
+  enableHomePasFotoShortcut: true,
 };
 
 function readKioskTheme() {

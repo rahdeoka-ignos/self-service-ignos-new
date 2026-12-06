@@ -56,7 +56,7 @@ export function CompletePage() {
     [location.state, studioName, softcopyCharge],
   );
   const {
-    sessionId, makeStory, instagramUsernames, peopleCount, joinedBonus, coupleMode, totalPrint,
+    sessionId, makeStory, instagramUsernames, peopleCount, addonsOnly, joinedBonus, coupleMode, totalPrint,
     templates, a4Count, miscAddons, softcopyPriceLabel, customerName, regularPrint, bonusPrint,
   } = summary;
 
@@ -341,11 +341,17 @@ export function CompletePage() {
                 }
                 label="Sesi"
               />
+              {addonsOnly ? (
+                <Row label="Jenis" value="Hanya Add-on" />
+              ) : (
               <Row
                 label={coupleMode ? "Couple Mode" : "Regular"}
                 value={coupleMode ? "1 pasang" : `${peopleCount} orang`}
               />
+              )}
 
+              {/* Sesi hanya add-on (shortcut di Home): tidak ada print reguler. */}
+              {!addonsOnly && (<>
               <Divider />
 
               {/* ── PRINT ── */}
@@ -381,6 +387,7 @@ export function CompletePage() {
                   highlight
                 />
               </div>
+              </>)}
 
               {a4Count > 0 && (
                 <>
@@ -491,6 +498,7 @@ export function CompletePage() {
                   ))}
                 </div>
               )}
+              {!addonsOnly && (<>
               <Divider />
 
               {/* ── TEMPLATE ── */}
@@ -515,6 +523,7 @@ export function CompletePage() {
               ) : (
                 <Row label="Template" value="-" />
               )}
+              </>)}
             </div>
 
             {/* Bottom zigzag + scissors */}

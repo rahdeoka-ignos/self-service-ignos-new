@@ -53,8 +53,10 @@ export function cleanStudioRates(session, { strict = false } = {}) {
 }
 
 export function priceKioskSession(body, pricing, freeEvent = false) {
-  const count = nonNegative(body.peopleCount, 1);
-  if (!Number.isInteger(count) || count < 1) throw new Error("Jumlah orang tidak valid.");
+  // Sesi "hanya add-on" (shortcut Add-ons di Home): tanpa sesi foto, jadi tanpa harga sesi dasar.
+  const addonsOnly = body.addonsOnly === true;
+  const count = addonsOnly ? 0 : nonNegative(body.peopleCount, 1);
+  if (!addonsOnly && (!Number.isInteger(count) || count < 1)) throw new Error("Jumlah orang tidak valid.");
   const a4Count = nonNegative(body.a4Count);
   if (!Number.isInteger(a4Count)) throw new Error("Jumlah cetak tidak valid.");
   const addons = body.miscAddons ?? [];
@@ -75,11 +77,17 @@ export function priceKioskSession(body, pricing, freeEvent = false) {
   });
   const serviceId = serviceOf(body.serviceId);
   const rates = sessionRates(pricing.session, serviceId);
-  const basePrice = freeEvent ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
+  const basePrice = freeEvent || addonsOnly ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
   const addonsTotal = miscAddons.reduce((sum, a) => sum + a.qty * a.price, 0);
   const a4Total = a4Count * nonNegative(pricing.prints.printA4Price, 20000);
   const softcopyTotal = body.makeStory !== false || freeEvent ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
-  return { miscAddons, serviceId, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
+  return { miscAddons, serviceId, addonsOnly, peopleCount: count, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
+}
+
+/** Orang yang difoto di satu sesi; sesi hanya add-on tidak menghitung orang. */
+export function reportPeople(session) {
+  if (session?.addonsOnly === true) return 0;
+  return Number(session?.peopleCount) || 1;
 }
 
 export function reportPrints(session) {

@@ -18,7 +18,7 @@ import { LOOK_FIELDS, applyPresetRequest } from "./themePresetRequest.js";
 export const THEME_GROUPS = {
   look: LOOK_FIELDS,
   texts: ["homeHeadline", "homeSubheadline"],
-  flow: ["freeEventMode", "enableAddonsStep", "enableStoryQuestion", "enableBonusTutorial"],
+  flow: ["freeEventMode", "enableAddonsStep", "enableStoryQuestion", "enableBonusTutorial", "enableHomeAddonsShortcut", "enableHomePasFotoShortcut"],
 };
 const FLAG_FIELDS = new Set(THEME_GROUPS.flow);
 const NUMBER_FIELDS = new Set(["borderWidth"]);

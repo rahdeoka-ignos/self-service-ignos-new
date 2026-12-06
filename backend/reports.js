@@ -1,4 +1,4 @@
-import { nonNegative, reportPrints, reportSoftcopy } from "./pricing.js";
+import { nonNegative, reportPeople, reportPrints, reportSoftcopy } from "./pricing.js";
 
 // One place for sales figures: the daily dashboard (/api/sessions) and the period report
 // (/api/reports) use the same rules, so their numbers always agree.
@@ -13,7 +13,7 @@ export function summarizeSessions(sessions) {
   const addonsMap = {};
 
   for (const s of sessions) {
-    totalPeople += Number(s.peopleCount) || 1;
+    totalPeople += reportPeople(s);
     const price = Number(s.totalPrice) || 0;
     totalOmset += price;
     if (s.paymentMethod === "cash") totalCash += price;
@@ -126,7 +126,7 @@ export function transactionsCsv(report, delimiter = ";") {
     const softcopy = reportSoftcopy(s);
     const addons = (Array.isArray(s.miscAddons) ? s.miscAddons : []).map((a) => `${a.name || "Addon"} x${Number(a.qty) || 1}`).join(", ");
     return [s.date, s.time ?? "", s.invoiceNumber || s.id || "", s.source === "cashier" ? "Kasir" : "Kiosk", s.customerName ?? "",
-      Number(s.peopleCount) || 1, s.coupleMode ? "Couple" : "Personal/Grup", prints.regular, prints.bonus, Number(s.a4Count) || 0,
+      reportPeople(s), s.addonsOnly ? "Hanya Add-on" : s.coupleMode ? "Couple" : "Personal/Grup", prints.regular, prints.bonus, Number(s.a4Count) || 0,
       softcopy.paid ? "Bayar" : "Story gratis", softcopy.revenue, addons, Number(s.totalAddonsPrice) || 0,
       Number(s.basePrice) || 0, Number(s.discount) || 0, Number(s.totalPrice) || 0, paymentLabel(s)];
   });
