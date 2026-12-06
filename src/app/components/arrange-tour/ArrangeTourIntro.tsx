@@ -1,5 +1,5 @@
 import { BrutalistButton } from "../BrutalistButton";
-import { ARRANGE_TOUR_STEPS } from "./arrangeTourSteps.js";
+import { VISIBLE_TOUR_STEPS } from "./arrangeTourSteps.js";
 
 /**
  * Shown before the Susun Foto tour (ArrangeTour): tells the customer there is a short guide and
@@ -26,7 +26,7 @@ export function ArrangeTourIntro({ onStart, onSkip }: { onStart: () => void; onS
           Mau dipandu menyusun foto?
         </h2>
         <p className="mb-8 text-xl leading-relaxed text-gray-600">
-          Ada tutorial singkat ({ARRANGE_TOUR_STEPS.length} langkah) yang menunjukkan cara memilih foto,
+          Ada tutorial singkat ({VISIBLE_TOUR_STEPS.length} langkah) yang menunjukkan cara memilih foto,
           mengatur posisinya, sampai siap dicetak. Kamu tinggal ikuti petunjuknya di layar.
         </p>
         <div className="flex flex-col gap-4">

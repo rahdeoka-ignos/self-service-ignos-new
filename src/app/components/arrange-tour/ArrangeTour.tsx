@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { ARRANGE_TOUR_STEPS } from "./arrangeTourSteps.js";
+import { ARRANGE_TOUR_STEPS, VISIBLE_TOUR_STEPS, tourText } from "./arrangeTourSteps.js";
 
 type Rect = { top: number; left: number; width: number; height: number };
 type Side = "top" | "bottom" | "left" | "right";
@@ -14,8 +14,12 @@ const SIDES: Record<string, Side[]> = {
   preview: ["bottom", "right"],
   adjust: ["left", "top", "bottom"],
   fill: ["top", "left", "bottom"],
-  finish: ["left", "top"],
+  check: ["top", "left"],
+  next: ["top", "left"],
 };
+
+/** Button labels from the page, for steps whose text names them (arrangeTourSteps.js). */
+export type TourLabels = { previewButton: string; nextButton: string; morePrints: boolean };
 
 function measure(target: string): Rect | null {
   const el = document.querySelector<HTMLElement>(`[data-tour="${CSS.escape(target)}"]`);
@@ -64,15 +68,26 @@ function cardPosition(rect: Rect | null, h: number, sides: Side[]) {
  * Spotlight tour on the Susun Foto screen. Unlike the admin tour the page stays usable: the
  * customer taps the real gallery and slots, and the page moves `step` on (arrangeTourSteps.js).
  */
-export function ArrangeTour({ step, onNext, onSkip }: { step: number; onNext: () => void; onSkip: () => void }) {
+export function ArrangeTour({
+  step,
+  labels,
+  onNext,
+  onSkip,
+}: {
+  step: number;
+  labels: TourLabels;
+  onNext: () => void;
+  onSkip: () => void;
+}) {
   const current = ARRANGE_TOUR_STEPS[step];
+  const shown = Boolean(current && !current.hidden);
   const [rect, setRect] = useState<Rect | null>(null);
   const [cardHeight, setCardHeight] = useState(240);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // Follow the element: slots appear, photos load and the panel scrolls while the tour is open.
   useLayoutEffect(() => {
-    if (!current) return;
+    if (!current || current.hidden) return;
     reveal(document.querySelector<HTMLElement>(`[data-tour="${CSS.escape(current.target)}"]`));
     const update = () => {
       const next = measure(current.target);
@@ -88,7 +103,9 @@ export function ArrangeTour({ step, onNext, onSkip }: { step: number; onNext: ()
     };
   }, [current]);
 
-  if (!current) return null;
+  // A hidden step leaves the screen to the customer (no dimming, no card) until it is done.
+  if (!shown) return null;
+  const visibleIndex = VISIBLE_TOUR_STEPS.indexOf(current);
   const pos = cardPosition(rect, cardHeight, SIDES[current.id] || ["top", "bottom"]);
 
   return (
@@ -115,17 +132,17 @@ export function ArrangeTour({ step, onNext, onSkip }: { step: number; onNext: ()
         style={{ top: pos.top, left: pos.left, width: CARD_WIDTH }}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2" aria-label={`Langkah ${step + 1} dari ${ARRANGE_TOUR_STEPS.length}`}>
-            {ARRANGE_TOUR_STEPS.map((s, i) => (
-              <span key={s.id} className={`h-3 rounded-full border-2 border-black transition-all ${i === step ? "w-10 bg-black" : i < step ? "w-3 bg-black" : "w-3 bg-white"}`} />
+          <div className="flex items-center gap-2" aria-label={`Langkah ${visibleIndex + 1} dari ${VISIBLE_TOUR_STEPS.length}`}>
+            {VISIBLE_TOUR_STEPS.map((s, i) => (
+              <span key={s.id} className={`h-3 rounded-full border-2 border-black transition-all ${i === visibleIndex ? "w-10 bg-black" : i < visibleIndex ? "w-3 bg-black" : "w-3 bg-white"}`} />
             ))}
           </div>
           <button type="button" onClick={onSkip} className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-base font-semibold text-gray-500 hover:bg-gray-100 hover:text-black cursor-pointer">
             Lewati <X size={16} />
           </button>
         </div>
-        <h2 id="arrange-tour-title" className="text-3xl font-bold leading-tight">{current.title}</h2>
-        <p className="mt-2 text-xl leading-snug text-gray-700">{current.body}</p>
+        <h2 id="arrange-tour-title" className="text-3xl font-bold leading-tight">{tourText(current.title, labels)}</h2>
+        <p className="mt-2 text-xl leading-snug text-gray-700">{tourText(current.body, labels)}</p>
         {current.button ? (
           <button
             type="button"

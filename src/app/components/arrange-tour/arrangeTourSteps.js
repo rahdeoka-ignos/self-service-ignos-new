@@ -1,7 +1,9 @@
 // "Susun Foto" tour: instead of a pop-up to read, the customer does each step on the real screen.
 // A step with `until` moves on by itself once the customer has done it; a step with `button` waits
 // for that button. `target` is the data-tour attribute of the element to spotlight
-// (PhotoArrangement.tsx). tests/arrange-tour.test.js checks the flow.
+// (PhotoArrangement.tsx). A `hidden` step shows nothing: the customer has the screen to themselves
+// until its `until` holds. `title` and `body` may be functions of the page's labels
+// (ArrangeTour's `labels`). tests/arrange-tour.test.js checks the flow.
 
 export const ARRANGE_TOUR_STEPS = [
   {
@@ -13,9 +15,9 @@ export const ARRANGE_TOUR_STEPS = [
   },
   {
     id: "preview",
-    target: "arrange-gallery-photo",
+    target: "arrange-preview-button",
     title: "Lihat fotonya lebih jelas",
-    body: "Arahkan kursor ke foto lalu tekan Preview untuk melihat versi HD-nya sebelum memilih.",
+    body: "Tekan tombol Preview yang disorot untuk melihat versi HD-nya sebelum memilih.",
     until: (s) => s.previewed,
     button: "Lanjut",
   },
@@ -28,25 +30,42 @@ export const ARRANGE_TOUR_STEPS = [
     button: "Sudah pas",
   },
   {
+    // Customers want to browse and pick on their own here: the tour steps aside and comes back
+    // once every slot of the print on screen is filled.
     id: "fill",
     target: "arrange-template",
-    title: "Isi semua slotnya",
-    body: "Ketuk foto lain sampai semua slot terisi. Salah pilih? Tekan ✕ di pojok foto. Mau tukar posisi? Tekan ⇄.",
+    hidden: true,
     until: (s) => s.slotCount > 0 && s.filledCount >= s.slotCount,
   },
   {
-    id: "finish",
-    target: "arrange-actions",
-    title: "Cek, lalu lanjutkan",
-    body: "Tekan Preview untuk melihat hasil cetaknya. Kalau sudah oke, tekan tombol di sebelahnya.",
+    id: "check",
+    target: "arrange-print-preview",
+    title: "Semua slot sudah terisi!",
+    body: (l) => `Tekan “${l.previewButton}” untuk melihat hasil cetaknya. Mau ganti foto? Tekan ✕ di pojok foto, atau ⇄ untuk tukar posisi.`,
+    until: (s) => s.printPreviewed,
+  },
+  {
+    id: "next",
+    target: "arrange-next",
+    title: (l) => (l.morePrints ? "Lanjut ke cetak berikutnya" : "Siap dicetak"),
+    body: (l) =>
+      l.morePrints
+        ? `Sudah oke? Tekan “${l.nextButton}” untuk menyusun cetakan berikutnya.`
+        : `Sudah oke? Tekan “${l.nextButton}” untuk lanjut ke pencetakan.`,
     button: "Mengerti",
   },
 ];
 
+/** The steps the customer sees (for "Langkah 2 dari 5" and the step dots). */
+export const VISIBLE_TOUR_STEPS = ARRANGE_TOUR_STEPS.filter((s) => !s.hidden);
+
+/** A step's title or body: plain text, or text made from the page's labels. */
+export const tourText = (text, labels) => (typeof text === "function" ? text(labels) : text ?? "");
+
 /**
- * The step to show for page state `s` ({ filledCount, slotCount, adjusted, previewed }), starting at `step`:
- * steps the customer has already done are passed. Returns ARRANGE_TOUR_STEPS.length when the
- * tour is over.
+ * The step to show for page state `s` ({ filledCount, slotCount, adjusted, previewed,
+ * printPreviewed }), starting at `step`: steps the customer has already done are passed.
+ * Returns ARRANGE_TOUR_STEPS.length when the tour is over.
  */
 export function tourStepFor(step, s) {
   let i = step;

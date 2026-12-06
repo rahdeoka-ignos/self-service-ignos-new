@@ -2,7 +2,7 @@ import { notify } from "../../utils/notify";
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../utils/api";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, Eye } from "lucide-react";
 import { BrutalistCard } from "../components/BrutalistCard";
 import { BrutalistButton } from "../components/BrutalistButton";
 import { Navigation } from "../components/Navigation";
@@ -196,6 +196,7 @@ export function PhotoArrangement() {
   const [tourIntro, setTourIntro] = useState(true);
   const [tourAdjusted, setTourAdjusted] = useState(false);
   const [tourPreviewed, setTourPreviewed] = useState(false);
+  const [tourPrintPreviewed, setTourPrintPreviewed] = useState(false);
   const [timerDismissed, setTimerDismissed] = useState(false);
   const [preloadStatus, setPreloadStatus] = useState<PreloadProgress>({ loaded: 0, total: 0, isDone: false });
 
@@ -571,12 +572,18 @@ export function PhotoArrangement() {
 
   const tourOpen = tourStep < ARRANGE_TOUR_STEPS.length;
   const tourFilled = Object.keys(filledSlots[activeTemplate] || {}).length;
-  const tourState = { filledCount: tourFilled, slotCount: totalSlots, adjusted: tourAdjusted, previewed: tourPreviewed };
+  const tourState = {
+    filledCount: tourFilled,
+    slotCount: totalSlots,
+    adjusted: tourAdjusted,
+    previewed: tourPreviewed,
+    printPreviewed: tourPrintPreviewed,
+  };
   const tourStepId = tourOpen ? ARRANGE_TOUR_STEPS[tourStep]?.id : null;
   useEffect(() => {
     setTourStep((step) => tourStepFor(step, tourState));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tourFilled, totalSlots, tourAdjusted, tourPreviewed]);
+  }, [tourFilled, totalSlots, tourAdjusted, tourPreviewed, tourPrintPreviewed]);
   useEffect(() => {
     if (tourOpen) return;
     try {
@@ -791,7 +798,6 @@ export function PhotoArrangement() {
                     displayPhotos.map((photo, index) => (
                       <BrutalistCard data-kiosk-ui="surface"
                         key={index}
-                        data-tour={index === 0 ? "arrange-gallery-photo" : undefined}
                         draggable
                         onDragStart={(e) => handleDragStart(e, photo.full)}
                         onClick={() => handlePhotoClick(photo)}
@@ -804,8 +810,18 @@ export function PhotoArrangement() {
                           className="w-full h-full object-cover"
                           style={{ imageRendering: "auto" }}
                         />
-                        <button data-kiosk-ui="control"
-                          className={`absolute top-2 right-2 z-50 bg-white text-black text-base font-bold px-5 py-2 rounded-lg border-2 border-black ${tourStepId === "preview" && index === 0 ? "opacity-100" : "opacity-0"} group-hover:opacity-100 transition-opacity hover:bg-black hover:text-white cursor-pointer`}
+                        <button
+                          // During the tour's "preview" step this button is the thing to press: the
+                          // spotlight sits on it, and it is big and yellow like the spotlight. Inline
+                          // colours, so no kiosk theme turns it back into a plain control.
+                          data-kiosk-ui={tourStepId === "preview" && index === 0 ? undefined : "control"}
+                          data-tour={index === 0 ? "arrange-preview-button" : undefined}
+                          className={
+                            tourStepId === "preview" && index === 0
+                              ? "absolute top-2 right-2 z-50 inline-flex items-center gap-2 rounded-xl border-4 border-black px-6 py-3 text-xl font-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] cursor-pointer"
+                              : "absolute top-2 right-2 z-50 bg-white text-black text-base font-bold px-5 py-2 rounded-lg border-2 border-black opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black hover:text-white cursor-pointer"
+                          }
+                          style={tourStepId === "preview" && index === 0 ? { backgroundColor: "#fde047", color: "#000000" } : undefined}
                           onClick={(e) => {
                             e.stopPropagation();
                             setTourPreviewed(true);
@@ -816,6 +832,7 @@ export function PhotoArrangement() {
                             setPreviewPhotoOpen(true);
                           }}
                         >
+                          {tourStepId === "preview" && index === 0 && <Eye size={22} strokeWidth={3} aria-hidden="true" />}
                           Preview
                         </button>
                       </BrutalistCard>
@@ -1249,10 +1266,12 @@ export function PhotoArrangement() {
                     )}
                   </div>
 
-                  {/* Pressing Preview or Lanjutkan ends the tour: the customer has got there. */}
-                  <div data-tour="arrange-actions" className="mt-12 space-y-4" onClickCapture={() => tourOpen && endTour()}>
+                  {/* The tour's last steps: Preview moves it on, the next button ends it. */}
+                  <div className="mt-12 space-y-4">
                     <div className="flex gap-x-4 w-full">
                       <BrutalistButton
+                        data-tour="arrange-print-preview"
+                        onClickCapture={() => tourOpen && setTourPrintPreviewed(true)}
                         onClick={handlePreviewPrint}
                         disabled={!currentFull}
                         size="sm"
@@ -1262,6 +1281,8 @@ export function PhotoArrangement() {
                         {t("photoArrange.actions.previewPrint")}
                       </BrutalistButton>
                       <BrutalistButton
+                        data-tour="arrange-next"
+                        onClickCapture={() => tourOpen && endTour()}
                         onClick={
                           printed
                             ? () => navigateBackToAddons()
@@ -1595,6 +1616,14 @@ export function PhotoArrangement() {
         ) : (
           <ArrangeTour
             step={tourStep}
+            labels={{
+              previewButton: t("photoArrange.actions.previewPrint"),
+              nextButton: (canConfirm
+                ? t("photoArrange.actions.finishPrint")
+                : t("photoArrange.actions.nextPrint", { label: templateLabel(nextIncomplete) })
+              ).replace(/\s*[→!]+$/, ""),
+              morePrints: !canConfirm,
+            }}
             onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
             onSkip={endTour}
           />
