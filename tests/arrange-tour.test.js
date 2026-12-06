@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ARRANGE_TOUR_STEPS, VISIBLE_TOUR_STEPS, tourStepFor, tourText } from "../src/app/components/arrange-tour/arrangeTourSteps.js";
+import { ARRANGE_TOUR_STEPS, VISIBLE_TOUR_STEPS, galleryLocked, tourStepFor, tourText } from "../src/app/components/arrange-tour/arrangeTourSteps.js";
 
 const ids = ARRANGE_TOUR_STEPS.map((s) => s.id);
 const at = (id) => ids.indexOf(id);
@@ -56,4 +56,20 @@ test("steps already done are passed, and never moved back", () => {
   // Removing a photo later does not reopen an earlier step.
   assert.equal(tourStepFor(at("next"), state()), at("next"));
   assert.equal(tourStepFor(ARRANGE_TOUR_STEPS.length, state()), ARRANGE_TOUR_STEPS.length);
+});
+
+test("the gallery stays still while the customer is asked to tap a photo", () => {
+  assert.deepEqual(ARRANGE_TOUR_STEPS.filter((s) => s.lockScroll).map((s) => s.id), ["pick"]);
+  assert.equal(galleryLocked(at("pick"), false), true);
+  // The intro pop-up also keeps it still.
+  assert.equal(galleryLocked(at("pick"), true), true);
+  for (const id of ["preview", "adjust", "fill", "check", "next"]) assert.equal(galleryLocked(at(id), false), false, id);
+  // Tour over: free to scroll.
+  assert.equal(galleryLocked(ARRANGE_TOUR_STEPS.length, false), false);
+});
+
+test("the last card says the practice picks are cleared", () => {
+  const next = ARRANGE_TOUR_STEPS[at("next")];
+  assert.match(tourText(next.body, labels()), /slot dikosongkan/);
+  assert.match(next.button, /pilih foto/);
 });

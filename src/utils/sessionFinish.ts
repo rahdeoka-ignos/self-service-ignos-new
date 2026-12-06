@@ -66,14 +66,15 @@ export function maskPhone(phone: string): string {
 /** Everything the receipt and the upload need, from the route state the kiosk steps pass along. */
 export function buildSessionSummary(state: any, { studioName, softcopyCharge }: { studioName: string; softcopyCharge: number }): SessionSummary {
   const s = state || {};
-  const makeStory: boolean = s.makeStory ?? false;
-  const instagramUsernames: string[] = s.instagramUsernames ?? [];
   const addonsOnly = s.addonsOnly === true;
+  // Sesi hanya add-on tidak menawarkan Story/softcopy: tidak ada biaya softcopy.
+  const makeStory: boolean = addonsOnly ? false : s.makeStory ?? false;
+  const instagramUsernames: string[] = s.instagramUsernames ?? [];
   const peopleCount: number = addonsOnly ? 0 : s.peopleCount ?? 1;
   const joinedBonus: boolean = addonsOnly ? false : s.joinedBonus ?? false;
   const totalPrint: number = addonsOnly ? 0 : s.totalPrint ?? (joinedBonus ? peopleCount * 2 : peopleCount);
   const keychainOrder: { id: string; name: string; qty: number; price: number }[] = s.orders ?? [];
-  const extraCharge = s.extraCharge ?? (makeStory ? 0 : softcopyCharge);
+  const extraCharge = addonsOnly ? 0 : s.extraCharge ?? (makeStory ? 0 : softcopyCharge);
   return {
     sessionId: getSessionId(),
     serviceId: getSessionService() ?? (s.serviceId === "photo-studio" ? "photo-studio" : "photo-box"),
@@ -222,6 +223,8 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
     y += 2;
   }
 
+  // Sesi hanya add-on: tanpa bonus dan tanpa Story/softcopy.
+  if (!sum.addonsOnly) {
   drawDivider();
 
   // ── BONUS ──
@@ -243,6 +246,7 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
   }
   if (sum.phoneMasked) drawRow("Softcopy ke WhatsApp", sum.phoneMasked);
   y += 2;
+  }
   drawDivider();
 
   const now = new Date();

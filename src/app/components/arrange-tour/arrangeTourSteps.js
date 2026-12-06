@@ -3,7 +3,9 @@
 // for that button. `target` is the data-tour attribute of the element to spotlight
 // (PhotoArrangement.tsx). A `hidden` step shows nothing: the customer has the screen to themselves
 // until its `until` holds. `title` and `body` may be functions of the page's labels
-// (ArrangeTour's `labels`). tests/arrange-tour.test.js checks the flow.
+// (ArrangeTour's `labels`). A step with `lockScroll` keeps the gallery still, so the customer taps
+// a photo instead of browsing. When the tour ends with its last button, the practice picks are
+// cleared (PhotoArrangement.tsx). tests/arrange-tour.test.js checks the flow.
 
 export const ARRANGE_TOUR_STEPS = [
   {
@@ -12,6 +14,8 @@ export const ARRANGE_TOUR_STEPS = [
     title: "Ketuk foto yang kamu suka",
     body: "Fotonya langsung masuk ke slot kosong di sebelah kanan.",
     until: (s) => s.filledCount > 0,
+    // Customers kept scrolling the gallery here instead of tapping a photo.
+    lockScroll: true,
   },
   {
     id: "preview",
@@ -49,10 +53,11 @@ export const ARRANGE_TOUR_STEPS = [
     target: "arrange-next",
     title: (l) => (l.morePrints ? "Lanjut ke cetak berikutnya" : "Siap dicetak"),
     body: (l) =>
-      l.morePrints
-        ? `Sudah oke? Tekan “${l.nextButton}” untuk menyusun cetakan berikutnya.`
-        : `Sudah oke? Tekan “${l.nextButton}” untuk lanjut ke pencetakan.`,
-    button: "Mengerti",
+      (l.morePrints
+        ? `Kalau sudah oke, tekan “${l.nextButton}” untuk menyusun cetakan berikutnya.`
+        : `Kalau sudah oke, tekan “${l.nextButton}” untuk lanjut ke pencetakan.`)
+      + " Tadi itu latihan: slot dikosongkan lagi, silakan pilih foto pilihanmu.",
+    button: "Mengerti, mulai pilih foto",
   },
 ];
 
@@ -71,6 +76,13 @@ export function tourStepFor(step, s) {
   let i = step;
   while (i < ARRANGE_TOUR_STEPS.length && ARRANGE_TOUR_STEPS[i].until?.(s)) i++;
   return i;
+}
+
+/** Whether the gallery may scroll: not during the intro pop-up or a `lockScroll` step. */
+export function galleryLocked(step, intro) {
+  const current = ARRANGE_TOUR_STEPS[step];
+  if (!current) return false;
+  return Boolean(intro || current.lockScroll);
 }
 
 export const ARRANGE_TOUR_DONE_KEY = "ignos_arrange_tour_done";

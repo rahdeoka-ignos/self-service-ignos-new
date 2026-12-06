@@ -111,8 +111,10 @@ export function ArrangeTour({
   return (
     // The layer lets every tap through to the page; only the card catches its own buttons.
     <div className="pointer-events-none fixed inset-0 z-[900]" aria-live="polite">
+      {/* Separate keys: reusing the full-screen dim node would slide the spotlight in from the top-left corner. */}
       {rect ? (
         <div
+          key="spotlight"
           aria-hidden="true"
           className="absolute rounded-3xl ring-[6px] ring-yellow-300 transition-all duration-300 motion-reduce:transition-none"
           style={{ top: rect.top, left: rect.left, width: rect.width, height: rect.height, boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.55)" }}
@@ -120,7 +122,7 @@ export function ArrangeTour({
           <span className="absolute -inset-2 animate-pulse rounded-[28px] ring-4 ring-yellow-300/80 motion-reduce:animate-none" />
         </div>
       ) : (
-        <div aria-hidden="true" className="absolute inset-0 bg-black/55" />
+        <div key="dim" aria-hidden="true" className="absolute inset-0 bg-black/55" />
       )}
 
       <div

@@ -174,7 +174,7 @@ export function AdminDashboardPage() {
 
     text += `*Rincian Sesi Hari Ini:*\n`;
     sessions.forEach((s, idx) => {
-      const softcopyLabel = s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`;
+      const softcopyLabel = s.addonsOnly ? "Tanpa softcopy" : s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`;
       const addonsStr = s.miscAddons?.length > 0 ? `, Addon: ${s.miscAddons.map((a) => `${a.name} (${a.qty}x)`).join(", ")}` : "";
       text += `${idx + 1}. [${s.time}] ${s.customerName} - ${s.addonsOnly ? "Hanya add-on" : s.coupleMode ? "Couple" : `${s.peopleCount} org`} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
     });
@@ -373,7 +373,7 @@ export function AdminDashboardPage() {
     } else if (packageFilter === "story") {
       list = list.filter((s) => s.makeStory);
     } else if (packageFilter === "paid") {
-      list = list.filter((s) => !s.makeStory);
+      list = list.filter((s) => !s.makeStory && !s.addonsOnly);
     }
 
     if (!searchQuery.trim()) return list;
@@ -628,7 +628,7 @@ export function AdminDashboardPage() {
                     </div>
                     <div className="py-2.5 flex justify-between">
                       <span className="text-[var(--admin-muted,#92989d)]">Status Softcopy</span>
-                      <span className="text-[var(--admin-text,#f4f4f5)]">{latestSession.makeStory ? "Promo Story (Gratis)" : "Softcopy Berbayar"}</span>
+                      <span className="text-[var(--admin-text,#f4f4f5)]">{latestSession.addonsOnly ? "Tanpa softcopy" : latestSession.makeStory ? "Promo Story (Gratis)" : "Softcopy Berbayar"}</span>
                     </div>
                     <div className="py-2.5 flex justify-between">
                       <span className="text-[var(--admin-muted,#92989d)]">Total Tagihan</span>
@@ -791,7 +791,9 @@ export function AdminDashboardPage() {
 
                       {/* Softcopy */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {s.makeStory ? (
+                        {s.addonsOnly ? (
+                          <span className="text-[12px] text-[var(--admin-muted,#92989d)]">Tanpa softcopy</span>
+                        ) : s.makeStory ? (
                           <div className="flex items-center gap-1.5 text-[12px] text-[var(--admin-accent-text,#c9d2e1)]">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#c9d2e1]" />
                             <span>Story Gratis</span>

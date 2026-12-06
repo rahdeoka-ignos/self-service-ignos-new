@@ -106,3 +106,15 @@ test("semua preset tema membawa kedua sakelar shortcut (normalizeTheme membuang 
     assert.equal(typeof preset.enableHomePasFotoShortcut, "boolean", id);
   }
 });
+
+test("sesi hanya add-on tidak menagih softcopy dan tidak dihitung sebagai Story atau softcopy berbayar", async () => {
+  const { reportSoftcopy } = await import("../backend/pricing.js");
+  const p = priceKioskSession({ addonsOnly: true, makeStory: false, miscAddons: [] }, pricing);
+  assert.equal(p.softcopyTotal, 0);
+  assert.equal(p.totalPrice, 0);
+  assert.deepEqual(reportSoftcopy({ addonsOnly: true, softcopyType: "none" }), { free: false, paid: false, revenue: 0 });
+  assert.deepEqual(reportSoftcopy({ addonsOnly: true }), { free: false, paid: false, revenue: 0 });
+  // Sesi biasa tidak berubah.
+  assert.equal(priceKioskSession({ peopleCount: 1, makeStory: false }, pricing).softcopyTotal, 25000);
+  assert.equal(reportSoftcopy({ makeStory: false, softcopyCharge: 25000 }).paid, true);
+});

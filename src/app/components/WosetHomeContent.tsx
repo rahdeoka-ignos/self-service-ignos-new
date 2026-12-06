@@ -1,16 +1,13 @@
-import type { ReactNode } from "react";
 import { isIllustratedPack } from "../../utils/illustratedTheme";
 import type { KioskThemeConfig } from "../../types/kioskTheme";
 import { shortStudioName } from "../../utils/studioIdentity";
 import { WosetChoiceCard } from "./WosetChoiceCard";
 import { WosetArtwork } from "./WosetArtwork";
 
-export function WosetHomeContent({ theme, onSelectService, onStaffImport, shortcuts }: {
+export function WosetHomeContent({ theme, onSelectService, onStaffImport }: {
   theme: KioskThemeConfig;
   onSelectService: (service: string) => void;
   onStaffImport: () => void;
-  /** Shortcut Add-ons / Pas Foto, di kiri footer supaya tidak menimpa teksnya. */
-  shortcuts?: ReactNode;
 }) {
   const artPack = isIllustratedPack(theme.assetPack) ? theme.assetPack : undefined;
   const riso = theme.assetPack === "riso-zine";
@@ -40,7 +37,7 @@ export function WosetHomeContent({ theme, onSelectService, onStaffImport, shortc
           <WosetChoiceCard pack={artPack} key={service.id} scene={service.scene} title={service.title} description={service.detail} eyebrow={service.label} tone={service.id === "photo-box" ? "green" : "blue"} onClick={() => onSelectService(service.id)} />
         ))}
       </div>
-      <footer className="flex items-center justify-between gap-4 py-3 text-[11px]"><div className="flex flex-wrap items-center gap-4">{shortcuts}<span className="opacity-60">Pilih layanan untuk memulai.</span></div><span className="opacity-60">{riso ? "Satu sesi. Banyak cerita." : "Foto. Main. Simpan cerita."}</span></footer>
+      <footer className="flex items-center justify-between gap-4 py-3 text-[11px] opacity-60"><span>Pilih layanan untuk memulai.</span><span>{riso ? "Satu sesi. Banyak cerita." : "Foto. Main. Simpan cerita."}</span></footer>
     </div>
   );
 }

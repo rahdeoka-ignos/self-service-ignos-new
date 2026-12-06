@@ -196,13 +196,17 @@ export function CompletePage() {
               Sesi Selesai! 🎉
             </h1>
             <p className="text-lg text-gray-600 font-medium max-w-xl mx-auto">
-              Scan QR Code untuk mengunduh softcopy foto, dan tunjukkan struk ke kasir untuk transaksi.
+              {addonsOnly
+                ? "Tunjukkan struk ke kasir untuk transaksi."
+                : "Scan QR Code untuk mengunduh softcopy foto, dan tunjukkan struk ke kasir untuk transaksi."}
             </p>
           </div>
 
           {/* ── DUA KOLOM SEIMBANG: SOFTCOPY & STRUK KASIR ── */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start mb-12">
+          <div className={addonsOnly ? "mx-auto max-w-xl mb-12" : "grid grid-cols-1 lg:grid-cols-2 gap-8 items-start mb-12"}>
             {/* ── KOLOM 1: SOFTCOPY QR CODE (BACKGROUND PUTIH & BALANCED HEIGHT) ── */}
+            {/* Sesi hanya add-on (shortcut di Home) tidak menawarkan softcopy. */}
+            {!addonsOnly && (
             <div data-kiosk-ui="media" className="bg-white border-4 border-black rounded-3xl p-8 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] text-center relative overflow-hidden flex flex-col items-center">
               {/* Header Card */}
               <div>
@@ -303,6 +307,7 @@ export function CompletePage() {
                 )}
               </div>
             </div>
+            )}
 
             {/* ── KOLOM 2: STRUK KASIR (BALANCED HEIGHT) ── */}
             <div
@@ -436,6 +441,8 @@ export function CompletePage() {
                 </>
               )}
 
+              {/* Sesi hanya add-on: tanpa bonus dan tanpa Story/softcopy. */}
+              {!addonsOnly && (<>
               <Divider />
 
               {/* ── BONUS ── */}
@@ -498,6 +505,7 @@ export function CompletePage() {
                   ))}
                 </div>
               )}
+              </>)}
               {!addonsOnly && (<>
               <Divider />
 
