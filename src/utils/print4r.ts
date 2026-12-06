@@ -1,5 +1,6 @@
 import { apiFetch as fetch } from "./api";
 import { trackRawPhotos, trackPrintFile } from "./sessionTracker";
+import { printPhotoUrl } from "./printPhotoUrl.js";
 import type { CustomSlotDef } from "../types/template";
 
 type Slots = { [key: number]: string };
@@ -89,7 +90,7 @@ export async function generatePrint(
     .sort((a, b) => a - b);
 
   const images = await Promise.all(
-    orderedSlots.map((slot) => loadImage(slots[slot])),
+    orderedSlots.map((slot) => loadImage(printPhotoUrl(slots[slot]))),
   );
 
   // ─────────────────────────────────────────────

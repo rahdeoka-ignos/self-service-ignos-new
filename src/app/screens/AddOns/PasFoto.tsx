@@ -1,5 +1,6 @@
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { apiFetch as fetch } from "../../../utils/api";
+import { printPhotoUrl } from "../../../utils/printPhotoUrl.js";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
@@ -311,7 +312,7 @@ export function PasFotoPage() {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, ratioOpt.canvasW, ratioOpt.canvasH);
 
-    const img = await loadImage(fSlot);
+    const img = await loadImage(printPhotoUrl(fSlot));
     const slotW = ratioOpt.canvasW;
     const slotH = ratioOpt.canvasH;
 

@@ -45,6 +45,7 @@ import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/on
 import { createQueueUploader } from "./backend/uploadQueue.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
+import { printReadyPhoto } from "./backend/printColor.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, cleanStudioRates } from "./backend/pricing.js";
 import { cleanInstagram, createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
@@ -226,6 +227,31 @@ if (!fs.existsSync(THUMBS_DIR)) {
 
 // serve images
 app.use("/photos", express.static(PHOTOS_DIR));
+// The same photos for the print canvas (src/utils/printPhotoUrl.js): always plain sRGB, so a
+// CMYK or Adobe RGB photo prints in its real colours (backend/printColor.js).
+const printPhotoCache = new Map(); // "path:size:mtime" → converted copy; small, newest last
+app.get("/print-photos/:file", async (req, res) => {
+  let filePath;
+  try { filePath = childPath(PHOTOS_DIR, req.params.file); } catch { return res.status(400).json({ error: "Nama file tidak valid." }); }
+  let stat;
+  try { stat = fs.statSync(filePath); } catch { return res.status(404).json({ error: "Foto tidak ditemukan." }); }
+  const key = `${filePath}:${stat.size}:${stat.mtimeMs}`;
+  try {
+    let ready = printPhotoCache.get(key);
+    if (ready === undefined) {
+      ready = await printReadyPhoto(filePath);
+      if (ready) console.log(`[Cetak] Warna ${req.params.file} diubah ke sRGB (${ready.reason}).`);
+      printPhotoCache.set(key, ready);
+      while (printPhotoCache.size > 16) printPhotoCache.delete(printPhotoCache.keys().next().value);
+    }
+    if (!ready) return res.sendFile(filePath);
+    res.set("Cache-Control", "no-cache").type(ready.contentType).send(ready.buffer);
+  } catch (err) {
+    // Unreadable for sharp: the canvas gets the original, as before this route existed.
+    console.warn(`[Cetak] Warna ${req.params.file} tidak bisa diperiksa: ${err.message}`);
+    res.sendFile(filePath);
+  }
+});
 app.use("/thumbs", express.static(THUMBS_DIR));
 // Camera previews are served through authenticated scan-bound endpoints.
 

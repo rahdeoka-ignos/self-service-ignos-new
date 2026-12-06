@@ -1,4 +1,5 @@
 import { apiFetch as fetch } from "./api";
+import { printPhotoUrl } from "./printPhotoUrl.js";
 import { trackRawPhoto, trackPrintFile } from "./sessionTracker";
 type SlotTransform = {
   scale: number;
@@ -84,7 +85,7 @@ export async function generatePrintIdCard(
     const radius = 40;
 
     // 3. Draw foto dengan clip rounded rect
-    const img = await loadImage(photoUrl);
+    const img = await loadImage(printPhotoUrl(photoUrl));
     const imgAspect = img.width / img.height;
     const frameAspect = slotW / slotH;
 
@@ -170,7 +171,7 @@ export async function generatePrintIdCard(
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, W, H);
 
-    const img = await loadImage(photoUrl);
+    const img = await loadImage(printPhotoUrl(photoUrl));
     const imgAspect = img.width / img.height;
     const frameAspect = W / H;
 
