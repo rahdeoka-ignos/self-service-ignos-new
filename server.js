@@ -778,7 +778,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       coupleMode: Boolean(coupleMode),
       joinedBonus: Boolean(joinedBonus),
       makeStory: Boolean(makeStory),
-      softcopyType: makeStory ? "story_free" : "paid",
+      softcopyType: priced.addonsOnly ? "none" : makeStory ? "story_free" : "paid",
       softcopyCharge: softcopyTotal,
       // Free softcopy (Story): the Instagram accounts that post it, for the owner to check.
       instagramUsernames: makeStory ? cleanInstagram(req.body.instagramUsernames) : [],

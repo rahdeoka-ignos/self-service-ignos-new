@@ -80,7 +80,8 @@ export function priceKioskSession(body, pricing, freeEvent = false) {
   const basePrice = freeEvent || addonsOnly ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
   const addonsTotal = miscAddons.reduce((sum, a) => sum + a.qty * a.price, 0);
   const a4Total = a4Count * nonNegative(pricing.prints.printA4Price, 20000);
-  const softcopyTotal = body.makeStory !== false || freeEvent ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
+  // Sesi hanya add-on tidak menawarkan softcopy.
+  const softcopyTotal = body.makeStory !== false || freeEvent || addonsOnly ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
   return { miscAddons, serviceId, addonsOnly, peopleCount: count, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
 }
 
@@ -98,7 +99,8 @@ export function reportPrints(session) {
 }
 
 export function reportSoftcopy(session) {
-  const type = session.softcopyType ?? (session.makeStory ? "story_free" : "paid");
+  // "none": sesi hanya add-on, softcopy tidak ditawarkan.
+  const type = session.softcopyType ?? (session.addonsOnly ? "none" : session.makeStory ? "story_free" : "paid");
   return { free: type === "story_free", paid: type === "paid", revenue: type === "paid" ? nonNegative(session.softcopyCharge, 25000) : 0 };
 }
 

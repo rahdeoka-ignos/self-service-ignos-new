@@ -1,14 +1,11 @@
-import type { ReactNode } from "react";
 import type { KioskThemeConfig } from "../../types/kioskTheme";
 import { WosetArtwork } from "./WosetArtwork";
 
 /** Service choices take center stage; the whole card is a touch target. */
-export function PocipVectorHome({ theme, onStaffImport, onSelectService, shortcuts }: {
+export function PocipVectorHome({ theme, onStaffImport, onSelectService }: {
   theme: KioskThemeConfig;
   onStaffImport: () => void;
   onSelectService: (service: string) => void;
-  /** Shortcut Add-ons / Pas Foto, di kiri footer supaya tidak menimpa teksnya. */
-  shortcuts?: ReactNode;
 }) {
   return (
     <div className="vector-home mx-auto flex min-h-[calc(100dvh-64px)] w-full max-w-[1320px] flex-col px-1 py-2 md:px-5">
@@ -39,7 +36,7 @@ export function PocipVectorHome({ theme, onStaffImport, onSelectService, shortcu
           </button>)}
         </section>
       </div>
-      <footer className="flex flex-wrap items-center justify-between gap-3 px-2 pb-1 pt-3 text-[11px]"><div className="flex flex-wrap items-center gap-4">{shortcuts}<span className="opacity-55">Pilih template &middot; Susun foto &middot; Cetak kenangan</span></div><span className="opacity-55">Good photos deserve a good home.</span></footer>
+      <footer className="flex flex-wrap justify-between gap-3 px-2 pb-1 pt-3 text-[11px] opacity-55"><span>Pilih template &middot; Susun foto &middot; Cetak kenangan</span><span>Good photos deserve a good home.</span></footer>
     </div>
   );
 }

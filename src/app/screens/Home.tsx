@@ -23,7 +23,6 @@ export function Home() {
   const { theme } = useKioskTheme();
   const { openPinModal, pinModalOpen, closePinModal } = useSecurity();
   const [cameraImportOpen, setCameraImportOpen] = useState(false);
-  const footerShortcuts = ["pocip-vector", "woset-play", "riso-zine"].includes(theme.assetPack ?? "");
 
   useEffect(() => {
     clearSessionData();
@@ -51,7 +50,7 @@ export function Home() {
 
   return (
     <div className={`kiosk-screen min-h-screen bg-gray-100 flex items-center justify-center ${(theme.assetPack === "studio-cats" || theme.assetPack === "analog-archive") ? "p-0" : "p-6 md:p-8"}`}>
-      {theme.assetPack === "pocip-vector" ? <PocipVectorHome theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} shortcuts={<HomeShortcuts inline />} /> : theme.assetPack === "studio-cats" ? <StudioCatsHome theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} /> : theme.assetPack === "analog-archive" ? <AnalogArchiveHome theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} /> : isIllustratedPack(theme.assetPack) ? <WosetHomeContent theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} shortcuts={<HomeShortcuts inline />} /> : (
+      {theme.assetPack === "pocip-vector" ? <PocipVectorHome theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} /> : theme.assetPack === "studio-cats" ? <StudioCatsHome theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} /> : theme.assetPack === "analog-archive" ? <AnalogArchiveHome theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} /> : isIllustratedPack(theme.assetPack) ? <WosetHomeContent theme={theme} onStaffImport={() => setCameraImportOpen(true)} onSelectService={serviceId => navigate("/people-count", { state: { serviceId } })} /> : (
       <div className="max-w-7xl w-full">
         {/* Secret Double Click Trigger for Staff */}
         <div
@@ -111,9 +110,8 @@ export function Home() {
         onClose={() => setCameraImportOpen(false)}
       />
 
-      {/* Shortcut pelanggan: Add-ons dan Pas Foto (pojok kiri bawah). Tema dengan footer
-          (Pocip Vector, Woset/Riso) menaruhnya di kiri footer agar tidak menimpa teksnya. */}
-      {!footerShortcuts && <HomeShortcuts />}
+      {/* Shortcut Add-ons dan Pas Foto: ikon samar di pojok kiri bawah, seperti tombol kunci staf */}
+      <HomeShortcuts />
 
       {/* Discreet Staff Portal Trigger */}
       <div className="fixed bottom-4 right-4 z-40">

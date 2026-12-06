@@ -46,6 +46,14 @@ export function AddOnQuestion() {
       miscAddons: location.state?.miscAddons ?? [],
     };
 
+    if (addonsOnly) {
+      // Sesi hanya add-on: Story dan softcopy dilewati, langsung ke struk.
+      navigate("/complete", {
+        state: { ...nextState, makeStory: false, extraCharge: 0, customerName: "", instagramUsernames: [] },
+      });
+      return;
+    }
+
     if (themeConfig && (themeConfig.enableStoryQuestion === false || themeConfig.freeEventMode)) {
       // No Story question: the WhatsApp step (Alur Softcopy) when it is on, else the receipt.
       navigate(await nextAfterSoftcopyChoice(), {

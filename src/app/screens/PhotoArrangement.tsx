@@ -16,7 +16,7 @@ import { TimerExpiredModal } from "../components/TimerExpiredModal";
 import { TimerBar } from "../components/TimerBar";
 import { ArrangeTour } from "../components/arrange-tour/ArrangeTour";
 import { ArrangeTourIntro } from "../components/arrange-tour/ArrangeTourIntro";
-import { ARRANGE_TOUR_STEPS, ARRANGE_TOUR_DONE_KEY, tourStepFor } from "../components/arrange-tour/arrangeTourSteps.js";
+import { ARRANGE_TOUR_STEPS, ARRANGE_TOUR_DONE_KEY, galleryLocked, tourStepFor } from "../components/arrange-tour/arrangeTourSteps.js";
 import type { CustomSlotDef } from "../../types/template";
 import { useKioskTheme } from "../../context/KioskThemeContext";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
@@ -197,6 +197,8 @@ export function PhotoArrangement() {
   const [tourAdjusted, setTourAdjusted] = useState(false);
   const [tourPreviewed, setTourPreviewed] = useState(false);
   const [tourPrintPreviewed, setTourPrintPreviewed] = useState(false);
+  // Print Preview takes a moment to render: the tour waits (hidden) until it is on screen.
+  const [tourAwaitPreview, setTourAwaitPreview] = useState(false);
   const [timerDismissed, setTimerDismissed] = useState(false);
   const [preloadStatus, setPreloadStatus] = useState<PreloadProgress>({ loaded: 0, total: 0, isDone: false });
 
@@ -563,10 +565,14 @@ export function PhotoArrangement() {
       if (url) {
         setPreviewUrl(url);
         setPreviewOpen(true);
+        // Only now does the tour move on; its next card shows after the preview is closed.
+        if (tourOpen) setTourPrintPreviewed(true);
       }
     } catch (err) {
       console.error("PREVIEW ERROR:", err);
       notify.error("Preview gagal dibuat", "Coba tekan Preview sekali lagi. Kalau masih gagal, panggil staf ya kak.");
+    } finally {
+      setTourAwaitPreview(false);
     }
   };
 
@@ -593,6 +599,15 @@ export function PhotoArrangement() {
     }
   }, [tourOpen]);
   const endTour = () => setTourStep(ARRANGE_TOUR_STEPS.length);
+  // The tour's photos were practice: when it ends with its last button, the slots start empty.
+  const finishTour = () => {
+    endTour();
+    setFilledSlots({});
+    setSlotTransforms({});
+    setSwapFrom(null);
+    setActiveTemplate(0);
+  };
+  const lockGallery = tourOpen && galleryLocked(tourStep, tourIntro);
   const firstFilledSlot = Math.min(...Object.keys(filledSlots[activeTemplate] || {}).map(Number));
 
   const isTemplateFull = (index: number) =>
@@ -784,7 +799,7 @@ export function PhotoArrangement() {
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-5 gap-4 max-h-[995px] overflow-y-auto pr-2">
+                <div className={`grid grid-cols-5 gap-4 max-h-[995px] pr-2 ${lockGallery ? "overflow-hidden touch-none" : "overflow-y-auto"}`}>
                   {displayPhotos.length === 0 ? (
                     Array.from({ length: 10 }).map((_, idx) => (
                       <div data-kiosk-ui="surface"
@@ -1271,7 +1286,7 @@ export function PhotoArrangement() {
                     <div className="flex gap-x-4 w-full">
                       <BrutalistButton
                         data-tour="arrange-print-preview"
-                        onClickCapture={() => tourOpen && setTourPrintPreviewed(true)}
+                        onClickCapture={() => tourOpen && setTourAwaitPreview(true)}
                         onClick={handlePreviewPrint}
                         disabled={!currentFull}
                         size="sm"
@@ -1282,9 +1297,11 @@ export function PhotoArrangement() {
                       </BrutalistButton>
                       <BrutalistButton
                         data-tour="arrange-next"
-                        onClickCapture={() => tourOpen && endTour()}
                         onClick={
-                          printed
+                          // During the tour this button ends it (and clears the practice picks).
+                          tourOpen
+                            ? finishTour
+                            : printed
                             ? () => navigateBackToAddons()
                             : canConfirm
                               ? () => setConfirmOpen(true)
@@ -1610,7 +1627,7 @@ export function PhotoArrangement() {
         />
       )}
 
-      {tourOpen && !previewOpen && !confirmOpen && !changeTemplateOpen && !previewPhotoOpen && !successOpen && !(timer.isExpired && !timerDismissed && !isAddonFlow) && (
+      {tourOpen && !tourAwaitPreview && !previewOpen && !confirmOpen && !changeTemplateOpen && !previewPhotoOpen && !successOpen && !(timer.isExpired && !timerDismissed && !isAddonFlow) && (
         tourIntro ? (
           <ArrangeTourIntro onStart={() => setTourIntro(false)} onSkip={endTour} />
         ) : (
@@ -1624,7 +1641,11 @@ export function PhotoArrangement() {
               ).replace(/\s*[→!]+$/, ""),
               morePrints: !canConfirm,
             }}
-            onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
+            onNext={() => {
+              const next = tourStepFor(tourStep + 1, tourState);
+              if (next >= ARRANGE_TOUR_STEPS.length) finishTour();
+              else setTourStep(next);
+            }}
             onSkip={endTour}
           />
         )

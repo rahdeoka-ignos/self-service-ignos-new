@@ -67,7 +67,7 @@ export function buildTransaction(s, { booth = null } = {}) {
     peopleCount: Number(s.peopleCount) || 1,
     coupleMode: Boolean(s.coupleMode),
     joinedBonus: Boolean(s.joinedBonus),
-    softcopyType: softcopy ? (softcopy.free ? "story_free" : "paid") : null,
+    softcopyType: softcopy ? (softcopy.free ? "story_free" : softcopy.paid ? "paid" : null) : null,
     softcopyCharge: softcopy?.revenue || 0,
     ...(instagram.length ? { instagramUsernames: instagram } : {}),
     prints: { regular: prints.regular, bonus: prints.bonus },

@@ -801,7 +801,7 @@ export function AdminKioskThemePage() {
                         Shortcut Add-ons di Beranda
                       </strong>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                        Tombol kecil di pojok kiri bawah beranda untuk langsung membeli add-on tanpa sesi foto (harga sesi tidak ditagih). Tersembunyi bila langkah Add-ons mati atau tidak ada add-on yang dijual.
+                        Ikon samar (seperti ikon kunci staf) di pojok kiri bawah beranda untuk langsung membeli add-on tanpa sesi foto (harga sesi tidak ditagih). Tersembunyi bila langkah Add-ons mati atau tidak ada add-on yang dijual.
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -822,7 +822,7 @@ export function AdminKioskThemePage() {
                         Shortcut Pas Foto di Beranda
                       </strong>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                        Tombol kecil di pojok kiri bawah beranda untuk langsung membuka halaman Pas Foto.
+                        Ikon samar (seperti ikon kunci staf) di pojok kiri bawah beranda untuk langsung membuka halaman Pas Foto.
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">
