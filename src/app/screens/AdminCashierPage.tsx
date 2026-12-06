@@ -546,12 +546,13 @@ export function AdminCashierPage() {
     const items: ReceiptItem[] = s.items && s.items.length > 0
       ? s.items
       : [
-          {
+          // Sesi hanya add-on tidak punya baris sesi foto.
+          ...(s.addonsOnly ? [] : [{
             name: s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`,
             qty: 1,
             unitPrice: s.basePrice || s.totalPrice,
             total: s.basePrice || s.totalPrice,
-          },
+          }]),
           ...(s.miscAddons || []).map((m) => ({
             name: m.name,
             qty: m.qty,
@@ -1552,7 +1553,7 @@ export function AdminCashierPage() {
 
                         <td className="py-3.5 px-4">
                           <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] block">
-                            {s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
+                            {s.addonsOnly ? "Hanya Add-on" : s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
                             {s.prints?.total > 0 && ` • ${s.prints.total} lbr 4R`}
                           </span>
                           {s.miscAddons?.length > 0 && (

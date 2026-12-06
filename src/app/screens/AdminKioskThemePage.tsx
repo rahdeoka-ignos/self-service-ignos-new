@@ -794,6 +794,48 @@ export function AdminKioskThemePage() {
                     </label>
                   </div>
 
+                  {/* Home Add-ons Shortcut Toggle */}
+                  <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
+                    <div className="pr-4">
+                      <strong className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
+                        Shortcut Add-ons di Beranda
+                      </strong>
+                      <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
+                        Tombol kecil di pojok kiri bawah beranda untuk langsung membeli add-on tanpa sesi foto (harga sesi tidak ditagih). Tersembunyi bila langkah Add-ons mati atau tidak ada add-on yang dijual.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={theme.enableHomeAddonsShortcut !== false}
+                        onChange={(e) => updateThemeField("enableHomeAddonsShortcut", e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-9 h-5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:border-[var(--admin-border-interactive,#34373b)] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#c0d0e7]"></div>
+                    </label>
+                  </div>
+
+                  {/* Home Pas Foto Shortcut Toggle */}
+                  <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
+                    <div className="pr-4">
+                      <strong className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
+                        Shortcut Pas Foto di Beranda
+                      </strong>
+                      <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
+                        Tombol kecil di pojok kiri bawah beranda untuk langsung membuka halaman Pas Foto.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={theme.enableHomePasFotoShortcut !== false}
+                        onChange={(e) => updateThemeField("enableHomePasFotoShortcut", e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-9 h-5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:border-[var(--admin-border-interactive,#34373b)] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#c0d0e7]"></div>
+                    </label>
+                  </div>
+
                   {/* Story Question Toggle */}
                   <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
                     <div className="pr-4">

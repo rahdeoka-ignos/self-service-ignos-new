@@ -24,6 +24,8 @@ export interface SessionSummary {
   instagramUsernames: string[];
   makeStory: boolean;
   peopleCount: number;
+  /** Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih. */
+  addonsOnly: boolean;
   coupleMode: boolean;
   joinedBonus: boolean;
   totalPrint: number;
@@ -66,9 +68,10 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge }: 
   const s = state || {};
   const makeStory: boolean = s.makeStory ?? false;
   const instagramUsernames: string[] = s.instagramUsernames ?? [];
-  const peopleCount: number = s.peopleCount ?? 1;
-  const joinedBonus: boolean = s.joinedBonus ?? false;
-  const totalPrint: number = s.totalPrint ?? (joinedBonus ? peopleCount * 2 : peopleCount);
+  const addonsOnly = s.addonsOnly === true;
+  const peopleCount: number = addonsOnly ? 0 : s.peopleCount ?? 1;
+  const joinedBonus: boolean = addonsOnly ? false : s.joinedBonus ?? false;
+  const totalPrint: number = addonsOnly ? 0 : s.totalPrint ?? (joinedBonus ? peopleCount * 2 : peopleCount);
   const keychainOrder: { id: string; name: string; qty: number; price: number }[] = s.orders ?? [];
   const extraCharge = s.extraCharge ?? (makeStory ? 0 : softcopyCharge);
   return {
@@ -79,7 +82,8 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge }: 
     instagramUsernames,
     makeStory,
     peopleCount,
-    coupleMode: s.coupleMode ?? false,
+    addonsOnly,
+    coupleMode: addonsOnly ? false : s.coupleMode ?? false,
     joinedBonus,
     totalPrint,
     regularPrint: peopleCount,
@@ -155,27 +159,33 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
 
   // ── SESI ──
   drawSectionHeader("Sesi");
-  drawRow(sum.coupleMode ? "Couple Mode" : "Regular", sum.coupleMode ? "1 pasang" : `${sum.peopleCount} orang`);
-  y += 2;
-  drawDivider();
-
-  // ── TEMPLATE ──
-  drawSectionHeader("Template");
-  if (sum.templates.length > 0) {
-    sum.templates.forEach((tpl, i) => drawRow(`Template ${i + 1}`, LAYOUT_LABELS[tpl.layout] ?? tpl.layout));
+  if (sum.addonsOnly) {
+    // Shortcut Add-ons di Home: tidak ada sesi foto, template, atau print reguler.
+    drawRow("Jenis", "Hanya Add-on");
+    y += 2;
   } else {
-    drawRow("Template", "-");
-  }
-  y += 2;
-  drawDivider();
+    drawRow(sum.coupleMode ? "Couple Mode" : "Regular", sum.coupleMode ? "1 pasang" : `${sum.peopleCount} orang`);
+    y += 2;
+    drawDivider();
 
-  // ── PRINT ──
-  drawSectionHeader("Print");
-  drawRow(sum.coupleMode ? `Print reguler (${sum.peopleCount} orang)` : "Print reguler", `${sum.regularPrint}x`);
-  if (sum.joinedBonus) drawRow("Bonus print", `+${sum.bonusPrint}x`);
-  y += 1;
-  drawRow("Total print", `${sum.totalPrint} lembar`, true);
-  y += 2;
+    // ── TEMPLATE ──
+    drawSectionHeader("Template");
+    if (sum.templates.length > 0) {
+      sum.templates.forEach((tpl, i) => drawRow(`Template ${i + 1}`, LAYOUT_LABELS[tpl.layout] ?? tpl.layout));
+    } else {
+      drawRow("Template", "-");
+    }
+    y += 2;
+    drawDivider();
+
+    // ── PRINT ──
+    drawSectionHeader("Print");
+    drawRow(sum.coupleMode ? `Print reguler (${sum.peopleCount} orang)` : "Print reguler", `${sum.regularPrint}x`);
+    if (sum.joinedBonus) drawRow("Bonus print", `+${sum.bonusPrint}x`);
+    y += 1;
+    drawRow("Total print", `${sum.totalPrint} lembar`, true);
+    y += 2;
+  }
 
   // ── CETAK A4 ──
   if (sum.a4Count > 0) {
@@ -288,6 +298,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
       rawPhotos,
       printFiles: getSessionPrintFiles(),
       peopleCount: sum.peopleCount,
+      ...(sum.addonsOnly ? { addonsOnly: true } : {}),
       coupleMode: sum.coupleMode,
       joinedBonus: sum.joinedBonus,
       makeStory: sum.makeStory,

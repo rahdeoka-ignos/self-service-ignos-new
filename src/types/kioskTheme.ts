@@ -44,6 +44,9 @@ export interface KioskThemeConfig {
   enableAddonsStep: boolean;
   enableStoryQuestion: boolean;
   freeEventMode: boolean;
+  // Shortcut di pojok kiri bawah Home
+  enableHomeAddonsShortcut: boolean;
+  enableHomePasFotoShortcut: boolean;
 }
 
 // The values live in backend/themePresets.js so the kiosk server can apply a preset picked in the owner panel.

@@ -22,6 +22,8 @@ export interface SessionRecord {
   packageName?: string;
   items?: SessionItemBreakdown[];
   peopleCount: number;
+  /** Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih. */
+  addonsOnly?: boolean;
   coupleMode: boolean;
   joinedBonus: boolean;
   makeStory: boolean;

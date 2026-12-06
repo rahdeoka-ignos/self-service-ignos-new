@@ -25,7 +25,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "clean-minimal": {
     presetId: "clean-minimal",
@@ -49,7 +51,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "luxury-wedding": {
     presetId: "luxury-wedding",
@@ -73,7 +77,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: false,
     enableAddonsStep: false,
     enableStoryQuestion: true,
-    freeEventMode: true
+    freeEventMode: true,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "dark-studio": {
     presetId: "dark-studio",
@@ -97,7 +103,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "woset-play": {
     presetId: "woset-play",
@@ -121,7 +129,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "riso-zine": {
     presetId: "riso-zine",
@@ -145,7 +155,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "analog-archive": {
     presetId: "analog-archive",
@@ -169,7 +181,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "studio-cats": {
     presetId: "studio-cats",
@@ -193,7 +207,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   },
   "pocip-vector": {
       "presetId": "pocip-vector",
@@ -217,7 +233,9 @@ export const THEME_PRESETS = {
       "enableBonusTutorial": true,
       "enableAddonsStep": true,
       "enableStoryQuestion": true,
-      "freeEventMode": false
+      "freeEventMode": false,
+      "enableHomeAddonsShortcut": true,
+      "enableHomePasFotoShortcut": true
   },
   custom: {
     presetId: "custom",
@@ -241,7 +259,9 @@ export const THEME_PRESETS = {
     enableBonusTutorial: true,
     enableAddonsStep: true,
     enableStoryQuestion: true,
-    freeEventMode: false
+    freeEventMode: false,
+    enableHomeAddonsShortcut: true,
+    enableHomePasFotoShortcut: true
   }
 };
 

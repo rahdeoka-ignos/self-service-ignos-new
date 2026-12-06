@@ -176,7 +176,7 @@ export function AdminDashboardPage() {
     sessions.forEach((s, idx) => {
       const softcopyLabel = s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`;
       const addonsStr = s.miscAddons?.length > 0 ? `, Addon: ${s.miscAddons.map((a) => `${a.name} (${a.qty}x)`).join(", ")}` : "";
-      text += `${idx + 1}. [${s.time}] ${s.customerName} - ${s.coupleMode ? "Couple" : `${s.peopleCount} org`} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
+      text += `${idx + 1}. [${s.time}] ${s.customerName} - ${s.addonsOnly ? "Hanya add-on" : s.coupleMode ? "Couple" : `${s.peopleCount} org`} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
     });
 
     navigator.clipboard.writeText(text).then(() => {
@@ -318,12 +318,13 @@ export function AdminDashboardPage() {
       s.items && s.items.length > 0
         ? s.items
         : [
-            {
+            // Sesi hanya add-on tidak punya baris sesi foto.
+            ...(s.addonsOnly ? [] : [{
               name: s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`,
               qty: 1,
               unitPrice: s.basePrice || s.totalPrice,
               total: s.basePrice || s.totalPrice,
-            },
+            }]),
             ...(s.miscAddons || []).map((m) => ({
               name: m.name,
               qty: m.qty,
@@ -615,7 +616,7 @@ export function AdminDashboardPage() {
                         {latestSession.customerName}
                       </h3>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] truncate">
-                        {latestSession.coupleMode ? "Couple Mode" : `${latestSession.peopleCount} Orang`} · {latestSession.prints.total} lembar 4R
+                        {latestSession.addonsOnly ? "Hanya Add-on" : latestSession.coupleMode ? "Couple Mode" : `${latestSession.peopleCount} Orang`} · {latestSession.prints.total} lembar 4R
                       </p>
                     </div>
                   </div>
@@ -772,7 +773,7 @@ export function AdminDashboardPage() {
                       {/* Paket Sesi */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)]">
-                          {s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
+                          {s.addonsOnly ? "Hanya Add-on" : s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
                         </span>
                       </td>
 
