@@ -116,12 +116,16 @@ rahasia penjual; aplikasi menolak paket yang tanda tangannya tidak cocok.
    dan yang **ramping** (~23 MB) plus `assets/templates-<hash>.tar.gz` dan `assets/addons-<hash>.tar.gz`.
    Kiosk dengan installer 1.0.8 ke atas hanya mengunduh paket ramping; aset diunduh hanya bila isinya
    berubah (nama file mengikuti hash isi), selain itu disalin dari versi yang sudah ada di kiosk.
+   Paket lengkap tetap dibuat (nama, hash, dan ukurannya ada di manifest yang ditandatangani), tetapi
+   sejak 2026-12-09 **tidak diunggah**: semua komputer studio memakai installer 1.0.8 ke atas. Kiosk
+   yang dipasang dengan installer lebih lama tidak bisa update; pasang ulang dengan installer terbaru
+   (data tetap), atau unggah paket lengkap rilis itu dengan `npm run publish:update -- --with-full`.
 3. Unggah ke hosting (buka kunci SSH dulu: `ssh-add ~/.ssh/ignos_deploy`):
    ```
    npm run publish:update
    npm run publish:mac
    ```
-   Skrip mengunggah arsip dulu (aset yang sudah ada di hosting dilewati) lalu `latest.json`, masing-masing dengan nama sementara yang
+   Skrip mengunggah paket ramping dan aset dulu (aset yang sudah ada di hosting dilewati) lalu `latest.json`, masing-masing dengan nama sementara yang
    baru diganti setelah lengkap, menyimpan arsip versi sebelumnya, lalu mengecek bahwa
    `https://pocip.ignosstudio.com/updates/<platform>/latest.json` sudah menyajikan versi baru.
    `--dry-run` hanya menampilkan perintahnya.
