@@ -474,7 +474,7 @@ export function CompletePage() {
                 label="Instagram Story"
                 value={makeStory ? "✅ Ya (Gratis)" : `❌ Bayar (${softcopyPriceLabel})`}
               />
-              {!makeStory && customerName && (
+              {customerName && (
                 <Row
                   label="Nama Customer"
                   value={customerName}

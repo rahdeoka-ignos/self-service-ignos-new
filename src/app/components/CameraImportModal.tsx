@@ -216,6 +216,11 @@ function AuthenticatedCameraImportModal({
   }, [isOpen]);
   useEffect(() => { setBusyPrompt(null); }, [targetId]);
 
+  // Who the photos are for: required, it names the customer's folders (Google Drive, Hasil Booth).
+  const [customerName, setCustomerName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
+  const nameReady = customerName.trim().length > 0;
+
   // Upload & Progress state
   const [importing, setImporting] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number>(0);
@@ -225,6 +230,7 @@ function AuthenticatedCameraImportModal({
     sourceName: string;
     timestamp: string;
     targetName?: string;
+    customerName?: string;
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error";
@@ -398,6 +404,7 @@ function AuthenticatedCameraImportModal({
 
   const handleUploadDraggedFiles = async (force = false) => {
     if (draggedFiles.length === 0) return;
+    if (!nameReady) { setNameTouched(true); return; }
     try {
       setImporting(true);
       setUploadPercent(5);
@@ -406,6 +413,7 @@ function AuthenticatedCameraImportModal({
 
       const formData = new FormData();
       formData.append("clearExistingPhotos", String(clearExisting));
+      formData.append("customerName", customerName.trim());
       if (target) {
         formData.append("target", target.id);
         if (force) formData.append("force", "true");
@@ -456,7 +464,10 @@ function AuthenticatedCameraImportModal({
               sourceName: "Tarik & Lepas File",
               timestamp: timeStr,
               targetName: res.target?.name,
+              customerName: res.customerName || customerName.trim(),
             });
+            setCustomerName("");
+            setNameTouched(false);
             setDraggedFiles([]);
             setFilePreviews([]);
             if (onImportSuccess) onImportSuccess();
@@ -494,6 +505,7 @@ function AuthenticatedCameraImportModal({
 
   const handleExecuteImport = async (force = false) => {
     if (!scanResult?.scanId || scanning || importing || !selectedPhotos.length) return;
+    if (!nameReady) { setNameTouched(true); return; }
     if (selectedImported.length && !confirmImported) { setConfirmImported(true); return; }
     try {
       setImporting(true);
@@ -505,6 +517,7 @@ function AuthenticatedCameraImportModal({
         body: JSON.stringify({
           scanId: scanResult.scanId, ids: selectedPhotos.map((f) => f.id),
           clearExistingPhotos: clearExisting,
+          customerName: customerName.trim(),
           ...(target ? { target: target.id, force } : {}),
         }),
       });
@@ -553,7 +566,10 @@ function AuthenticatedCameraImportModal({
           sourceName,
           timestamp: timeStr,
           targetName: data.target?.name,
+          customerName: data.customerName || customerName.trim(),
         });
+        setCustomerName("");
+        setNameTouched(false);
       } else {
         setStatusMessage({
           type: "error",
@@ -689,6 +705,12 @@ function AuthenticatedCameraImportModal({
 
               {/* Summary Details Box */}
               <div className="w-full max-w-md bg-[#fafafa] border border-[#e8e8e8] rounded-[12px] p-4 text-left text-[12px] space-y-2.5">
+                {importSuccessData.customerName && (
+                  <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
+                    <span className="text-[#777]">Nama Customer</span>
+                    <span className="font-semibold text-[#171717]">{importSuccessData.customerName}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
                   <span className="text-[#777]">Folder Kamera</span>
                   <span className="font-mono font-medium text-[#171717] bg-white px-2 py-0.5 rounded border border-[#e4e4e7]">
@@ -1086,6 +1108,29 @@ function AuthenticatedCameraImportModal({
             </div>
           )}
 
+          {/* Nama customer: wajib, dipakai sebagai nama folder (Google Drive & Hasil Booth) */}
+          <div className={`p-3 rounded-[9px] border ${nameTouched && !nameReady ? "bg-[#fef2f2] border-[#fca5a5]" : "bg-[#fafafa] border-[#e8e8e8]"}`}>
+            <label htmlFor="import-customer-name" className="block text-[13px] font-medium text-[#171717]">
+              Nama customer <span className="text-[#b91c1c]">*</span>
+            </label>
+            <div className="text-[11px] text-[#888] mt-0.5">Dipakai sebagai nama folder softcopy di Google Drive dan folder hasil cetak, misalnya "Dewi 14.32".</div>
+            <input
+              id="import-customer-name"
+              type="text"
+              value={customerName}
+              maxLength={40}
+              disabled={importing}
+              onChange={(e) => setCustomerName(e.target.value)}
+              onBlur={() => setNameTouched(true)}
+              placeholder="Contoh: Dewi"
+              autoComplete="off"
+              className="mt-2 w-full px-3 py-2 text-[13px] bg-white border border-[#e5e5e5] rounded-[7px] outline-none focus:border-[#171717] placeholder:text-[#aaa] disabled:opacity-50"
+            />
+            {nameTouched && !nameReady && (
+              <div className="text-[11px] text-[#b91c1c] mt-1.5">Isi nama customer dulu sebelum import foto.</div>
+            )}
+          </div>
+
           {/* Kirim ke booth (only on the cashier computer = print hub, with booths connected) */}
           {hubRole === "hub" && targets.length > 0 && (
             <div className="p-3 bg-[#fafafa] rounded-[9px] border border-[#e8e8e8] space-y-2.5">
@@ -1182,7 +1227,8 @@ function AuthenticatedCameraImportModal({
               <button
                 type="button"
                 onClick={() => handleUploadDraggedFiles()}
-                disabled={importing || draggedFiles.length === 0}
+                disabled={importing || draggedFiles.length === 0 || !nameReady}
+                title={!nameReady ? "Isi nama customer dulu" : undefined}
                 className="inline-flex items-center justify-center px-4.5 py-2 bg-[#171717] hover:bg-[#333] text-white rounded-[7px] text-[12px] font-medium transition-all cursor-pointer shadow-2xs disabled:opacity-40"
               >
                 {importing ? (
@@ -1202,8 +1248,10 @@ function AuthenticatedCameraImportModal({
                   importing ||
                   scanning ||
                   !scanResult?.success ||
-                  selectedPhotos.length === 0
+                  selectedPhotos.length === 0 ||
+                  !nameReady
                 }
+                title={!nameReady ? "Isi nama customer dulu" : undefined}
                 className="inline-flex items-center justify-center px-4.5 py-2 bg-[#171717] hover:bg-[#333] text-white rounded-[7px] text-[12px] font-medium transition-all cursor-pointer shadow-2xs disabled:opacity-40"
               >
                 {importing ? (

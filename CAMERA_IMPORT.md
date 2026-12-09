@@ -18,6 +18,12 @@ Pelanggan memotret dengan remote. Setelah sesi selesai, staf mencolok kamera (US
 - Tombol "Kembali ke rekomendasi", "Pilih semua", dan "Kosongkan".
 - Grid hanya memuat thumbnail yang terlihat. Lewat USB, thumbnail diambil dari thumbnail yang sudah disimpan kamera (tanpa menyalin foto penuh), dalam satu batch per tampilan. Jika kamera tidak punya thumbnail untuk sebuah foto, foto itu disalin penuh sebagai gantinya.
 
+## Nama customer (wajib)
+
+- Sebelum Import (kamera maupun Tarik & Lepas), staf wajib mengisi **Nama customer**. Tombol Import tetap mati sampai nama diisi, dan server menolak import tanpa nama.
+- Nama disimpan di `data/current-customer.json` milik komputer yang galerinya diganti. Saat import dikirim dari kasir ke booth, nama ikut terkirim ke booth itu.
+- Sesi customer berikutnya di kiosk memakai nama ini untuk nama folder softcopy Google Drive (`STUDIO - 14.32 (Dewi)`), folder hasil cetak di pusat print (`Booth 1/Dewi 14.32/`), struk, dan laporan. Softcopy berbayar tidak lagi menanyakan nama, dan username Instagram (Story) hanya dicatat untuk Story, tidak dipakai sebagai nama folder.
+
 ## Rekomendasi dan label
 
 - Rekomendasi durasi dihitung mundur dari waktu foto terbaru pada sumber. Ini bukan deteksi identitas pelanggan.

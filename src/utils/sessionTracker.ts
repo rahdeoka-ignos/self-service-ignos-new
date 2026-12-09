@@ -54,6 +54,55 @@ export function trackPrintFile(filenameOrUrl: string) {
   }
 }
 
+// Who this session is for: the name the staff typed when importing the photos (empty for a
+// session "hanya add-on" from Home) and when the session started. Both name the customer's folders:
+// Google Drive "IGNOS STUDIO - 14.32 (Dewi)" and Hasil Booth on the print hub "Dewi 14.32".
+const SESSION_CUSTOMER_KEY = "ignos_session_customer";
+export type SessionCustomer = { name: string; startedAt: string };
+
+function readSessionCustomer(): SessionCustomer | null {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(SESSION_CUSTOMER_KEY) || "null");
+    return data && typeof data.startedAt === "string" ? { name: String(data.name || ""), startedAt: data.startedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeSessionCustomer(customer: SessionCustomer) {
+  try { sessionStorage.setItem(SESSION_CUSTOMER_KEY, JSON.stringify(customer)); } catch {}
+  return customer;
+}
+
+/** This session's customer; a session nobody started (Pas Foto, add-on only) starts now, without a name. */
+export function getSessionCustomer(): SessionCustomer {
+  return readSessionCustomer() || storeSessionCustomer({ name: "", startedAt: new Date().toISOString() });
+}
+
+/**
+ * Start of a photo session: take the name of the photos in the gallery (typed by the staff at
+ * import). Once per session; a server that cannot be reached leaves the name empty.
+ */
+export async function startSessionCustomer(fetchImpl: typeof fetch = fetch): Promise<SessionCustomer> {
+  const existing = readSessionCustomer();
+  if (existing) return existing;
+  const startedAt = new Date().toISOString();
+  let name = "";
+  try {
+    const res = await fetchImpl("http://localhost:5000/api/current-customer");
+    const data = await res.json();
+    name = typeof data?.name === "string" ? data.name.trim() : "";
+  } catch {}
+  // Another caller may have started the session while we waited.
+  return readSessionCustomer() || storeSessionCustomer({ name, startedAt });
+}
+
+/** "&customer=Dewi&sessionAt=…" for /api/save-print: the hub files the print in this customer's folder. */
+export function sessionPrintQuery(): string {
+  const { name, startedAt } = getSessionCustomer();
+  return `&customer=${encodeURIComponent(name)}&sessionAt=${encodeURIComponent(startedAt)}`;
+}
+
 export const DRIVE_LINK_KEY = "ignos_current_drive_link";
 // Set once this session's receipt went to the printer, so it never prints twice.
 export const RECEIPT_DONE_KEY = "ignos_session_receipt_done";
@@ -82,6 +131,7 @@ export function getSessionService(): ServiceId | null {
 export function clearSessionData() {
   try {
     sessionStorage.removeItem(SESSION_ID_KEY);
+    sessionStorage.removeItem(SESSION_CUSTOMER_KEY);
     sessionStorage.removeItem(SERVICE_KEY);
     sessionStorage.removeItem(RAW_PHOTOS_KEY);
     sessionStorage.removeItem(PRINT_FILES_KEY);

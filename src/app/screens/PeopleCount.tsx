@@ -11,7 +11,7 @@ import { preloadGallery } from "../../utils/photoPreloader";
 import { WosetChoiceCard } from "../components/WosetChoiceCard";
 import { WosetArtwork } from "../components/WosetArtwork";
 import { useKioskTheme } from "../../context/KioskThemeContext";
-import { setSessionService } from "../../utils/sessionTracker";
+import { setSessionService, startSessionCustomer } from "../../utils/sessionTracker";
 
 // ─── Template Mode Modal ──────────────────────────────────────────────────────
 
@@ -139,6 +139,8 @@ export function PeopleCount() {
   // count screens (disableModal) reuse this page and keep the choice made at the start.
   useEffect(() => {
     if (!disableModal && location.state?.serviceId) setSessionService(location.state.serviceId);
+    // The session starts here: take the customer name the staff typed when importing the photos.
+    if (!disableModal) void startSessionCustomer();
   }, [disableModal, location.state?.serviceId]);
 
   const [count, setCount] = useState(1);

@@ -55,6 +55,7 @@ import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./back
 import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
+import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
 
@@ -149,6 +150,8 @@ function recordPrint(entry) {
 }
 // Print hub: backup copy of every print a booth sends (folder chosen in Admin → Riwayat Cetak).
 const boothResults = createBoothResults({ configFile: path.join(DATA_ROOT, "data/booth-results.json") });
+// Nama customer yang diisi staf saat import foto ke galeri komputer ini (git-ignored).
+const currentCustomer = createCurrentCustomer({ file: path.join(DATA_ROOT, "data/current-customer.json") });
 // Paper counted per printer profile on the machine that prints (git-ignored).
 const paperStock = createPaperStock({ file: path.join(DATA_ROOT, "data/paper-stock.json") });
 // Ink levels from CUPS (macOS). Printer status is polled every few seconds — also by
@@ -285,10 +288,10 @@ function findPrinterProfile(productType) {
  * spooler job so Admin → Riwayat Cetak can cancel it while it waits (see backend/printLog.js).
  * On Windows jobIds is null: SumatraPDF does not report the id, lookupWindowsJobIds() finds it.
  */
-async function autoPrintFile(filePath, productType, copiesOverride, { title } = {}) {
+async function autoPrintFile(filePath, productType, copiesOverride, { title, customer } = {}) {
   // Kiosk mode: the printers live on the print hub (MacBook); send the file there.
   const hub = readHubConfig(PRINT_HUB_JSON);
-  if (hub.role === "kiosk") return forwardPrintJob({ hub, filePath, productType, copies: copiesOverride });
+  if (hub.role === "kiosk") return forwardPrintJob({ hub, filePath, productType, copies: copiesOverride, customer });
 
   const profile = findPrinterProfile(productType);
   if (!profile) {
@@ -356,8 +359,12 @@ app.post("/api/save-print", upload.single("file"), async (req, res) => {
   const copies = req.query.copies === undefined ? undefined : Number(req.query.copies);
   const saved = { file: `http://localhost:5000/photos/${encodeURIComponent(req.file.filename)}`, filename: req.file.filename, saved: true };
   const logEntry = { filename: req.file.filename, label: req.query.label?.toString(), productType, copies };
+  // The kiosk says whose session this print belongs to (name from the import, session start), so the
+  // print hub files it under that customer's folder in Hasil Booth.
+  const sessionAt = parseSessionStart(req.query.sessionAt?.toString());
+  const customer = sessionAt ? { name: cleanCustomerName(req.query.customer?.toString()), startedAt: sessionAt } : undefined;
   try {
-    const { printStatus, job } = productType ? await autoPrintFile(req.file.path, productType, copies) : { printStatus: "saved" };
+    const { printStatus, job } = productType ? await autoPrintFile(req.file.path, productType, copies, { customer }) : { printStatus: "saved" };
     if (productType) recordPrintWithJob({ ...logEntry, status: printStatus }, job);
     res.json({ success: true, ...saved, printStatus });
   } catch (err) {
@@ -769,6 +776,9 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
 
     const cleanCustomerName = customerName ? customerName.replace(/^@+/, "").trim() : "";
     const now = new Date();
+    // When the session started on the kiosk: the Drive folder shows that time, the same as the
+    // customer's folder of prints in Hasil Booth ("Dewi 14.32").
+    const sessionStart = parseSessionStart(req.body.sessionStartedAt, now);
     const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const hours = now.getHours().toString().padStart(2, "0");
     const minutes = now.getMinutes().toString().padStart(2, "0");
@@ -792,6 +802,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       date: dateStr,
       time: timeStr,
       customerName: cleanCustomerName || "Customer",
+      ...(sessionStart ? { sessionStartedAt: sessionStart.toISOString() } : {}),
       // Cabang of the computer that served this session (null until set in Admin → Cabang).
       // The name is copied so old sales keep their branch even if it is renamed or deleted later.
       branch: sessionBranch?.name || null,
@@ -905,7 +916,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
 
     try {
       console.log(`[GDrive] Mencoba membuat folder Google Drive untuk sesi: "${cleanCustomerName || "Tanpa Nama"}"...`);
-      folderResult = await createCustomerFolder(cleanCustomerName, { branch: sessionMeta.branch, studioName: readBranding().studioName });
+      folderResult = await createCustomerFolder(cleanCustomerName, { branch: sessionMeta.branch, studioName: readBranding().studioName, ...(sessionStart ? { now: sessionStart } : {}) });
       console.log(`[GDrive] Folder dibuat: ${folderResult.folderName} (${folderResult.webViewLink})`);
     } catch (err) {
       driveError = err?.message || "Gagal menghubungkan Google Drive";
@@ -1894,12 +1905,16 @@ function trimImportBackups() {
 
 app.post("/api/camera-import/import", async (req, res) => {
   try {
-    const { target, force, ...body } = req.body || {};
+    const { target, force, customerName: rawName, ...body } = req.body || {};
+    // The staff types who the photos are for; it names the customer's folders (Drive, Hasil Booth).
+    const customerName = requireCustomerName(rawName);
     // Kirim ke booth: the photos are checked here, then sent to the booth instead of this gallery.
     const deliver = target
-      ? (files, onProgress) => sendToBooth(String(target), files, { clearExisting: body.clearExistingPhotos !== false, force: force === true, onProgress })
+      ? (files, onProgress) => sendToBooth(String(target), files, { clearExisting: body.clearExistingPhotos !== false, force: force === true, customerName, onProgress })
       : undefined;
-    res.json(await cameraImporter.import({ ...body, deliver, deliverTo: target ? String(target) : undefined }));
+    const result = await cameraImporter.import({ ...body, deliver, deliverTo: target ? String(target) : undefined });
+    if (!target && result?.success !== false) currentCustomer.set(customerName, { source: "camera" });
+    res.json({ ...result, customerName });
     trimImportBackups();
   }
   catch (err) { res.status(err.status === 409 ? 409 : 400).json({ success: false, error: err.message, busy: err.busy === true, screen: err.screen || null }); }
@@ -1962,14 +1977,16 @@ app.post("/api/upload-photos", (req, res) => {
       if (uploadError) throw uploadError;
       if (!req.files?.length) throw new Error("Pilih foto untuk diunggah.");
       const clearExisting = req.body.clearExistingPhotos === "true";
+      const customerName = requireCustomerName(req.body.customerName);
       if (req.body.target) {
         for (const file of req.files) if (!/\.(jpe?g|png|webp)$/i.test(file.originalname)) throw new Error("Format foto tidak didukung.");
         const result = await sendToBooth(req.body.target, req.files.map((f) => ({ path: f.path, name: f.originalname })),
-          { clearExisting, force: req.body.force === "true" });
-        return res.json({ success: true, count: req.files.length, ...result });
+          { clearExisting, force: req.body.force === "true", customerName });
+        return res.json({ success: true, count: req.files.length, customerName, ...result });
       }
       const count = await installPhotos(req.files, { clearExisting });
-      res.json({ success: true, count, message: "Foto sudah diperiksa dan siap di galeri." });
+      currentCustomer.set(customerName, { source: "upload" });
+      res.json({ success: true, count, customerName, message: "Foto sudah diperiksa dan siap di galeri." });
     } catch (err) { res.status(err.status === 409 ? 409 : 400).json({ success: false, error: err.message, busy: err.busy === true, screen: err.screen || null }); }
     finally {
       for (const file of req.files || []) { try { fs.unlinkSync(file.path); } catch {} }
@@ -2022,7 +2039,9 @@ app.post("/api/print-hub/photos/:batch/commit", requireBoothOfHub, async (req, r
     batch = photoInbox.commit(req.params.batch);
     photoInboxBusy = true;
     const count = await installPhotos(batch.files, { clearExisting: batch.clearExisting });
-    console.log(`[Kirim foto] ${count} foto dari ${batch.from || "pusat print"} dipasang di galeri.`);
+    // The name the cashier typed comes with the photos (an older hub sends none: the name is cleared).
+    currentCustomer.set(batch.customerName || "", { source: batch.from || "pusat print" });
+    console.log(`[Kirim foto] ${count} foto dari ${batch.from || "pusat print"} dipasang di galeri${batch.customerName ? ` (${batch.customerName})` : ""}.`);
     res.json({ success: true, count, message: `${count} foto sudah diperiksa dan siap di galeri booth.` });
   } catch (err) {
     res.status(err.status || 400).json({ success: false, error: err.message });
@@ -2046,8 +2065,11 @@ function photoTargets() {
 }
 app.get("/api/photo-send/targets", (req, res) => res.json({ success: true, ...photoTargets() }));
 
+// The customer of the photos now in this gallery: the kiosk reads it when a session starts.
+app.get("/api/current-customer", (req, res) => res.json({ success: true, ...currentCustomer.get() }));
+
 /** Hub side: send to the booth with this hostname. Errors carry `status` (409 = booth in use). */
-async function sendToBooth(hostname, files, { clearExisting = true, force = false, onProgress } = {}) {
+async function sendToBooth(hostname, files, { clearExisting = true, force = false, customerName = "", onProgress } = {}) {
   const hub = readHubConfig(PRINT_HUB_JSON);
   if (hub.role !== "hub") throw Object.assign(new Error("Kirim ke booth hanya dari komputer pusat print (kasir)."), { status: 400 });
   const booth = boothRegistry.list().find((b) => b.hostname === hostname);
@@ -2057,7 +2079,7 @@ async function sendToBooth(hostname, files, { clearExisting = true, force = fals
     throw Object.assign(new Error(`${booth.name} masih memakai versi lama${booth.appVersion ? ` (${booth.appVersion})` : ""}. Perbarui aplikasi di booth itu ke ${PHOTO_SEND_MIN_VERSION} atau lebih baru.`), { status: 400 });
   }
   const result = await sendPhotosToBooth({ url: boothUrl(booth), token: hub.token, files, clearExisting, force,
-    from: "Kasir", onProgress });
+    from: "Kasir", customerName, onProgress });
   return { ...result, target: { id: booth.hostname, name: booth.name },
     message: `${files.length} foto terkirim ke ${booth.name} dan siap dipilih pelanggan.` };
 }
@@ -2536,11 +2558,14 @@ app.post("/api/print-hub/jobs", requireHubToken, hubUpload.single("file"), async
   const productType = req.query.printProfile?.toString();
   const copies = req.query.copies === undefined ? undefined : Number(req.query.copies);
   const kiosk = (req.query.kiosk?.toString() || "Kiosk").slice(0, 40);
+  // Whose print this is (booths that know it): its own folder "<Nama> <HH.mm>" in Hasil Booth.
+  const customer = req.query.sessionAt === undefined ? undefined
+    : { name: cleanCustomerName(req.query.customer?.toString()), startedAt: parseSessionStart(req.query.sessionAt.toString()) || new Date() };
   // Keep the studio's copy first, so even a failed print is backed up and can be printed again here.
   let backup = null;
   if (productType) {
     try {
-      backup = await boothResults.save(req.file.path, { booth: kiosk, productType });
+      backup = await boothResults.save(req.file.path, { booth: kiosk, productType, customer });
     } catch (err) {
       console.warn(`[print-hub] ${kiosk}: salinan hasil booth tidak tersimpan: ${err.message}`);
     }

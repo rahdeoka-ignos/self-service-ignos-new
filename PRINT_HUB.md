@@ -58,4 +58,11 @@ Semua pengaturan dilakukan lewat **Admin → Printer & Kertas → Pusat Print**.
 - **Buat Token Baru** di MacBook memutus semua kiosk. Setelah itu, salin ulang kode sambung ke tiap Mac mini.
 - Untuk kembali mencetak ke printer milik Mac mini itu sendiri, pilih **Cetak Sendiri** lalu **Simpan**.
 
+**Folder Hasil Booth (MacBook):** setiap cetakan dari booth juga disalin ke folder Hasil Booth, satu folder
+per customer: `Hasil Booth/2026-12-09/Booth 1/Dewi 14.32/` (susun foto, gantungan kunci, struk, add-on lain).
+Namanya diambil dari **Nama customer** yang diisi staf saat import foto, dan jamnya adalah jam sesi customer
+dimulai di booth (WITA). Jam ini sama dengan jam di nama folder softcopy Google Drive. Sesi "hanya add-on" dari
+Beranda tidak punya nama, jadi foldernya bernama `Customer 14.32`. Booth versi lama yang belum mengirim nama
+tetap menaruh file langsung di folder booth-nya.
+
 Setting ini disimpan di `data/print-hub.json` di tiap komputer. File ini tidak ikut git, jadi aman untuk push/pull.

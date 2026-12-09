@@ -1,6 +1,7 @@
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { apiFetch as fetch } from "../../../utils/api";
 import { printPhotoUrl } from "../../../utils/printPhotoUrl.js";
+import { sessionPrintQuery } from "../../../utils/sessionTracker";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
@@ -365,7 +366,7 @@ export function PasFotoPage() {
     formData.append("file", blob, filename);
 
     await fetch(
-      `http://localhost:5000/api/save-print?label=pasfoto-${ratioOpt.id}&printProfile=pasfoto`,
+      `http://localhost:5000/api/save-print?label=pasfoto-${ratioOpt.id}&printProfile=pasfoto${sessionPrintQuery()}`,
       {
         method: "POST",
         body: formData,

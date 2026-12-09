@@ -1,7 +1,11 @@
 // "Hasil booth" on the cashier computer (the print hub): every print a booth sends to the hub is
 // also kept as a file, so the studio has one backup of all booths' results in one folder:
 //
-//   <folder>/<YYYY-MM-DD>/<Nama booth>/<HH.mm.ss>-<produk>-<acak>.<ext>     (date and time in WITA)
+//   <folder>/<YYYY-MM-DD>/<Nama booth>/<Nama customer> <HH.mm>/<HH.mm.ss>-<produk>-<acak>.<ext>
+//
+// (date and time in WITA; the customer folder is the name the staff typed at import and the time the
+// session started, like the Google Drive softcopy folder. Booths on an older version send no customer:
+// their prints go straight into the booth's folder.)
 //
 // The folder is chosen by the owner (Admin → Riwayat Cetak), default "Pictures/Pocip Hasil Booth"
 // in the user's home folder, and is never cleaned by the storage retention: it is the backup.
@@ -39,6 +43,17 @@ export function witaStamp(date = new Date()) {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   }).formatToParts(date).map((p) => [p.type, p.value]));
   return { day: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}.${parts.minute}.${parts.second}` };
+}
+
+/**
+ * The folder of one customer's prints: { day: "2026-12-09", name: "Dewi 14.32" } from the name the
+ * staff typed at import and the start of the session (WITA). No name (a session "hanya add-on")
+ * gives "Customer 14.32".
+ */
+export function customerFolder({ name, startedAt } = {}) {
+  const at = startedAt instanceof Date && !Number.isNaN(startedAt.getTime()) ? startedAt : new Date();
+  const { day, time } = witaStamp(at);
+  return { day, name: `${safeSegment(name, "Customer")} ${time.slice(0, 5)}` };
 }
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -100,9 +115,14 @@ export function createBoothResults({ configFile, defaultFolder = defaultResultsF
    * Copy one print file a booth sent. Resolves to the absolute path of the copy. Rejects when the
    * folder cannot be written: the caller still prints (a full disk must not stop the booth).
    */
-  async function save(srcPath, { booth, productType, at = now() } = {}) {
+  async function save(srcPath, { booth, productType, at = now(), customer } = {}) {
     const { day, time } = witaStamp(at);
-    const dir = path.join(config().folder, day, safeSegment(booth, "Booth"));
+    // A booth sends who the print is for: each customer gets a folder "<Nama> <HH.mm>" (WITA,
+    // the session's start) inside the booth's folder of the session's day. Older booths send nothing: flat, as before.
+    const folder = customer ? customerFolder(customer) : null;
+    const dir = folder
+      ? path.join(config().folder, folder.day, safeSegment(booth, "Booth"), folder.name)
+      : path.join(config().folder, day, safeSegment(booth, "Booth"));
     await fs.promises.mkdir(dir, { recursive: true });
     const ext = (path.extname(srcPath).toLowerCase().match(/^\.(png|jpe?g|webp|pdf)$/) || [".png"])[0];
     const name = `${time}-${safeSegment(productType, "cetak", 30).replace(/ /g, "-")}-${crypto.randomBytes(3).toString("hex")}${ext}`;
