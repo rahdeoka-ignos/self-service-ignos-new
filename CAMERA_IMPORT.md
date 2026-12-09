@@ -23,6 +23,7 @@ Pelanggan memotret dengan remote. Setelah sesi selesai, staf mencolok kamera (US
 - Sebelum Import (kamera maupun Tarik & Lepas), staf wajib mengisi **Nama customer**. Tombol Import tetap mati sampai nama diisi, dan server menolak import tanpa nama.
 - Nama disimpan di `data/current-customer.json` milik komputer yang galerinya diganti. Saat import dikirim dari kasir ke booth, nama ikut terkirim ke booth itu.
 - Sesi customer berikutnya di kiosk memakai nama ini untuk nama folder softcopy Google Drive (`STUDIO - 14.32 (Dewi)`), folder hasil cetak di pusat print (`Booth 1/Dewi 14.32/`), struk, dan laporan. Softcopy berbayar tidak lagi menanyakan nama, dan username Instagram (Story) hanya dicatat untuk Story, tidak dipakai sebagai nama folder.
+- Nama hanya berlaku untuk foto yang diimpor bersamanya. Nama habis (sesi jadi `Customer 14.32`) begitu galeri berubah tanpa import: galeri kosong (dikosongkan admin, atau foto dipindah ke antrean upload saat sesi selesai) atau ada foto yang masuk langsung ke folder (hot folder, ekspor Lightroom, salin manual). Selama galeri masih sama, customer yang main lagi tetap memakai namanya. File cetak sesi itu sendiri tidak menghapus nama.
 
 ## Rekomendasi dan label
 
