@@ -1,5 +1,5 @@
 // Upload a packed kiosk update (scripts/release-payload.mjs) to the update folder on the hosting.
-//   node scripts/publish-update.mjs [--platform win32-x64] [--dir release/updates] [--dry-run]
+//   node scripts/publish-update.mjs [--platform win32-x64] [--dir release/updates] [--with-full] [--dry-run]
 //
 // Only the /updates folder is touched: the site that serves it (pocip.ignosstudio.com) is a
 // client's photobooth project and must stay as it is. The archive goes up first and the manifest
@@ -7,6 +7,11 @@
 // manifest whose archive is missing or half uploaded. Asset archives (assets/<name>-<hash>.tar.gz)
 // are uploaded only when the hosting does not have them yet. Older archives are removed except the
 // ones before this release.
+//
+// The full archive (~160 MB) is only read by shells installed before 1.0.8, which do not know the
+// slim archive. Every studio computer now runs an installer from 1.0.8 on (checked 2026-12-09), so
+// it is not uploaded unless --with-full is given. Its name, hash and size stay in the signed
+// manifest (every shell checks them), so --with-full can still put it up for this release later.
 //
 // Needs the SSH key unlocked in ssh-agent (ssh-add ~/.ssh/ignos_deploy). Override the target with
 // POCIP_UPDATE_SSH ("user@host"), POCIP_UPDATE_SSH_PORT, POCIP_UPDATE_SSH_KEY, POCIP_UPDATE_REMOTE_DIR
@@ -29,6 +34,7 @@ const arg = (name) => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const dryRun = argv.includes("--dry-run");
+const withFull = argv.includes("--with-full");
 
 const SSH_TARGET = process.env.POCIP_UPDATE_SSH || "u820358067@46.202.138.211";
 const SSH_PORT = process.env.POCIP_UPDATE_SSH_PORT || "65002";
@@ -52,7 +58,10 @@ if (problem) fail(`Manifest ditolak (${problem}); kiosk juga akan menolaknya. Ti
 const slimProblem = manifest.slim ? checkSlim(manifest, { publicKeyPem: PUBLIC_KEY }) : null;
 if (slimProblem) fail(`Paket ramping ditolak (${slimProblem}). Tidak ada yang diunggah.`);
 // [local path, remote name relative to the platform folder, size]; names passed checkManifest/checkSlim.
-const uploads = [[path.join(localDir, manifest.file), manifest.file, manifest.size]];
+// Without a slim part the full archive is the only way in, so it always goes up then.
+const fullNeeded = withFull || !manifest.slim;
+const uploads = [];
+if (fullNeeded) uploads.push([path.join(localDir, manifest.file), manifest.file, manifest.size]);
 if (manifest.slim) uploads.push([path.join(localDir, manifest.slim.file), manifest.slim.file, manifest.slim.size]);
 const assetUploads = (manifest.slim?.assets || []).map((a) => [path.join(localDir, "assets", a.file), `assets/${a.file}`, a.size]);
 for (const [local, , size] of [...uploads, ...assetUploads]) {
@@ -105,6 +114,7 @@ Options -Indexes
 `;
 
 console.log(`Mengunggah ${manifest.version} (${platform}) ke ${PUBLIC_URL}/${platform}/`);
+if (!fullNeeded) console.log(`  ${manifest.file} (paket lengkap, ${Math.round(manifest.size / 1048576)} MB) tidak diunggah: hanya untuk installer sebelum 1.0.8. Pakai --with-full bila perlu.`);
 ssh(`mkdir -p '${remote}/assets'`);
 run(winSsh("ssh"), [...sshBase, "-p", SSH_PORT, SSH_TARGET, `cat > '${REMOTE_DIR}/.htaccess.part' && mv -f '${REMOTE_DIR}/.htaccess.part' '${REMOTE_DIR}/.htaccess'`], { input: UPDATES_HTACCESS });
 // Asset archives are named by content hash: one already on the hosting with the right size is kept.
