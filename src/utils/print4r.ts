@@ -1,5 +1,5 @@
 import { apiFetch as fetch } from "./api";
-import { trackRawPhotos, trackPrintFile } from "./sessionTracker";
+import { trackRawPhotos, trackPrintFile, sessionPrintQuery } from "./sessionTracker";
 import { printPhotoUrl } from "./printPhotoUrl.js";
 import type { CustomSlotDef } from "../types/template";
 
@@ -505,7 +505,7 @@ export async function generatePrint(
   const printProfile = options.printProfile || "4r";
   const copiesParam = options.copies && options.copies > 1 ? `&copies=${options.copies}` : "";
   await fetch(
-    `http://localhost:5000/api/save-print?label=${label}&printProfile=${printProfile}${copiesParam}`,
+    `http://localhost:5000/api/save-print?label=${label}&printProfile=${printProfile}${copiesParam}${sessionPrintQuery()}`,
     {
       method: "POST",
       body: formData,

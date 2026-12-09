@@ -1,6 +1,7 @@
 import { apiFetch as fetch } from "./api";
 import { printPhotoUrl } from "./printPhotoUrl.js";
 import { studioNameOr } from "./studioIdentity";
+import { sessionPrintQuery } from "./sessionTracker";
 type SlotTransform = {
   scale: number;
   x: number;
@@ -133,7 +134,7 @@ export async function generatePrintKeychain(
     const formData = new FormData();
     formData.append("file", blob, `keychain-kotak-metal-${Date.now()}.png`);
     await fetch(
-      "http://localhost:5000/api/save-print?printProfile=keychain-kotak-metal",
+      `http://localhost:5000/api/save-print?printProfile=keychain-kotak-metal${sessionPrintQuery()}`,
       {
         method: "POST",
         body: formData,
@@ -216,7 +217,7 @@ export async function generatePrintKeychain(
     const formData = new FormData();
     formData.append("file", blob, `keychain-oval-metal-${Date.now()}.png`);
     await fetch(
-      "http://localhost:5000/api/save-print?printProfile=keychain-oval-metal",
+      `http://localhost:5000/api/save-print?printProfile=keychain-oval-metal${sessionPrintQuery()}`,
       {
         method: "POST",
         body: formData,
@@ -289,7 +290,7 @@ export async function generatePrintKeychain(
     const formData = new FormData();
     formData.append("file", blob, `keychain-love-metal-${Date.now()}.png`);
     await fetch(
-      "http://localhost:5000/api/save-print?printProfile=keychain-love-metal",
+      `http://localhost:5000/api/save-print?printProfile=keychain-love-metal${sessionPrintQuery()}`,
       {
         method: "POST",
         body: formData,
@@ -359,7 +360,7 @@ export async function generatePrintKeychain(
   const formData = new FormData();
   formData.append("file", blob, `keychain-${keychainType}-${Date.now()}.png`);
   await fetch(
-    "http://localhost:5000/api/save-print?printProfile=keychain-default",
+    `http://localhost:5000/api/save-print?printProfile=keychain-default${sessionPrintQuery()}`,
     {
       method: "POST",
       body: formData,
@@ -503,7 +504,7 @@ export async function printKotakPlastikSheets(
     const formData = new FormData();
     formData.append("file", await canvasToPng(canvas), `keychain-kotak-plastik-${stamp}-lembar${sheet}.png`);
     try {
-      await fetch(`http://localhost:5000/api/save-print?printProfile=keychain-kotak-plastik&label=${encodeURIComponent(`keychain-kotak-plastik-${chunk.length}-pasang`)}`, {
+      await fetch(`http://localhost:5000/api/save-print?printProfile=keychain-kotak-plastik&label=${encodeURIComponent(`keychain-kotak-plastik-${chunk.length}-pasang`)}${sessionPrintQuery()}`, {
         method: "POST",
         body: formData,
       });

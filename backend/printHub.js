@@ -94,11 +94,16 @@ async function hubFetch(hub, route, init, fetchImpl, timeoutMs) {
  * Kiosk side: send the saved print file to the hub. Resolves to { printStatus, job }: job points at
  * the hub's spooler job (for "Batalkan cetak"), or is null when the hub is older and does not say.
  */
-export async function forwardPrintJob({ hub, filePath, productType, copies, fetchImpl = fetch, timeoutMs = 60000 }) {
+export async function forwardPrintJob({ hub, filePath, productType, copies, customer, fetchImpl = fetch, timeoutMs = 60000 }) {
   const form = new FormData();
   form.append("file", new Blob([await fs.promises.readFile(filePath)]), path.basename(filePath));
   const params = new URLSearchParams({ printProfile: productType, kiosk: hub.name });
   if (copies !== undefined) params.set("copies", String(copies));
+  // Who the print is for, so the hub keeps it in that customer's folder of Hasil Booth.
+  if (customer?.startedAt instanceof Date) {
+    params.set("customer", customer.name || "");
+    params.set("sessionAt", customer.startedAt.toISOString());
+  }
   const body = await hubFetch(hub, `jobs?${params}`, { method: "POST", body: form }, fetchImpl, timeoutMs);
   return { printStatus: body.printStatus || "submitted", job: hubJobRef(body.job) };
 }

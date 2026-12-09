@@ -1,6 +1,6 @@
 import { apiFetch as fetch } from "./api";
 import { printPhotoUrl } from "./printPhotoUrl.js";
-import { trackRawPhoto, trackPrintFile } from "./sessionTracker";
+import { trackRawPhoto, trackPrintFile, sessionPrintQuery } from "./sessionTracker";
 type SlotTransform = {
   scale: number;
   x: number;
@@ -104,7 +104,7 @@ export async function generatePrintA4(
   const formData = new FormData();
   formData.append("file", blob, `print-a4-${Date.now()}.png`);
 
-  await fetch("http://localhost:5000/api/save-print?printProfile=a4", {
+  await fetch(`http://localhost:5000/api/save-print?printProfile=a4${sessionPrintQuery()}`, {
     method: "POST",
     body: formData,
   });

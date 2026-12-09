@@ -9,6 +9,8 @@ import {
   getSessionId,
   getSessionService,
   getSessionPrintFiles,
+  getSessionCustomer,
+  sessionPrintQuery,
   trackPrintFile,
   DRIVE_LINK_KEY,
   RECEIPT_DONE_KEY,
@@ -79,7 +81,9 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge }: 
     sessionId: getSessionId(),
     serviceId: getSessionService() ?? (s.serviceId === "photo-studio" ? "photo-studio" : "photo-box"),
     studioName,
-    customerName: (s.customerName || instagramUsernames[0] || "").replace(/^@+/, "").trim(),
+    // The name the staff typed at import (folder names, receipt). Never the Instagram username: that
+    // stays only in instagramUsernames, for the Story. Free event mode may still name the studio.
+    customerName: (getSessionCustomer().name || s.customerName || "").replace(/^@+/, "").trim(),
     instagramUsernames,
     makeStory,
     peopleCount,
@@ -263,7 +267,7 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
   const formData = new FormData();
   formData.append("file", pdf.output("blob"), filename);
   trackPrintFile(filename);
-  await fetch("http://localhost:5000/api/save-print?label=struk&printProfile=struk", { method: "POST", body: formData });
+  await fetch(`http://localhost:5000/api/save-print?label=struk&printProfile=struk${sessionPrintQuery()}`, { method: "POST", body: formData });
   sessionStorage.setItem(RECEIPT_DONE_KEY, "1");
 }
 
@@ -299,6 +303,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
       sessionId: sum.sessionId,
       serviceId: sum.serviceId,
       customerName: sum.customerName,
+      sessionStartedAt: getSessionCustomer().startedAt,
       rawPhotos,
       printFiles: getSessionPrintFiles(),
       peopleCount: sum.peopleCount,

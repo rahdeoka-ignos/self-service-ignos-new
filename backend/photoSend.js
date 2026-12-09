@@ -3,7 +3,7 @@
 // they replace there. Staff no longer walk to the booth.
 //
 // Hub → booth, with the same shared token the booths use for printing:
-//   POST /api/print-hub/photos/begin                  { count, totalBytes, clearExisting, force, from }
+//   POST /api/print-hub/photos/begin                  { count, totalBytes, clearExisting, force, from, customerName }
 //   PUT  /api/print-hub/photos/<batch>/<index>        one photo, raw body, header x-photo-name
 //   POST /api/print-hub/photos/<batch>/commit         booth checks every photo and swaps its gallery
 //   POST /api/print-hub/photos/<batch>/abort          (best effort, after a failure)
@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { HUB_TOKEN_HEADER } from "./printHub.js";
+import { cleanCustomerName } from "./sessionCustomer.js";
 
 export const MAX_PHOTOS = 500;
 export const MAX_PHOTO_BYTES = 100 * 1024 * 1024;
@@ -112,7 +113,7 @@ export function createPhotoInbox({ dir, now = () => Date.now(), ttlMs = BATCH_TT
   };
   return {
     get pending() { sweep(); return batches.size; },
-    begin({ count, totalBytes, clearExisting = true, from = "" } = {}) {
+    begin({ count, totalBytes, clearExisting = true, from = "", customerName = "" } = {}) {
       sweep();
       const n = Number(count);
       if (!Number.isInteger(n) || n < 1 || n > MAX_PHOTOS) throw fail(400, `Jumlah foto harus 1–${MAX_PHOTOS}.`);
@@ -122,7 +123,7 @@ export function createPhotoInbox({ dir, now = () => Date.now(), ttlMs = BATCH_TT
       const batchDir = path.join(dir, id);
       fs.mkdirSync(batchDir, { recursive: true });
       batches.set(id, { id, dir: batchDir, count: n, totalBytes: Number(totalBytes) || null, clearExisting: clearExisting !== false,
-        from: String(from || "").slice(0, 60), files: new Map(), touchedAt: now() });
+        from: String(from || "").slice(0, 60), customerName: cleanCustomerName(customerName), files: new Map(), touchedAt: now() });
       return { batchId: id };
     },
     async put(id, index, name, stream, length) {
@@ -162,7 +163,7 @@ export function createPhotoInbox({ dir, now = () => Date.now(), ttlMs = BATCH_TT
       const b = get(id);
       if (b.files.size !== b.count) throw fail(400, `Baru ${b.files.size} dari ${b.count} foto yang sampai. Kirim ulang.`);
       const files = [...b.files.entries()].sort((x, y) => x[0] - y[0]).map(([, f]) => f);
-      return { files, clearExisting: b.clearExisting, from: b.from, finish: () => drop(b.id) };
+      return { files, clearExisting: b.clearExisting, from: b.from, customerName: b.customerName, finish: () => drop(b.id) };
     },
     abort(id) { drop(String(id)); },
   };
@@ -173,7 +174,7 @@ export function createPhotoInbox({ dir, now = () => Date.now(), ttlMs = BATCH_TT
  * ({ count, message }). A booth with a customer in a session answers 409 { busy, screen }: the
  * error carries them, so the cashier can choose to send anyway (`force`).
  */
-export async function sendPhotosToBooth({ url, token, files, clearExisting = true, force = false, from = "", onProgress = () => {},
+export async function sendPhotosToBooth({ url, token, files, clearExisting = true, force = false, from = "", customerName = "", onProgress = () => {},
   fetchImpl = fetch, timeoutMs = 120_000 }) {
   if (!url) throw fail(400, "Alamat booth belum diketahui. Tunggu booth melapor ke pusat (±30 detik) lalu coba lagi.");
   if (!files?.length) throw fail(400, "Tidak ada foto untuk dikirim.");
@@ -201,7 +202,7 @@ export async function sendPhotosToBooth({ url, token, files, clearExisting = tru
   };
   const sizes = files.map((f) => fs.statSync(f.path).size);
   const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const { batchId } = await call("begin", json({ count: files.length, totalBytes: sizes.reduce((a, b) => a + b, 0), clearExisting, force, from }));
+  const { batchId } = await call("begin", json({ count: files.length, totalBytes: sizes.reduce((a, b) => a + b, 0), clearExisting, force, from, customerName }));
   try {
     for (let i = 0; i < files.length; i++) {
       await call(`${batchId}/${i}`, {

@@ -24,7 +24,10 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       meta.files = names;
       if (!meta.driveFolder) {
         // Branch recorded when the session was saved, so a late retry still lands in the right cabang.
-        meta.driveFolder = await createFolder(meta.customerName, { branch: meta.branch || null });
+        // Same time as the customer's folder of prints: when the session started on the kiosk.
+        const startedAt = meta.sessionStartedAt ? new Date(meta.sessionStartedAt) : null;
+        meta.driveFolder = await createFolder(meta.customerName, { branch: meta.branch || null,
+          ...(startedAt && !Number.isNaN(startedAt.getTime()) ? { now: startedAt } : {}) });
         save();
       }
       meta.uploadedFiles ??= [];

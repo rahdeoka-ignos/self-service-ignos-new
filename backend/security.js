@@ -16,6 +16,8 @@ const publicRoutes = new Set([
   "GET /softcopy-flow", "POST /softcopy/send",
   // Pengaturan cloud: the customer screen checks whether settings changed (a number only).
   "GET /config-sync/stamp",
+  // Nama customer dari import foto: the kiosk takes it when a session starts (its folders are named after it).
+  "GET /current-customer",
   // Print hub routes check their own shared token (backend/printHub.js).
   "POST /print-hub/jobs", "GET /print-hub/status", "POST /print-hub/cancel-jobs",
   "POST /print-hub/heartbeat", "GET /print-hub/booths",
