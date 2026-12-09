@@ -31,6 +31,14 @@ test("a session becomes the record the server expects, without photos or local p
   assert.equal(cleanPhone("021-555"), null);
 });
 
+test("a session \"hanya add-on\" is sent with 0 people", () => {
+  const addonOnly = kiosk({ addonsOnly: true, peopleCount: 0, joinedBonus: false, softcopyType: "none", prints: { regular: 0, bonus: 0, total: 0 } });
+  assert.equal(buildTransaction(addonOnly).peopleCount, 0);
+  // Sessions saved without a count still mean one person.
+  assert.equal(buildTransaction(kiosk({ peopleCount: undefined })).peopleCount, 1);
+  assert.equal(buildTransaction(kiosk({ peopleCount: 4 })).peopleCount, 4);
+});
+
 test("the free softcopy (Story) carries the customer's Instagram usernames", () => {
   const story = kiosk({ makeStory: true, softcopyType: "story_free", softcopyCharge: 0, instagramUsernames: ["@dewa.ayu", " Budi_99 ", "", "dewa.ayu"] });
   assert.deepEqual(buildTransaction(story).instagramUsernames, ["dewa.ayu", "Budi_99"]);

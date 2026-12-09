@@ -10,7 +10,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import { writeJsonAtomic } from "./safety.js";
-import { reportPrints, reportSoftcopy, nonNegative } from "./pricing.js";
+import { reportPeople, reportPrints, reportSoftcopy, nonNegative } from "./pricing.js";
 
 export const SYNC_EVERY_MS = 60_000;
 export const BATCH_SIZE = 100;
@@ -64,7 +64,8 @@ export function buildTransaction(s, { booth = null } = {}) {
     source: isKiosk ? "kiosk" : "cashier",
     customerName: s.customerName && s.customerName !== "Customer" ? String(s.customerName) : null,
     customerPhone: cleanPhone(s.customerPhone),
-    peopleCount: Number(s.peopleCount) || 1,
+    // A session "hanya add-on" photographs nobody: 0, not 1 (its record is sent again once).
+    peopleCount: reportPeople(s),
     coupleMode: Boolean(s.coupleMode),
     joinedBonus: Boolean(s.joinedBonus),
     softcopyType: softcopy ? (softcopy.free ? "story_free" : softcopy.paid ? "paid" : null) : null,
