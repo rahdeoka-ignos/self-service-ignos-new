@@ -38,25 +38,54 @@ export function parseSessionStart(value, now = new Date()) {
 }
 
 /**
- * Simpan dan baca nama customer galeri saat ini.
- * @param {{ file: string, now?: () => Date }} o
+ * Masih galeri yang sama dengan saat import? Nama customer hanya berlaku untuk foto yang diimpor
+ * bersamanya: galeri kosong (dikosongkan admin, atau dipindah ke antrean upload saat sesi selesai)
+ * atau ada foto yang tidak ikut import (hot folder, Lightroom, salin manual) berarti customer lain.
+ * Foto yang hilang sebagian tidak masalah.
+ * @param {string[]|undefined} recorded foto galeri saat import (plus file cetak sesi itu)
+ * @param {string[]} current foto galeri sekarang
  */
-export function createCurrentCustomer({ file, now = () => new Date() }) {
+export function galleryStillMatches(recorded, current) {
+  if (!Array.isArray(recorded) || !current.length) return false;
+  const known = new Set(recorded);
+  return current.every((name) => known.has(name));
+}
+
+/**
+ * Simpan dan baca nama customer galeri saat ini.
+ * listPhotos: daftar foto di galeri. Bila diberikan, nama habis begitu galeri berubah di luar import
+ * (lihat galleryStillMatches).
+ * @param {{ file: string, now?: () => Date, listPhotos?: () => string[] }} o
+ */
+export function createCurrentCustomer({ file, now = () => new Date(), listPhotos }) {
+  const EMPTY = { name: "", importedAt: null, source: null };
+  const read = () => {
+    try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
+  };
   function get() {
-    try {
-      const data = JSON.parse(fs.readFileSync(file, "utf8"));
-      const name = cleanCustomerName(data?.name);
-      return name ? { name, importedAt: typeof data.importedAt === "string" ? data.importedAt : null, source: data.source || null } : { name: "", importedAt: null, source: null };
-    } catch {
-      return { name: "", importedAt: null, source: null };
+    const data = read();
+    const name = cleanCustomerName(data?.name);
+    if (!name) return { ...EMPTY };
+    if (listPhotos && !galleryStillMatches(data.photos, listPhotos())) {
+      // Simpan bahwa nama sudah habis, supaya tidak hidup lagi kalau fotonya kebetulan kembali.
+      try { writeJsonAtomic(file, { name: "", importedAt: now().toISOString(), source: "galeri berubah" }); } catch {}
+      return { ...EMPTY };
     }
+    return { name, importedAt: typeof data.importedAt === "string" ? data.importedAt : null, source: data.source || null };
   }
   /** Ganti nama galeri (dipanggil setelah import berhasil). Nama kosong menghapus nama lama. */
   function set(name, { source = "import" } = {}) {
     const clean = cleanCustomerName(name);
     const record = { name: clean, importedAt: now().toISOString(), source: String(source || "import").slice(0, 60) };
+    if (clean && listPhotos) record.photos = listPhotos();
     writeJsonAtomic(file, record);
     return record;
   }
-  return { get, set };
+  /** File cetak sesi ini ditulis ke folder galeri: itu bukan foto customer lain. */
+  function keepFile(fileName) {
+    const data = read();
+    if (!cleanCustomerName(data?.name) || !Array.isArray(data.photos) || data.photos.includes(fileName)) return;
+    writeJsonAtomic(file, { ...data, photos: [...data.photos, String(fileName)] });
+  }
+  return { get, set, keepFile };
 }

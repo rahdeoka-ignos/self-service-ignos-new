@@ -9,7 +9,7 @@ import express from "express";
 import multer from "multer";
 import sharp from "sharp";
 import { Readable } from "node:stream";
-import { cleanCustomerName, requireCustomerName, parseSessionStart, createCurrentCustomer, CUSTOMER_NAME_MAX } from "../backend/sessionCustomer.js";
+import { cleanCustomerName, requireCustomerName, parseSessionStart, createCurrentCustomer, galleryStillMatches, CUSTOMER_NAME_MAX } from "../backend/sessionCustomer.js";
 import { createBoothResults, customerFolder } from "../backend/boothResults.js";
 import { forwardPrintJob, parseHubConfig, HUB_TOKEN_HEADER, tokenMatches } from "../backend/printHub.js";
 import { createPhotoInbox } from "../backend/photoSend.js";
@@ -59,6 +59,61 @@ test("the gallery remembers the name of its import until the next import", (t) =
   assert.equal(current.get().name, "");
   fs.writeFileSync(file, "{rusak");
   assert.equal(current.get().name, "");
+});
+
+test("the name belongs to the photos imported with it", () => {
+  assert.equal(galleryStillMatches(["a.jpg", "b.jpg"], ["a.jpg", "b.jpg"]), true);
+  // Photos removed (deleted, or a partial clean) are fine.
+  assert.equal(galleryStillMatches(["a.jpg", "b.jpg"], ["b.jpg"]), true);
+  // An empty gallery or a photo that did not come with the import means another customer.
+  assert.equal(galleryStillMatches(["a.jpg"], []), false);
+  assert.equal(galleryStillMatches(["a.jpg"], ["a.jpg", "hotfolder-1.jpg"]), false);
+  // A name saved by 1.0.27 has no photo list: it cannot be checked, so it is not reused.
+  assert.equal(galleryStillMatches(undefined, ["a.jpg"]), false);
+});
+
+test("the gallery name ends when the gallery changes outside an import, and stays ended", (t) => {
+  const dir = tmp(t, "pocip-customer-gallery-");
+  const file = path.join(dir, "current-customer.json");
+  let gallery = ["DSCF1.JPG", "DSCF2.JPG"];
+  const current = createCurrentCustomer({ file, now: () => new Date("2026-12-09T06:30:00Z"), listPhotos: () => gallery });
+  current.set("Dewi", { source: "camera" });
+  assert.equal(current.get().name, "Dewi");
+  // The same customer plays again with the same photos: still Dewi.
+  assert.equal(current.get().name, "Dewi");
+  // Prints of the session land in the gallery folder; they do not end the name.
+  current.keepFile("4r-1765261800000.png");
+  gallery = [...gallery, "4r-1765261800000.png"];
+  assert.equal(current.get().name, "Dewi");
+  // A photo exported straight into the folder (hot folder / Lightroom) belongs to someone else.
+  gallery = [...gallery, "LR-0001.jpg"];
+  assert.equal(current.get().name, "");
+  // Ended for good, even when that photo is removed again.
+  gallery = ["DSCF1.JPG"];
+  assert.equal(current.get().name, "");
+  // A new import names the gallery again.
+  current.set("Budi", { source: "upload" });
+  assert.equal(current.get().name, "Budi");
+  // The session finished: its photos moved to the upload queue, the gallery is empty.
+  gallery = [];
+  assert.deepEqual(current.get(), { name: "", importedAt: null, source: null });
+});
+
+test("a print saved while no name is set does not bring a name back", (t) => {
+  const dir = tmp(t, "pocip-customer-nokeep-");
+  const file = path.join(dir, "current-customer.json");
+  const current = createCurrentCustomer({ file, listPhotos: () => ["x.png"] });
+  current.keepFile("x.png");
+  assert.equal(fs.existsSync(file), false);
+  current.set("", { source: "Kasir" });
+  current.keepFile("x.png");
+  assert.equal(current.get().name, "");
+});
+
+test("server.js lists the gallery for the name and keeps the session's prints", () => {
+  const server = read("server.js");
+  assert.match(server, /createCurrentCustomer\(\{[\s\S]{0,200}listPhotos: \(\) =>.*readdirSync\(PHOTOS_DIR\)/);
+  assert.match(server, /upload\.single\("file"\)[\s\S]{0,200}currentCustomer\.keepFile\(req\.file\.filename\)/);
 });
 
 test("a customer's prints folder is '<Nama> <HH.mm>' of the session start in WITA", () => {

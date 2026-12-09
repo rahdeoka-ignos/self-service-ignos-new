@@ -151,7 +151,11 @@ function recordPrint(entry) {
 // Print hub: backup copy of every print a booth sends (folder chosen in Admin → Riwayat Cetak).
 const boothResults = createBoothResults({ configFile: path.join(DATA_ROOT, "data/booth-results.json") });
 // Nama customer yang diisi staf saat import foto ke galeri komputer ini (git-ignored).
-const currentCustomer = createCurrentCustomer({ file: path.join(DATA_ROOT, "data/current-customer.json") });
+// The name lasts as long as the gallery holds the photos imported with it (see galleryStillMatches).
+const currentCustomer = createCurrentCustomer({
+  file: path.join(DATA_ROOT, "data/current-customer.json"),
+  listPhotos: () => { try { return fs.readdirSync(PHOTOS_DIR).filter((f) => !f.startsWith(".") && /\.(jpe?g|png|webp)$/i.test(f)); } catch { return []; } },
+});
 // Paper counted per printer profile on the machine that prints (git-ignored).
 const paperStock = createPaperStock({ file: path.join(DATA_ROOT, "data/paper-stock.json") });
 // Ink levels from CUPS (macOS). Printer status is polled every few seconds — also by
@@ -355,6 +359,7 @@ function recordPrintWithJob(entry, job) {
 
 app.post("/api/save-print", upload.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, error: "File cetak wajib dikirim." });
+  try { currentCustomer.keepFile(req.file.filename); } catch {} // a print of this session, not another customer's photo
   const productType = req.query.printProfile?.toString();
   const copies = req.query.copies === undefined ? undefined : Number(req.query.copies);
   const saved = { file: `http://localhost:5000/photos/${encodeURIComponent(req.file.filename)}`, filename: req.file.filename, saved: true };
