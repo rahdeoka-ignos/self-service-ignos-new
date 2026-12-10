@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ARRANGE_TOUR_STEPS, VISIBLE_TOUR_STEPS, galleryLocked, tourStepFor, tourText } from "../src/app/components/arrange-tour/arrangeTourSteps.js";
@@ -68,8 +69,9 @@ test("the gallery stays still while the customer is asked to tap a photo", () =>
   assert.equal(galleryLocked(ARRANGE_TOUR_STEPS.length, false), false);
 });
 
-test("the last card says the practice picks are cleared", () => {
+test("the photos placed during the tour stay in their slots when it ends", () => {
   const next = ARRANGE_TOUR_STEPS[at("next")];
-  assert.match(tourText(next.body, labels()), /slot dikosongkan/);
-  assert.match(next.button, /pilih foto/);
+  assert.doesNotMatch(tourText(next.body, labels()), /latihan|dikosongkan/);
+  const page = fs.readFileSync(new URL("../src/app/screens/PhotoArrangement.tsx", import.meta.url), "utf8");
+  assert.equal(page.includes("setFilledSlots({})"), false);
 });

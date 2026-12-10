@@ -4,8 +4,8 @@
 // (PhotoArrangement.tsx). A `hidden` step shows nothing: the customer has the screen to themselves
 // until its `until` holds. `title` and `body` may be functions of the page's labels
 // (ArrangeTour's `labels`). A step with `lockScroll` keeps the gallery still, so the customer taps
-// a photo instead of browsing. When the tour ends with its last button, the practice picks are
-// cleared (PhotoArrangement.tsx). tests/arrange-tour.test.js checks the flow.
+// a photo instead of browsing. The photos placed during the tour stay in their slots when it ends.
+// tests/arrange-tour.test.js checks the flow.
 
 export const ARRANGE_TOUR_STEPS = [
   {
@@ -53,11 +53,10 @@ export const ARRANGE_TOUR_STEPS = [
     target: "arrange-next",
     title: (l) => (l.morePrints ? "Lanjut ke cetak berikutnya" : "Siap dicetak"),
     body: (l) =>
-      (l.morePrints
+      l.morePrints
         ? `Kalau sudah oke, tekan “${l.nextButton}” untuk menyusun cetakan berikutnya.`
-        : `Kalau sudah oke, tekan “${l.nextButton}” untuk lanjut ke pencetakan.`)
-      + " Tadi itu latihan: slot dikosongkan lagi, silakan pilih foto pilihanmu.",
-    button: "Mengerti, mulai pilih foto",
+        : `Kalau sudah oke, tekan “${l.nextButton}” untuk lanjut ke pencetakan.`,
+    button: "Mengerti",
   },
 ];
 
