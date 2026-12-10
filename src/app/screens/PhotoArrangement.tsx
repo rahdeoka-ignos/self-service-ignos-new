@@ -599,14 +599,6 @@ export function PhotoArrangement() {
     }
   }, [tourOpen]);
   const endTour = () => setTourStep(ARRANGE_TOUR_STEPS.length);
-  // The tour's photos were practice: when it ends with its last button, the slots start empty.
-  const finishTour = () => {
-    endTour();
-    setFilledSlots({});
-    setSlotTransforms({});
-    setSwapFrom(null);
-    setActiveTemplate(0);
-  };
   const lockGallery = tourOpen && galleryLocked(tourStep, tourIntro);
   const firstFilledSlot = Math.min(...Object.keys(filledSlots[activeTemplate] || {}).map(Number));
 
@@ -1297,11 +1289,10 @@ export function PhotoArrangement() {
                       </BrutalistButton>
                       <BrutalistButton
                         data-tour="arrange-next"
+                        // Pressed during the tour: it ends, and the button does its usual job.
+                        onClickCapture={() => tourOpen && endTour()}
                         onClick={
-                          // During the tour this button ends it (and clears the practice picks).
-                          tourOpen
-                            ? finishTour
-                            : printed
+                          printed
                             ? () => navigateBackToAddons()
                             : canConfirm
                               ? () => setConfirmOpen(true)
@@ -1641,11 +1632,7 @@ export function PhotoArrangement() {
               ).replace(/\s*[→!]+$/, ""),
               morePrints: !canConfirm,
             }}
-            onNext={() => {
-              const next = tourStepFor(tourStep + 1, tourState);
-              if (next >= ARRANGE_TOUR_STEPS.length) finishTour();
-              else setTourStep(next);
-            }}
+            onNext={() => setTourStep((step) => tourStepFor(step + 1, tourState))}
             onSkip={endTour}
           />
         )
