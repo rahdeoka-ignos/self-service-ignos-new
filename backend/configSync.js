@@ -85,12 +85,12 @@ export function mergeSettings(base, local, server, preferLocal) {
 }
 
 export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 } = {}) {
-  const call = async (method, path, body, raw = false) => {
+  const call = async (method, path, body, raw = false, timeout = timeoutMs) => {
     const res = await fetchImpl(`${config.url}/api/v1${path}`, {
       method,
       headers: { [TOKEN_HEADER]: config.token, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": raw ? "application/octet-stream" : "application/json" }) },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(timeout),
     });
     return res;
   };
@@ -108,6 +108,12 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
       const res = await call("GET", `/config/assets/${name}`);
       if (!res.ok) throw new Error(`Logo ${name} tidak bisa diunduh (HTTP ${res.status}).`);
       return Buffer.from(await res.arrayBuffer());
+    },
+    getDriveFile: async (id) => {
+      const res = await call("GET", `/drive/files/${id}`, undefined, false, 180_000); // up to 10 MB
+      const body = Buffer.from(await res.arrayBuffer()); // read either way: an unread reply can crash Node
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return body;
     },
   };
 }
@@ -131,7 +137,7 @@ export function compareVersions(a, b) {
  * Sent when the server's copy differs, unless the server already has one from a newer kiosk.
  */
 /**
- * onDrive(drive): the panel's Google Drive block (backend/driveCloud.js); returns true when it changed.
+ * onDrive(drive, api): the panel's Google Drive block (backend/driveCloud.js); returns true when it changed.
  * Servers older than that feature send none, and nothing happens.
  */
 export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, booth = () => "Kiosk", log = console, now = Date.now }) {
@@ -150,7 +156,7 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, bo
     const remote = await api.get();
     const serverAssets = new Set(remote.assets || []);
     const changes = [];
-    if (onDrive && remote.drive && typeof remote.drive === "object" && onDrive(remote.drive)) {
+    if (onDrive && remote.drive && typeof remote.drive === "object" && onDrive(remote.drive, api)) {
       changes.push("pengaturan Google Drive diperbarui");
     }
     for (const key of CONFIG_KEYS) {

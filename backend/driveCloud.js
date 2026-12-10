@@ -16,7 +16,8 @@ export const DRIVE_DEFAULTS = Object.freeze({
   contents: "all",
 });
 const LAYOUTS = ["branch_month_date", "month_date", "date", "flat"];
-const LINKS = ["anyone", "private"];
+/** "anyone": whoever has the link may view; "comment": view and comment; "private": the studio's account only. */
+const LINKS = ["anyone", "comment", "private"];
 const CONTENTS = ["all", "prints", "raw"];
 const DELETE_AFTER = [0, 7, 14, 30, 60, 90, 180, 365];
 export const PREFIX_MAX = 40;
@@ -38,6 +39,17 @@ export function normalizeDriveSettings(input) {
 
 const cleanId = (v) => (typeof v === "string" && /^[A-Za-z0-9_-]{5,120}$/.test(v) ? v : null);
 
+/** The owner's extra files for every customer folder (backend/driveExtras.js). */
+export function normalizeDriveFiles(input) {
+  if (!Array.isArray(input)) return [];
+  return input.slice(0, 20).flatMap((f) => {
+    const name = String(f?.name ?? "").replace(/[\u0000-\u001f\u007f/\\]+/g, " ").trim().slice(0, 120);
+    const size = Number(f?.size);
+    if (!/^[0-9a-f-]{36}$/.test(f?.id ?? "") || !/^[0-9a-f]{64}$/.test(f?.sha256 ?? "") || !/\.(jpg|png|pdf)$/.test(name) || !(size > 0)) return [];
+    return [{ id: f.id, name, access: f.access === "comment" ? "comment" : "folder", size, sha256: f.sha256 }];
+  });
+}
+
 /** The panel's `drive` block as kept on this computer. */
 export function parseDriveCloud(input) {
   const d = input && typeof input === "object" ? input : {};
@@ -48,6 +60,7 @@ export function parseDriveCloud(input) {
     rootFolderId: cleanId(d.rootFolderId),
     rootFolderName: typeof d.rootFolderName === "string" ? d.rootFolderName.slice(0, 200) : null,
     settings: normalizeDriveSettings(d.settings),
+    files: normalizeDriveFiles(d.files),
   };
 }
 

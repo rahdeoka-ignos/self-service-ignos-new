@@ -37,8 +37,9 @@ const IS_WINDOWS = process.platform === "win32";
 // Disable sharp cache to release file locks on Windows
 sharp.cache(false);
 import { fileURLToPath } from "url";
-import { createCustomerFolder, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH } from "./gdrive.js";
+import { createCustomerFolder, uploadExtraFile, allowFileComments, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH } from "./gdrive.js";
 import { createPanelTokenSource, writeDriveCloud, filesToUpload } from "./backend/driveCloud.js";
+import { createExtrasCache, createDriveExtras, EXTRAS_RETRY_MS } from "./backend/driveExtras.js";
 import { createStateStore } from "./backend/driveAccount.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
@@ -471,6 +472,24 @@ const isExpiredLogin = (msg) => /invalid_grant|expired|revoked|unauthorized_clie
 const driveStates = createStateStore();
 // Drive connected in the owner panel: access tokens come from there (backend/driveCloud.js).
 usePanelTokens(createPanelTokenSource({ getConfig: () => transactionNotifyConfig() }));
+// The owner's extra files for every customer folder (backend/driveExtras.js).
+const driveExtrasCache = createExtrasCache({ dir: path.join(DATA_ROOT, "storage/drive-files") });
+const driveExtras = createDriveExtras({
+  jobsFile: path.join(DATA_ROOT, "data/drive-extras.json"),
+  getFiles: () => driveCloud().files, getPath: (file) => driveExtrasCache.path(file),
+  upload: uploadExtraFile, allowComments: allowFileComments,
+});
+setInterval(() => { if (hasDriveCredentials()) driveExtras.process().catch((err) => console.warn("[GDrive] File tambahan:", err.message)); }, EXTRAS_RETRY_MS);
+/** A customer's folder in Drive; the owner's extra files follow in the background. */
+async function createSessionFolder(customerName, options) {
+  const folder = await createCustomerFolder(customerName, { ...options, studioName: readBranding().studioName });
+  try {
+    driveExtras.add(folder.folderId, folder.link).catch((err) => console.warn("[GDrive] File tambahan:", err.message));
+  } catch (err) {
+    console.warn("[GDrive] File tambahan tidak bisa dijadwalkan:", err.message);
+  }
+  return folder;
+}
 // Google sends the browser back here. Same host as the page that started the sign-in, so this
 // works from the app's Admin window and from a browser on this computer.
 const driveRedirectUri = (req) => `http://${/^127\.0\.0\.1(:\d+)?$/.test(req.headers.host || "") ? "127.0.0.1" : "localhost"}:5000/api/gdrive/oauth2callback`;
@@ -580,7 +599,7 @@ function updateDriveSession(id, changes) {
 }
 const uploadQueuedSession = createQueueUploader({
   queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR,
-  createFolder: (name, options) => createCustomerFolder(name, { ...options, studioName: readBranding().studioName }),
+  createFolder: createSessionFolder,
   uploadFiles: uploadMultipleFiles, updateSession: updateDriveSession,
   deleteUploaded: () => deleteAfterUploadActive(),
 });
@@ -921,7 +940,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
 
     try {
       console.log(`[GDrive] Mencoba membuat folder Google Drive untuk sesi: "${cleanCustomerName || "Tanpa Nama"}"...`);
-      folderResult = await createCustomerFolder(cleanCustomerName, { branch: sessionMeta.branch, studioName: readBranding().studioName, ...(sessionStart ? { now: sessionStart } : {}) });
+      folderResult = await createSessionFolder(cleanCustomerName, { branch: sessionMeta.branch, ...(sessionStart ? { now: sessionStart } : {}) });
       console.log(`[GDrive] Folder dibuat: ${folderResult.folderName} (${folderResult.webViewLink})`);
     } catch (err) {
       driveError = err?.message || "Gagal menghubungkan Google Drive";
@@ -4255,7 +4274,11 @@ app.listen(SERVER_PORT, () => {
     booth: boothName,
     catalog: () => ({ appVersion: APP_VERSION, items: presetCatalog() }),
     // Google Drive connected in the owner panel and the owner's Drive choices.
-    onDrive: (drive) => writeDriveCloud(DRIVE_CLOUD_PATH, drive),
+    onDrive: (drive, api) => {
+      const changed = writeDriveCloud(DRIVE_CLOUD_PATH, drive);
+      driveExtrasCache.sync(driveCloud().files, api.getDriveFile); // in the background; settings do not wait
+      return changed;
+    },
     docs: {
       pricing: { read: readPricing, write: writePricing, mtime: () => fileTime(PRICING_JSON) },
       branding: { read: readBranding, write: writeBranding, mtime: () => fileTime(BRANDING_JSON) },

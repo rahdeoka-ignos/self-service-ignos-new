@@ -21,7 +21,6 @@ files:
   - scripts/**
   - electron/**
   - dist/**
-  - public/img/izin_posting.jpg
   # Pocip's Google OAuth client (Desktop app), placed here before building; see DESKTOP.md.
   - config/google-oauth-client.json
   - "!**/*.test.js"

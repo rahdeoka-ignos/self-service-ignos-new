@@ -275,7 +275,7 @@ export async function getOrCreateSubfolder(drive, folderName, parentId, alternat
  * Folder for one customer session, placed as the owner chose in the panel (backend/driveCloud.js
  * sessionFolderPlan). Default: Pocip Softcopy → [Cabang] → bulan → tanggal → "<STUDIO> - 16.37 (nama)".
  * The session folder is tagged appProperties.pocipSession=1 so the panel's auto-delete can find it,
- * and is opened to anyone with the link unless the owner chose "Hanya akun Google studio".
+ * and is opened to anyone with the link (view, or also comment) unless the owner chose "Hanya akun Google studio".
  * @param {string} customerName - Nama customer (opsional)
  * @param {{ branch?: string|null, parentFolderId?: string, studioName?: string, now?: Date }} [options]
  * @returns {Promise<{ folderId: string, photosFolderId: string, folderName: string, webViewLink: string }>}
@@ -310,7 +310,7 @@ export async function createCustomerFolder(customerName = "", { branch = null, p
     await drive.permissions.create({
       fileId: folderId,
       resource: {
-        role: "reader",
+        role: settings.link === "comment" ? "commenter" : "reader",
         type: "anyone",
       },
       supportsAllDrives: true,
@@ -325,22 +325,7 @@ export async function createCustomerFolder(customerName = "", { branch = null, p
     ["FOTONYA DISINI KAK", "FOTOYA DI SINI KAKAK", "FOTONYA DISINI KAKAK"]
   );
 
-  // 7. Upload gambar izin posting ke dalam folder sesi customer jika file ada di public/img
-  const IZIN_POSTING_PATH = path.join(__dirname, "public", "img", "izin_posting.jpg");
-  if (fs.existsSync(IZIN_POSTING_PATH)) {
-    try {
-      await uploadFileToDrive(
-        IZIN_POSTING_PATH,
-        folderId,
-        "IZIN POSTING FOTO KAKAK 🥰.jpg"
-      );
-      console.log(`[GDrive] Uploaded izin_posting to session folder: ${folderName}`);
-    } catch (err) {
-      console.error("[GDrive] Gagal upload izin_posting:", err.message);
-    }
-  }
-
-  // 8. Ambil webViewLink yang valid
+  // 7. Ambil webViewLink yang valid
   const folderInfo = await drive.files.get({
     fileId: folderId,
     fields: "id, name, webViewLink",
@@ -352,7 +337,35 @@ export async function createCustomerFolder(customerName = "", { branch = null, p
     photosFolderId,
     folderName,
     webViewLink: folderInfo.data.webViewLink,
+    link: settings.link,
   };
+}
+
+/**
+ * One of the owner's extra files (backend/driveExtras.js) into a session folder. Tagged with its id,
+ * so a retry after an unclear failure (`again`) finds the copy that did arrive instead of adding a second.
+ */
+export async function uploadExtraFile(folderId, file, localPath, { again = false } = {}) {
+  const drive = await getDriveClient();
+  if (again) {
+    const found = await drive.files.list({
+      q: `'${folderId}' in parents and appProperties has { key='pocipFile' and value='${file.id}' } and trashed = false`,
+      fields: "files(id)", supportsAllDrives: true, includeItemsFromAllDrives: true,
+    });
+    if (found.data.files?.length) return found.data.files[0].id;
+  }
+  const created = await drive.files.create({
+    requestBody: { name: file.name, parents: [folderId], appProperties: { pocipFile: file.id } },
+    media: { body: fs.createReadStream(localPath) },
+    fields: "id", supportsAllDrives: true,
+  });
+  return created.data.id;
+}
+
+/** Whoever has the link may comment on this one file, also in a folder they may only view. */
+export async function allowFileComments(fileId) {
+  const drive = await getDriveClient();
+  await drive.permissions.create({ fileId, requestBody: { role: "commenter", type: "anyone" }, fields: "id, role", supportsAllDrives: true });
 }
 
 /**

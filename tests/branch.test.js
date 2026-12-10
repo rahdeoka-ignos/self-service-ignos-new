@@ -127,9 +127,10 @@ function loadCreateCustomerFolder(settings = {}) {
       },
       get: async ({ fileId }) => ({ data: { id: fileId, webViewLink: `https://drive/${fileId}` } }),
     },
-    permissions: { create: async ({ fileId }) => { shared.push(fileId); return {}; } },
+    permissions: { create: async ({ fileId, resource }) => { shared.push(fileId); roles.push(resource.role); return {}; } },
   };
   const shared = [];
+  const roles = [];
   const ctx = {
     getDriveClient: () => drive, PARENT_FOLDER_ID: 'ROOT', rootFolderId: async () => 'ROOT', fs: { existsSync: () => false }, path, __dirname: '/app',
     uploadFileToDrive: async () => {}, console, sessionFolderPlan, driveCloud: () => ({ settings }),
@@ -142,7 +143,7 @@ function loadCreateCustomerFolder(settings = {}) {
     for (let f = folders.find((x) => x.id === id); f; f = folders.find((x) => x.id === f.parent)) names.unshift(f.name);
     return names;
   };
-  return { createCustomerFolder: ctx.createCustomerFolder, folders, chain, shared };
+  return { createCustomerFolder: ctx.createCustomerFolder, folders, chain, shared, roles };
 }
 
 test('owner Drive choices: folder layout, name prefix, private link, auto-delete tag', async () => {
@@ -157,6 +158,11 @@ test('owner Drive choices: folder layout, name prefix, private link, auto-delete
   const b = await flat.createCustomerFolder('', { branch: 'Tabanan', studioName: 'Lumen', now: at });
   assert.deepEqual(flat.chain(b.folderId), ['2026-12-05 16.07 - LUMEN']);
   assert.equal(flat.shared.includes(b.folderId), true);
+  assert.deepEqual(flat.roles, ['reader']);
+
+  const comment = loadCreateCustomerFolder({ layout: 'flat', link: 'comment' });
+  assert.equal((await comment.createCustomerFolder('x', { now: at })).link, 'comment');
+  assert.deepEqual(comment.roles, ['commenter']);
 
   const noBranch = loadCreateCustomerFolder({ layout: 'month_date' });
   const c = await noBranch.createCustomerFolder('x', { branch: 'Tabanan', studioName: 'Lumen', now: at });
