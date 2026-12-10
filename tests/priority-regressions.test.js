@@ -331,7 +331,7 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
     PHOTOS_DIR: photos, THUMBS_DIR: thumbs, UPLOAD_QUEUE_DIR: f.queueDir,
     childPath, writeJsonAtomic, priceKioskSession, nonNegative: (v, fallback = 0) => v == null ? fallback : Number(v),
     branchPricing: () => applyBranchPrices(pricing, "tabanan"), readKioskTheme: () => ({}), effectiveKioskTheme: () => ({ theme: {}, branchTheme: null }), readSessions: () => sessions, writeSessions: (v) => { sessions = v; },
-    createCustomerFolder: async () => { throw new Error("Mock offline"); },
+    createSessionFolder: async () => { throw new Error("Mock offline"); },
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
     console: { log() {}, error() {} }, uploadProgress: null, preparingKioskSessions: new Set(),
     activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram, parseSessionStart,

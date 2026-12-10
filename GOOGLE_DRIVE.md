@@ -43,12 +43,15 @@ di tiap komputer.
 
 - Izin jangka panjang Google disimpan terenkripsi di server owner. Booth hanya menerima akses sementara
   (sekitar 1 jam, `POST /api/v1/drive/token`) dan mengunggah langsung ke Google; foto tidak lewat server.
-- Di halaman yang sama owner mengatur **susunan folder**, **awalan nama folder sesi**, **akses link**
-  (siapa saja yang punya link / hanya akun studio), **isi upload** (semua, hasil cetak saja, atau foto mentah
+- Di halaman yang sama owner mengatur **susunan folder**, **awalan nama folder sesi**, **akses folder**
+  (pelihat / bisa komentar / hanya akun studio), **isi upload** (semua, hasil cetak saja, atau foto mentah
   saja) dan **hapus otomatis** setelah N hari (dijalankan server, folder sesi masuk Sampah Drive).
   Pilihan ini juga berlaku untuk booth yang memakai login di komputernya sendiri.
 - Data di booth: `data/drive-cloud.json` (status sambungan dan pilihan owner, tanpa token), diisi oleh
   sinkron pengaturan (`backend/configSync.js` → `backend/driveCloud.js`).
+- **File tambahan** (misalnya surat izin posting foto): owner mengunggahnya di halaman yang sama; kiosk
+  mengunduhnya sekali lalu menaruh salinannya di setiap folder sesi. Kalau gagal, foto customer tetap
+  terunggah dan file itu dicoba lagi tiap 5 menit sampai 24 jam (`backend/driveExtras.js`).
 - Kalau Drive tersambung di panel, login di komputer kiosk (cara di bawah) tidak dipakai. Kalau Google menolak
   login panel (izin dicabut), booth kembali ke login komputernya sendiri bila ada, dan Admin → Pesan Softcopy
   meminta owner menyambungkan ulang di panel.

@@ -90,3 +90,7 @@ data/transaction-sync.json
 data/transaction-notify.json
 # Pengaturan cloud: which server version of each setting this computer has
 data/config-sync.json
+# Owner's extra files for customer folders: copies still to be sent, and the downloaded files
+data/drive-extras.json
+data/drive-cloud.json
+storage/drive-files/
