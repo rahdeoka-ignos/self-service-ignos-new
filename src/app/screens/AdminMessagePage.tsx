@@ -1,6 +1,6 @@
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
   Copy,
@@ -31,6 +31,21 @@ const getSapaan = () => {
   return "Selamat Malam";
 };
 
+/** Progress of "Unggah Antrean" on the server (backend/queueJob.js). */
+type QueueJob = {
+  running: boolean;
+  total: number;
+  done: number;
+  current: { folder: string; uploaded: number; total: number } | null;
+  results: { folder: string; success: boolean; error?: string }[];
+};
+
+/** "Dewi · 14.32"; older folders are named after the session id, so the name comes from its record. */
+function queueItemTitle({ folderName, sessionInfo }: { folderName: string; sessionInfo?: any }) {
+  if (!sessionInfo) return folderName;
+  return [sessionInfo.customerName || "Customer", sessionInfo.time].filter(Boolean).join(" · ");
+}
+
 export function AdminMessagePage() {
   // Staff PIN: send softcopies and pull photos; connecting Drive and the storage page are the owner's.
   const isStaff = useSecurity().role === "staff";
@@ -59,6 +74,7 @@ export function AdminMessagePage() {
     uploaded: number;
     percent: number;
     currentFile: string;
+    error?: string;
   } | null>(null);
 
   const [latestSession, setLatestSession] = useState<{
@@ -88,11 +104,15 @@ export function AdminMessagePage() {
     Array<{
       folderName: string;
       fileCount: number;
+      uploadedCount?: number;
+      lastError?: string | null;
       sessionInfo?: any;
     }>
   >([]);
-
-  const [uploadingQueue, setUploadingQueue] = useState(false);
+  // "Unggah Antrean" runs on the server; this follows it, also after the page was reloaded.
+  const [queueJob, setQueueJob] = useState<QueueJob | null>(null);
+  const uploadingQueue = queueJob?.running ?? false;
+  const wasUploadingQueue = useRef(false);
   const [authorizingDrive, setAuthorizingDrive] = useState(false);
   const [clearingPhotos, setClearingPhotos] = useState(false);
 
@@ -133,11 +153,28 @@ export function AdminMessagePage() {
         setGdriveAuthStatus({ connected: false, error: "Server offline" }),
       );
 
+  };
+
+  const fetchPendingQueue = () => {
     fetch(`${API}/api/gdrive-pending-queue`)
       .then((r) => r.json())
-      .then((d) => setPendingQueue(d.queue || []))
+      .then((d) => {
+        setPendingQueue(d.queue || []);
+        setQueueJob(d.job || null);
+      })
       .catch(() => {});
   };
+
+  // Tell the result once, when the upload of the queue ends.
+  useEffect(() => {
+    if (wasUploadingQueue.current && queueJob && !queueJob.running) {
+      const failed = queueJob.results.filter((r) => !r.success).length;
+      const uploaded = queueJob.results.length - failed;
+      if (failed) notify.error("Sebagian Antrean Belum Terunggah", `${uploaded} sesi terunggah, ${failed} belum. Alasannya ada di daftar antrean; fotonya tetap aman di komputer ini.`);
+      else notify.success("Antrean Selesai Diunggah", `${uploaded} sesi sudah ada di Google Drive.`);
+    }
+    wasUploadingQueue.current = uploadingQueue;
+  }, [queueJob, uploadingQueue]);
 
   const fetchLatestSession = () => {
     fetch(`${API}/api/latest-session-drive`)
@@ -157,9 +194,13 @@ export function AdminMessagePage() {
   useEffect(() => {
     fetchUploadStatus();
     checkGdriveStatus();
+    fetchPendingQueue();
     fetchLatestSession();
 
-    const intervalStatus = setInterval(fetchUploadStatus, 2500);
+    const intervalStatus = setInterval(() => {
+      fetchUploadStatus();
+      fetchPendingQueue();
+    }, 2500);
     const intervalAuth = setInterval(checkGdriveStatus, 5000);
 
     return () => {
@@ -227,27 +268,22 @@ export function AdminMessagePage() {
       isOpen: true,
       title: `Unggah ${pendingQueue.length} Antrian Sesi?`,
       category: "Sinkronisasi Google Drive",
-      description: `Folder sesi foto dari antrean staging lokal PC akan segera diunggah ke Google Drive pelanggan.`,
+      description: "Sesi diunggah satu per satu di latar belakang. Halaman ini boleh ditutup, tapi aplikasinya harus tetap menyala sampai selesai.",
       confirmText: "Mulai Unggah",
       cancelText: "Batal",
       variant: "info",
       onConfirm: async () => {
         try {
-          setUploadingQueue(true);
-          const res = await fetch(`${API}/api/gdrive-upload-pending`, {
-            method: "POST",
-          });
+          const res = await fetch(`${API}/api/gdrive-upload-pending`, { method: "POST" });
           const data = await res.json();
-          if (data.success) {
-            notify.success("Antrean Berhasil Diproses", data.message || "Seluruh antrean foto sedang diunggah di latar belakang.");
-            checkGdriveStatus();
-          } else {
-            notify.error("Gagal Mengunggah Antrean", data.error || "Terjadi kesalahan saat memproses antrean upload.");
+          if (!data.success) {
+            notify.error("Gagal Mengunggah Antrean", data.error || "Antrean tidak bisa diunggah.");
+            return;
           }
+          setQueueJob(data.job || null);
+          fetchPendingQueue();
         } catch (err: any) {
-          notify.error("Gagal Mengirim Perintah", "Error saat menghubungi backend: " + err.message);
-        } finally {
-          setUploadingQueue(false);
+          notify.error("Gagal Mengirim Perintah", "Server kiosk tidak bisa dihubungi: " + err.message);
         }
       },
     });
@@ -560,29 +596,59 @@ ${disclaimer}`;
           )}
 
           {/* Pending Queue Banner */}
-          {pendingQueue.length > 0 && (
-            <div className="p-5 border border-[var(--admin-border,#2a2d2f)] rounded-2xl bg-[var(--admin-card,#1c1f20)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[#0284c7]" />
-                  <strong className="text-[14px] font-semibold text-[var(--admin-text,#f4f4f5)]">
-                    Ada {pendingQueue.length} Antrean Sesi Foto di Disk PC
-                  </strong>
+          {(pendingQueue.length > 0 || uploadingQueue) && (
+            <div className="p-5 border border-[var(--admin-border,#2a2d2f)] rounded-2xl bg-[var(--admin-card,#1c1f20)] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-[#0284c7]" />
+                    <strong className="text-[14px] font-semibold text-[var(--admin-text,#f4f4f5)]" aria-live="polite">
+                      {uploadingQueue && queueJob
+                        ? `Mengunggah sesi ${Math.min(queueJob.done + 1, queueJob.total)} dari ${queueJob.total}`
+                        : `${pendingQueue.length} sesi belum ada di Google Drive`}
+                    </strong>
+                  </div>
+                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-1 leading-[1.6]">
+                    {uploadingQueue
+                      ? "Berjalan di latar belakang. Biarkan aplikasi ini menyala sampai selesai."
+                      : "Fotonya aman di komputer ini. Unggah supaya customer bisa membuka softcopy-nya."}
+                  </p>
                 </div>
-                <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-1 leading-[1.6]">
-                  Foto dari sesi customer sebelumnya tersimpan aman di disk lokal PC dan siap diunggah ke Google Drive.
-                </p>
+
+                <button
+                  type="button"
+                  onClick={handleUploadPendingQueue}
+                  disabled={uploadingQueue || !gdriveAuthStatus?.connected}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#c0d0e7] text-[#111b23] hover:bg-[#d2def0] rounded-full text-[12px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-40 "
+                >
+                  <HardDrive size={13} />
+                  <span>{uploadingQueue ? "Sedang Mengunggah..." : "Unggah Antrean ke Drive"}</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={handleUploadPendingQueue}
-                disabled={uploadingQueue || !gdriveAuthStatus?.connected}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#c0d0e7] text-[#111b23] hover:bg-[#d2def0] rounded-full text-[12px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-40 "
-              >
-                <HardDrive size={13} />
-                <span>{uploadingQueue ? "Mengunggah Antrean..." : "Unggah Antrean ke Drive"}</span>
-              </button>
+              <ul className="max-h-72 overflow-y-auto divide-y divide-[var(--admin-border,#2a2d2f)] border-t border-[var(--admin-border,#2a2d2f)]">
+                {pendingQueue.map((item) => {
+                  const current = uploadingQueue && queueJob?.current?.folder === item.folderName ? queueJob.current : null;
+                  const result = queueJob?.results.find((r) => r.folder === item.folderName);
+                  const error = result?.error || (uploadingQueue && !result ? null : item.lastError);
+                  const info = item.sessionInfo;
+                  return (
+                    <li key={item.folderName} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] text-[var(--admin-text,#f4f4f5)]">{queueItemTitle(item)}</p>
+                        <p className="text-[12px] text-[var(--admin-muted,#92989d)]">
+                          {[info?.date, `${item.fileCount} file`].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                      <p className={`text-[12px] sm:max-w-[55%] sm:text-right ${error && !current ? "text-[var(--admin-danger,#f18e9a)]" : "text-[var(--admin-secondary,#c3c7ca)]"}`}>
+                        {current
+                          ? current.total ? `Mengunggah ${current.uploaded} dari ${current.total} file` : "Menyiapkan folder..."
+                          : error || (item.uploadedCount ? `${item.uploadedCount} file sudah terunggah, menunggu sisanya` : "Menunggu diunggah")}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
 
@@ -599,7 +665,7 @@ ${disclaimer}`;
                   <h3 className="text-[13px] font-semibold text-[var(--admin-text,#f4f4f5)]">
                     {uploadStatus.isUploading
                       ? "Status Upload Google Drive (Live)"
-                      : "Upload Google Drive Selesai (100%)"}
+                      : uploadStatus.error ? "Sesi Terakhir Belum Selesai Diunggah" : "Upload Google Drive Selesai (100%)"}
                   </h3>
                 </div>
 
@@ -625,7 +691,7 @@ ${disclaimer}`;
                 <span>
                   {uploadStatus.isUploading
                     ? `Mengunggah: ${uploadStatus.currentFile || "..."}`
-                    : "Semua foto berhasil terunggah ke Google Drive."}
+                    : uploadStatus.error ? "Fotonya aman di antrean komputer ini." : "Semua foto berhasil terunggah ke Google Drive."}
                 </span>
                 <span className="font-mono">
                   {uploadStatus.uploaded} dari {uploadStatus.total} file

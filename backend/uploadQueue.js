@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { childPath, writeJsonAtomic } from "./safety.js";
 import { freeFolderName } from "./sessionFolder.js";
+import { uploadErrorReason } from "./queueJob.js";
 
 /**
  * deleteUploaded: () => boolean. True on a booth that sends its prints to a print hub and whose
@@ -60,7 +61,7 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       return { folderResult: meta.driveFolder, filesUploaded: names.length, localDeleted };
     } catch (error) {
       if (meta) {
-        updateSession(meta.id, { driveStatus: meta.status === "uploaded" ? "archive_pending" : "upload_failed", driveError: error.message });
+        updateSession(meta.id, { driveStatus: meta.status === "uploaded" ? "archive_pending" : "upload_failed", driveError: uploadErrorReason(error) });
       }
       throw error;
     } finally {

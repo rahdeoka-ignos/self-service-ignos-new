@@ -45,6 +45,7 @@ import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/on
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
 import { sessionFolderName } from "./backend/sessionFolder.js";
+import { createQueueJob, uploadErrorReason } from "./backend/queueJob.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { printReadyPhoto } from "./backend/printColor.js";
@@ -560,8 +561,9 @@ app.post("/api/gdrive/disconnect", (req, res) => {
 app.get("/api/gdrive-pending-queue", (req, res) => {
   try {
     if (!fs.existsSync(UPLOAD_QUEUE_DIR)) {
-      return res.json({ queue: [] });
+      return res.json({ queue: [], job: queueJob.status() });
     }
+    const sessions = new Map(readSessions().map((s) => [s.id, s]));
     const folders = fs.readdirSync(UPLOAD_QUEUE_DIR).filter((f) => {
       const fullPath = path.join(UPLOAD_QUEUE_DIR, f);
       return fs.statSync(fullPath).isDirectory();
@@ -577,15 +579,19 @@ app.get("/api/gdrive-pending-queue", (req, res) => {
           sessionInfo = JSON.parse(fs.readFileSync(infoPath, "utf8"));
         } catch {}
       }
+      const driveError = sessions.get(sessionInfo?.id)?.driveError;
       return {
         folderName,
         folderPath,
         fileCount: files.filter((f) => f.match(/\.(jpg|jpeg|png|webp|pdf)$/i)).length,
+        uploadedCount: sessionInfo?.uploadedFiles?.length || 0,
+        // Why the last try did not finish (null: not tried yet).
+        lastError: driveError ? uploadErrorReason(driveError) : null,
         sessionInfo,
       };
     });
 
-    res.json({ queue });
+    res.json({ queue, job: queueJob.status() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -611,25 +617,21 @@ const uploadQueuedSession = createQueueUploader({
   deleteUploaded: () => deleteAfterUploadActive(),
 });
 
-app.post("/api/gdrive-upload-pending", async (req, res) => {
+const queueJob = createQueueJob({
+  listFolders: () => fs.readdirSync(UPLOAD_QUEUE_DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name),
+  uploadSession: uploadQueuedSession,
+  isPreparing: (folder) => preparingFolders.has(folder),
+  onUploaded: (result) => { latestDriveSession = { ...result.folderResult, createdAt: new Date().toISOString() }; },
+});
+
+// Starts in the background: hundreds of photos can take long. The page follows it in GET /api/gdrive-pending-queue.
+app.post("/api/gdrive-upload-pending", (req, res) => {
   try {
     const { folderName } = req.body || {};
-    if (folderName) childPath(UPLOAD_QUEUE_DIR, folderName);
-    const folders = folderName ? [folderName] : fs.readdirSync(UPLOAD_QUEUE_DIR).filter((f) => fs.statSync(childPath(UPLOAD_QUEUE_DIR, f)).isDirectory());
-    const results = [];
-    for (const folder of folders) {
-      try {
-        if (preparingFolders.has(folder)) throw new Error("Sesi masih disiapkan oleh kiosk. Coba lagi setelah selesai.");
-        const result = await uploadQueuedSession(folder);
-        latestDriveSession = { ...result.folderResult, createdAt: new Date().toISOString() };
-        results.push({ folder, success: true, ...result });
-      } catch (err) { results.push({ folder, success: false, error: err.message }); }
-    }
-    const failed = results.filter((r) => !r.success).length;
-    res.status(failed ? 502 : 200).json({ success: !failed, results,
-      message: `${results.length - failed} sesi berhasil diunggah.`,
-      ...(failed ? { error: `${failed} sesi belum selesai. Foto tetap di antrean lokal; silakan coba lagi.` } : {}),
-    });
+    if (folderName && !fs.existsSync(childPath(UPLOAD_QUEUE_DIR, folderName))) throw new Error("Sesi ini sudah tidak ada di antrean.");
+    const { started } = queueJob.start(folderName);
+    res.json({ success: true, started, job: queueJob.status(),
+      message: started ? "Antrean mulai diunggah di latar belakang." : queueJob.status().running ? "Antrean sudah sedang diunggah." : "Tidak ada antrean." });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
 
