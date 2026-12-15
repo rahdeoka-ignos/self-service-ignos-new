@@ -68,3 +68,105 @@ test("reasons are readable and stay the same when read again", () => {
     assert.equal(uploadErrorReason(reason), reason);
   }
 });
+
+// ── Unggah otomatis ──
+const MIN = 60_000;
+function auto(t, over = {}) {
+  t.mock.method(console, "error", () => {});
+  const s = { time: 0, queue: ["a", "b"], tried: [], busy: false, ready: true, fail: {}, uploaded: [] };
+  const job = createQueueJob({
+    now: () => s.time, sleep: () => new Promise((r) => setImmediate(r)),
+    listFolders: () => [...s.queue], customerBusy: () => s.busy, driveReady: () => s.ready,
+    onUploaded: (r, info) => s.uploaded.push([r.id, info.auto]),
+    uploadSession: async (folder, onProgress) => {
+      s.tried.push(folder);
+      if (s.fail[folder]) throw new Error(s.fail[folder]);
+      await onProgress(1, 1, "x.jpg", "done");
+      s.queue = s.queue.filter((f) => f !== folder);
+      return { id: folder };
+    }, ...over,
+  });
+  return { s, job };
+}
+
+test("sessions left behind are uploaded without anyone pressing the button", async (t) => {
+  const { s, job } = auto(t);
+  const { started, done } = job.tick();
+  assert.equal(started, true);
+  await done;
+  assert.deepEqual(s.uploaded, [["a", true], ["b", true]]); // marked automatic: never becomes "sesi terakhir"
+  assert.equal(job.tick().started, false);
+});
+
+test("offline or a full Drive pauses all automatic tries, and the button still works", async (t) => {
+  const { s, job } = auto(t);
+  s.fail = { a: "getaddrinfo ENOTFOUND www.googleapis.com" };
+  await job.tick().done;
+  assert.deepEqual(s.tried, ["a"]); // b would fail the same way
+  assert.equal(job.status().autoPausedUntil, new Date(5 * MIN).toISOString());
+  s.time = 4 * MIN;
+  assert.equal(job.tick().started, false);
+  s.time = 5 * MIN;
+  s.fail = { a: "The user's Drive storage quota has been exceeded." };
+  await job.tick().done;
+  s.time = 60 * MIN;
+  assert.equal(job.tick().started, false);
+  s.fail = {};
+  await job.start().done;
+  assert.deepEqual(s.queue, []);
+  assert.equal(job.status().autoPausedUntil, null);
+});
+
+test("signing in to Drive again ends the pause", async (t) => {
+  const { s, job } = auto(t);
+  s.fail = { a: "invalid_grant" };
+  await job.tick().done;
+  assert.equal(job.tick().started, false);
+  s.fail = {};
+  job.resume();
+  await job.tick().done;
+  assert.deepEqual(s.queue, []);
+});
+
+test("one broken session does not hold up the others and is not tried forever", async (t) => {
+  const { s, job } = auto(t);
+  s.fail = { a: "File lokal tidak ditemukan" };
+  await job.tick().done;
+  assert.deepEqual(s.queue, ["a"]);
+  assert.equal(job.tick().started, false);
+  for (let m = 1; m <= 24 * 60; m++) { s.time = m * MIN; await job.tick().done; }
+  assert.equal(s.tried.filter((f) => f === "a").length, 5);
+  assert.equal(job.start().started, true); // staff can always try again
+});
+
+test("automatic uploads wait for a customer, do nothing without Drive, and skip sessions that are not ready", async (t) => {
+  const { s, job } = auto(t, { autoAllowed: (f) => f !== "b" });
+  s.busy = true;
+  assert.equal(job.tick().started, false);
+  s.busy = false; s.ready = false;
+  assert.equal(job.tick().started, false);
+  s.ready = true;
+  await job.tick().done;
+  assert.deepEqual(s.tried, ["a"]);
+});
+
+test("a customer who finishes during an automatic upload goes first; the button takes it over", async (t) => {
+  let files = 0;
+  const { s, job } = auto(t, { uploadSession: async (folder, onProgress) => {
+    for (let i = 1; i <= 3; i++) { files++; await onProgress(i, 3, "x.jpg", "done"); }
+    s.queue = s.queue.filter((f) => f !== folder);
+    return { id: folder };
+  } });
+  t.after(() => { s.busy = false; }); // a failed check must not leave the upload waiting
+  const tickWhileFree = () => { s.busy = false; const r = job.tick(); s.busy = true; return r; };
+  const { done } = tickWhileFree();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(files, 2); // the photo already under way finishes, the third waits
+  assert.equal(job.start().started, true); // "Unggah Antrean": no longer waits
+  assert.equal(job.status().total, 2);
+  assert.equal(job.start().started, false);
+  await done;
+  assert.equal(files, 6);
+  assert.deepEqual(s.uploaded, [["a", false], ["b", false]]);
+  assert.equal(job.status().done, 2);
+});

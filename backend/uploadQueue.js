@@ -40,7 +40,7 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
             meta.uploadedFiles.push(name);
             save();
           }
-          if (onProgress) onProgress(meta.uploadedFiles.length, names.length, name, status);
+          if (onProgress) await onProgress(meta.uploadedFiles.length, names.length, name, status);
         });
       if (meta.uploadedFiles.length !== names.length) throw new Error("Sebagian file belum terunggah. Antrean lokal dipertahankan.");
       meta.status = "uploaded";
