@@ -45,7 +45,7 @@ import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/on
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
 import { sessionFolderName } from "./backend/sessionFolder.js";
-import { createQueueJob, uploadErrorReason } from "./backend/queueJob.js";
+import { createQueueJob, uploadErrorReason, AUTO_EVERY_MS } from "./backend/queueJob.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { printReadyPhoto } from "./backend/printColor.js";
@@ -544,6 +544,7 @@ app.get("/api/gdrive/oauth2callback", async (req, res) => {
   }
   try {
     const { email, folderName } = await finishDriveAuth(String(code), driveRedirectUri(req));
+    queueJob.resume();
     console.log(`[GDrive] Tersambung sebagai ${email || "(tanpa email)"}; folder: ${folderName}`);
     res.send(drivePage(true, "Google Drive tersambung", `Akun ${escapeHtml(email || "Google")} siap. Softcopy masuk ke folder "${escapeHtml(folderName)}". Tab ini boleh ditutup.`));
   } catch (err) {
@@ -621,8 +622,23 @@ const queueJob = createQueueJob({
   listFolders: () => fs.readdirSync(UPLOAD_QUEUE_DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name),
   uploadSession: uploadQueuedSession,
   isPreparing: (folder) => preparingFolders.has(folder),
-  onUploaded: (result) => { latestDriveSession = { ...result.folderResult, createdAt: new Date().toISOString() }; },
+  customerBusy: () => preparingFolders.size > 0 || uploadProgress.isUploading,
+  driveReady: hasDriveCredentials,
+  // A save that was cut off halfway ("staging") cannot be uploaded; staff see why when they try it.
+  autoAllowed: (folder) => {
+    if (uploadQueuedSession.isActive(folder)) return false;
+    try {
+      const status = JSON.parse(fs.readFileSync(path.join(UPLOAD_QUEUE_DIR, folder, "session_info.json"), "utf8")).status;
+      return status !== "staging";
+    } catch { return false; }
+  },
+  // "Sesi terakhir" on Pesan Softcopy stays the last customer: an old session uploaded in the
+  // background must not put its link in the message form.
+  onUploaded: (result, { auto }) => { if (!auto) latestDriveSession = { ...result.folderResult, createdAt: new Date().toISOString() }; },
 });
+setInterval(() => {
+  try { queueJob.tick(); } catch (err) { console.warn("[GDrive] Unggah otomatis dilewati:", err.message); }
+}, AUTO_EVERY_MS);
 
 // Starts in the background: hundreds of photos can take long. The page follows it in GET /api/gdrive-pending-queue.
 app.post("/api/gdrive-upload-pending", (req, res) => {

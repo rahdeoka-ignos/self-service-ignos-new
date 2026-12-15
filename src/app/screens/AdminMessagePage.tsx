@@ -34,11 +34,17 @@ const getSapaan = () => {
 /** Progress of "Unggah Antrean" on the server (backend/queueJob.js). */
 type QueueJob = {
   running: boolean;
+  /** Started by the kiosk itself (a retry), not by the button. */
+  auto: boolean;
+  /** After a problem that hits every session (offline, Drive full, login): no automatic try before this. */
+  autoPausedUntil: string | null;
   total: number;
   done: number;
   current: { folder: string; uploaded: number; total: number } | null;
   results: { folder: string; success: boolean; error?: string }[];
 };
+
+const clockLabel = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 
 /** "Dewi · 14.32"; older folders are named after the session id, so the name comes from its record. */
 function queueItemTitle({ folderName, sessionInfo }: { folderName: string; sessionInfo?: any }) {
@@ -165,9 +171,9 @@ export function AdminMessagePage() {
       .catch(() => {});
   };
 
-  // Tell the result once, when the upload of the queue ends.
+  // Tell the result once, when an upload started with the button ends. Automatic retries stay quiet.
   useEffect(() => {
-    if (wasUploadingQueue.current && queueJob && !queueJob.running) {
+    if (wasUploadingQueue.current && queueJob && !queueJob.running && !queueJob.auto) {
       const failed = queueJob.results.filter((r) => !r.success).length;
       const uploaded = queueJob.results.length - failed;
       if (failed) notify.error("Sebagian Antrean Belum Terunggah", `${uploaded} sesi terunggah, ${failed} belum. Alasannya ada di daftar antrean; fotonya tetap aman di komputer ini.`);
@@ -610,19 +616,21 @@ ${disclaimer}`;
                   </div>
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-1 leading-[1.6]">
                     {uploadingQueue
-                      ? "Berjalan di latar belakang. Biarkan aplikasi ini menyala sampai selesai."
-                      : "Fotonya aman di komputer ini. Unggah supaya customer bisa membuka softcopy-nya."}
+                      ? `${queueJob?.auto ? "Dicoba lagi otomatis" : "Berjalan"} di latar belakang. Biarkan aplikasi ini menyala sampai selesai.`
+                      : queueJob?.autoPausedUntil
+                        ? `Fotonya aman di komputer ini. Kiosk mencoba lagi sendiri sekitar jam ${clockLabel(queueJob.autoPausedUntil)}.`
+                        : "Fotonya aman di komputer ini. Kiosk mencoba mengunggahnya lagi sendiri, atau unggah sekarang dengan tombol ini."}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleUploadPendingQueue}
-                  disabled={uploadingQueue || !gdriveAuthStatus?.connected}
+                  disabled={(uploadingQueue && !queueJob?.auto) || !gdriveAuthStatus?.connected}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#c0d0e7] text-[#111b23] hover:bg-[#d2def0] rounded-full text-[12px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-40 "
                 >
                   <HardDrive size={13} />
-                  <span>{uploadingQueue ? "Sedang Mengunggah..." : "Unggah Antrean ke Drive"}</span>
+                  <span>{uploadingQueue && !queueJob?.auto ? "Sedang Mengunggah..." : "Unggah Antrean ke Drive"}</span>
                 </button>
               </div>
 
