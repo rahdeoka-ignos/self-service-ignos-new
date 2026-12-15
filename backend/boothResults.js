@@ -26,7 +26,7 @@ export function defaultResultsFolder(home = os.homedir()) {
 /** A name that is safe as one folder or file name part on Windows and macOS. */
 export function safeSegment(name, fallback = "Booth", max = 40) {
   const clean = String(name ?? "")
-    .replace(/[<>:"/\|?*\u0000-\u001f]/g, "-")
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^[.\s]+|[.\s]+$/g, "")

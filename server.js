@@ -44,6 +44,7 @@ import { createStateStore } from "./backend/driveAccount.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
+import { sessionFolderName } from "./backend/sessionFolder.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { printReadyPhoto } from "./backend/printColor.js";
@@ -590,7 +591,13 @@ app.get("/api/gdrive-pending-queue", (req, res) => {
   }
 });
 
-const preparingKioskSessions = new Set();
+// Queue folders of sessions the kiosk is still saving; nothing else may upload or delete them.
+const preparingFolders = new Set();
+
+/** Print hub off: this computer prints itself. A broken print-hub.json must not stop a session from being saved. */
+function printsOnItsOwn() {
+  try { return readHubConfig(PRINT_HUB_JSON).role === "off"; } catch { return false; }
+}
 
 function updateDriveSession(id, changes) {
   const sessions = readSessions();
@@ -612,7 +619,7 @@ app.post("/api/gdrive-upload-pending", async (req, res) => {
     const results = [];
     for (const folder of folders) {
       try {
-        if (preparingKioskSessions.has(folder)) throw new Error("Sesi masih disiapkan oleh kiosk. Coba lagi setelah selesai.");
+        if (preparingFolders.has(folder)) throw new Error("Sesi masih disiapkan oleh kiosk. Coba lagi setelah selesai.");
         const result = await uploadQueuedSession(folder);
         latestDriveSession = { ...result.folderResult, createdAt: new Date().toISOString() };
         results.push({ folder, success: true, ...result });
@@ -769,7 +776,7 @@ async function retrySoftcopyOutbox() {
 setInterval(retrySoftcopyOutbox, SOFTCOPY_RETRY_MS);
 
 app.post("/api/upload-session-gdrive", async (req, res) => {
-  let preparingId;
+  let preparingFolder;
   try {
     const {
       customerName = "",
@@ -795,8 +802,6 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     const existing = readSessions().find((s) => s.id === sessionId);
     if (existing) return res.json({ success: true, sessionId, folderName: existing.driveFolderName || "Antrean lokal",
       webViewLink: existing.driveWebViewLink || "", offlineQueue: !existing.driveWebViewLink, totalFiles: existing.totalFiles });
-    preparingId = sessionId;
-    preparingKioskSessions.add(sessionId);
 
     const cleanCustomerName = customerName ? customerName.replace(/^@+/, "").trim() : "";
     const now = new Date();
@@ -813,7 +818,13 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
 
     // ─── 1. SESSION STAGING QUEUE (ISOLASI FILE SESI PERTAMA KALI) ─────────
     // Dibuat PERTAMA agar file foto tidak pernah hilang meskipun Google Drive offline
-    const safeSessionDirName = sessionId;
+    // Komputer yang mencetak sendiri memakai nama customer dan jam: "Dewi - 14.32".
+    const safeSessionDirName = sessionFolderName({
+      queueDir: UPLOAD_QUEUE_DIR, sessionId, customerName: cleanCustomerName,
+      startedAt: sessionStart || now, standalone: printsOnItsOwn(),
+    });
+    preparingFolder = safeSessionDirName;
+    preparingFolders.add(preparingFolder);
     const sessionStagingDir = path.join(UPLOAD_QUEUE_DIR, safeSessionDirName);
     fs.mkdirSync(sessionStagingDir, { recursive: true });
 
@@ -1052,7 +1063,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     console.error("[GDrive] Fatal error di upload-session-gdrive:", err);
     res.status(500).json({ error: err.message });
   } finally {
-    if (preparingId) preparingKioskSessions.delete(preparingId);
+    if (preparingFolder) preparingFolders.delete(preparingFolder);
   }
 });
 
@@ -1496,12 +1507,11 @@ app.post("/api/storage-clean", (req, res) => {
     } else if (action === "queue_stale") {
       // Bersihkan folder di upload_queue yang TIDAK sedang diupload
       if (fs.existsSync(UPLOAD_QUEUE_DIR)) {
-        const activeFolderName = uploadProgress.isUploading ? uploadProgress.folderName : null;
         const entries = fs.readdirSync(UPLOAD_QUEUE_DIR, { withFileTypes: true });
         for (const entry of entries) {
           if (entry.isDirectory()) {
-            // Lindungi folder yang sedang diupload saat ini
-            if (activeFolderName && entry.name.includes(activeFolderName)) {
+            // Lindungi folder yang sedang disiapkan atau diupload saat ini
+            if (preparingFolders.has(entry.name) || uploadQueuedSession.isActive(entry.name)) {
               continue;
             }
             const target = path.join(UPLOAD_QUEUE_DIR, entry.name);

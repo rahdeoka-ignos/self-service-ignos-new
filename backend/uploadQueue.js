@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { childPath, writeJsonAtomic } from "./safety.js";
+import { freeFolderName } from "./sessionFolder.js";
 
 /**
  * deleteUploaded: () => boolean. True on a booth that sends its prints to a print hub and whose
@@ -10,7 +11,7 @@ import { childPath, writeJsonAtomic } from "./safety.js";
  */
 export function createQueueUploader({ queueDir, archiveDir, createFolder, uploadFiles, updateSession, deleteUploaded = () => false, io = fs }) {
   const active = new Set();
-  return async function uploadQueuedSession(folderName, onProgress) {
+  async function uploadQueuedSession(folderName, onProgress) {
     const folder = childPath(queueDir, folderName);
     if (active.has(folder)) throw new Error("Sesi ini sedang diunggah. Tunggu proses selesai.");
     active.add(folder);
@@ -51,7 +52,8 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       const dateDir = childPath(archiveDir, date);
       io.mkdirSync(dateDir, { recursive: true });
       // If archiving fails, keep the queue and its completed-file manifest for retry.
-      const archived = childPath(dateDir, folderName);
+      // Two customers may share a name and a minute: "Dewi - 14.32 (2)".
+      const archived = childPath(dateDir, freeFolderName(dateDir, folderName));
       io.renameSync(folder, archived);
       let localDeleted = 0;
       if (names.length && deleteUploaded()) localDeleted = removeUploaded(archived, meta, io, updateSession);
@@ -64,7 +66,10 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
     } finally {
       active.delete(folder);
     }
-  };
+  }
+  /** Is this queue folder being uploaded right now? */
+  uploadQueuedSession.isActive = (folderName) => active.has(path.resolve(queueDir, folderName));
+  return uploadQueuedSession;
 }
 
 /** Removes the session's uploaded files from its archive folder; the upload itself already succeeded. */

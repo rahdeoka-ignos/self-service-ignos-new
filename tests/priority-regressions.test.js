@@ -11,6 +11,8 @@ import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "
 import { childPath, writeJsonAtomic } from "../backend/safety.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, applyBranchPrices } from "../backend/pricing.js";
 import { createQueueUploader } from "../backend/uploadQueue.js";
+import { sessionFolderName } from "../backend/sessionFolder.js";
+import { witaStamp } from "../backend/boothResults.js";
 import { cupsJobRef, windowsJobIdsFor } from "../backend/printCancel.js";
 import { cleanInstagram } from "../backend/transactionSync.js";
 
@@ -318,7 +320,7 @@ test("PIN endpoints reject former master credentials and issue sessions only for
   assert.equal(reset.statusCode, 403);
 });
 
-test("kiosk endpoint stages the receipt, uses configured prices, and records one sale on duplicate requests", async (t) => {
+for (const standalone of [true, false]) test(`kiosk endpoint (${standalone ? "cetak sendiri" : "multi-device"}) stages the receipt, uses configured prices, and records one sale on duplicate requests`, async (t) => {
   const f = fixture(t);
   const photos = path.join(path.dirname(f.queueDir), "photos");
   const thumbs = path.join(path.dirname(f.queueDir), "thumbs");
@@ -333,13 +335,16 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
     branchPricing: () => applyBranchPrices(pricing, "tabanan"), readKioskTheme: () => ({}), effectiveKioskTheme: () => ({ theme: {}, branchTheme: null }), readSessions: () => sessions, writeSessions: (v) => { sessions = v; },
     createSessionFolder: async () => { throw new Error("Mock offline"); },
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
-    console: { log() {}, error() {} }, uploadProgress: null, preparingKioskSessions: new Set(),
+    console: { log() {}, error() {} }, uploadProgress: null, preparingFolders: new Set(), sessionFolderName, printsOnItsOwn: () => standalone,
     activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram, parseSessionStart,
     driveCloud: () => ({ settings: { contents: "all" } }), filesToUpload,
   };
   vm.runInNewContext(source.slice(source.indexOf('app.post("/api/upload-session-gdrive"'), source.indexOf("async function generateThumbnail")), ctx);
   const id = `KIOSK-${crypto.randomUUID()}`;
-  const req = { body: { sessionId: id, customerName: "Test", peopleCount: 4, makeStory: true, instagramUsernames: ["@test.ig", ""], printFiles: ["receipt.pdf"], miscAddons: [{ productId: "portrait-full", kind: "idcard", name: "ID Card", qty: 1 }] } };
+  const startedAt = new Date();
+  // Own printer: the customer's name and start time; a hub or booth keeps the session id.
+  const folder = standalone ? `Test - ${witaStamp(startedAt).time.slice(0, 5)}` : id;
+  const req = { body: { sessionId: id, customerName: "Test", sessionStartedAt: startedAt.toISOString(), peopleCount: 4, makeStory: true, instagramUsernames: ["@test.ig", ""], printFiles: ["receipt.pdf"], miscAddons: [{ productId: "portrait-full", kind: "idcard", name: "ID Card", qty: 1 }] } };
   const first = response(), second = response();
   await Promise.all([handler(req, first), handler(req, second)]);
   assert.equal(first.body.success, true);
@@ -350,12 +355,14 @@ test("kiosk endpoint stages the receipt, uses configured prices, and records one
   assert.deepEqual([...sessions[0].printFiles], ["receipt.pdf"]); // a print, for the owner's "Isi upload" choice
   assert.deepEqual([...sessions[0].files].sort(), ["camera.jpg", "receipt.pdf"]);
   assert.ok(sessions[0].files.includes("receipt.pdf"));
-  assert.ok(fs.existsSync(path.join(f.queueDir, id, "camera.jpg")));
+  assert.ok(fs.existsSync(path.join(f.queueDir, folder, "camera.jpg")));
+  assert.deepEqual(fs.readdirSync(f.queueDir).sort(), [folder, "session"].sort());
+  assert.equal(ctx.preparingFolders.size, 0);
   assert.equal(sessions[0].driveStatus, "offline_pending");
   assert.equal(sessions[0].branch, "Tabanan"); // cabang stamped on the sale for per-branch reports
   assert.equal(sessions[0].branchId, "tabanan");
   assert.deepEqual(sessions[0].instagramUsernames, ["test.ig"]); // free softcopy: who posts the Story
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.queueDir, id, "session_info.json"), "utf8")).branch, "Tabanan");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.queueDir, folder, "session_info.json"), "utf8")).branch, "Tabanan");
 });
 
 test("cashier endpoint is idempotent and never reports success on disk write failure", () => {
