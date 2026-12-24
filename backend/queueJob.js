@@ -22,6 +22,7 @@ function explain(error) {
     ["login", /invalid_grant|invalid_client|unauthorized|invalid credentials|token.*(expired|revoked)/i, "Login Google Drive perlu diulang."],
     ["offline", /ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EPIPE|socket hang up|network|timeout/i, "Internet terputus saat mengunggah."],
     ["busy", /rate ?limit|too many requests/i, "Google Drive sedang sibuk. Coba lagi beberapa menit lagi."],
+    ["session", /insufficient permissions for the specified parent/i, "Folder sesi ini ada di akun Google Drive yang lama."],
     ["session", /^File not found/i, "Folder Google Drive untuk sesi ini sudah tidak ada."],
     ["session", /File lokal tidak ditemukan/i, "Ada file foto yang sudah tidak ada di komputer ini."],
   ].find(([, pattern, reason]) => is(pattern, reason));

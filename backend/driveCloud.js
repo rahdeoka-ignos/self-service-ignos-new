@@ -80,6 +80,10 @@ export function writeDriveCloud(file, input) {
   return true;
 }
 
+/** The studio's Drive login in the panel changed: other account, other folder, connected or not. */
+export const drivePanelLoginChanged = (before, after) =>
+  before.email !== after.email || before.rootFolderId !== after.rootFolderId || usesPanelDrive(before) !== usesPanelDrive(after);
+
 /** Uploads go through the panel's login: connected there, not waiting for the owner to reconnect. */
 export const usesPanelDrive = (cloud) => Boolean(cloud?.connected && !cloud.needsReconnect);
 

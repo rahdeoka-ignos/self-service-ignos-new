@@ -37,8 +37,8 @@ const IS_WINDOWS = process.platform === "win32";
 // Disable sharp cache to release file locks on Windows
 sharp.cache(false);
 import { fileURLToPath } from "url";
-import { createCustomerFolder, uploadExtraFile, allowFileComments, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH } from "./gdrive.js";
-import { createPanelTokenSource, writeDriveCloud, filesToUpload } from "./backend/driveCloud.js";
+import { createCustomerFolder, uploadExtraFile, allowFileComments, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH, canUploadTo } from "./gdrive.js";
+import { createPanelTokenSource, writeDriveCloud, filesToUpload, drivePanelLoginChanged } from "./backend/driveCloud.js";
 import { createExtrasCache, createDriveExtras, EXTRAS_RETRY_MS } from "./backend/driveExtras.js";
 import { createStateStore } from "./backend/driveAccount.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
@@ -60,7 +60,7 @@ import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, bo
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
-import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS } from "./backend/softcopySend.js";
+import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS, afterLinkChange, waitsForStaff } from "./backend/softcopySend.js";
 
 const app = express();
 // The desktop app always uses 5000; POCIP_PORT only lets a second test server run on one computer.
@@ -473,7 +473,8 @@ app.get("/api/branding/effective", (req, res) => {
 const isExpiredLogin = (msg) => /invalid_grant|expired|revoked|unauthorized_client|invalid_client|tidak ada lagi/i.test(msg);
 const driveStates = createStateStore();
 // Drive connected in the owner panel: access tokens come from there (backend/driveCloud.js).
-usePanelTokens(createPanelTokenSource({ getConfig: () => transactionNotifyConfig() }));
+const panelTokens = createPanelTokenSource({ getConfig: () => transactionNotifyConfig() });
+usePanelTokens(panelTokens);
 // The owner's extra files for every customer folder (backend/driveExtras.js).
 const driveExtrasCache = createExtrasCache({ dir: path.join(DATA_ROOT, "storage/drive-files") });
 const driveExtras = createDriveExtras({
@@ -616,6 +617,12 @@ const uploadQueuedSession = createQueueUploader({
   createFolder: createSessionFolder,
   uploadFiles: uploadMultipleFiles, updateSession: updateDriveSession,
   deleteUploaded: () => deleteAfterUploadActive(),
+  folderUsable: canUploadTo,
+  // The customer may already have the old link: staff sees the session again and sends the new one.
+  onLinkChanged: (id) => {
+    const softcopySend = afterLinkChange(readSessions().find((s) => s.id === id)?.softcopySend);
+    if (softcopySend) updateDriveSession(id, { softcopySend });
+  },
 });
 
 const queueJob = createQueueJob({
@@ -746,9 +753,8 @@ app.post("/api/softcopy/send", async (req, res) => {
 
 // Admin: today's kiosk sessions whose softcopy the kiosk could not deliver, for staff to send.
 app.get("/api/softcopy/pending", (req, res) => {
-  const since = Date.now() - 24 * 60 * 60 * 1000;
   const items = readSessions()
-    .filter((s) => s.source === "kiosk" && s.customerPhone && s.softcopySend && !["sent", "opened", "staff_sent"].includes(s.softcopySend.status) && Date.parse(s.timestamp) >= since)
+    .filter((s) => waitsForStaff(s))
     .slice(0, 30)
     .map((s) => ({
       sessionId: s.id, time: s.time, customerName: s.customerName === "Customer" ? "" : s.customerName,
@@ -1032,7 +1038,8 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
               progress.percent = totalCount ? Math.round((progress.uploaded / totalCount) * 100) : 100;
               progress.currentFile = status === "uploading" ? fileName : "";
               progress.updatedAt = new Date().toISOString();
-            }
+            },
+            { newFolder: true }
           );
           progress.isUploading = false;
           progress.percent = 100;
@@ -4303,7 +4310,12 @@ app.listen(SERVER_PORT, () => {
     catalog: () => ({ appVersion: APP_VERSION, items: presetCatalog() }),
     // Google Drive connected in the owner panel and the owner's Drive choices.
     onDrive: (drive, api) => {
+      const before = driveCloud();
       const changed = writeDriveCloud(DRIVE_CLOUD_PATH, drive);
+      if (changed && drivePanelLoginChanged(before, driveCloud())) {
+        panelTokens.clear(); // the access token kept here still belongs to the old account
+        queueJob.resume();
+      }
       driveExtrasCache.sync(driveCloud().files, api.getDriveFile); // in the background; settings do not wait
       return changed;
     },

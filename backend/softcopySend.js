@@ -20,6 +20,25 @@ export const MAX_SENDS_PER_SESSION = 3;
 // The kiosk may only send for a session that just finished on it.
 export const SESSION_SEND_WINDOW_MS = 3 * 60 * 60 * 1000;
 
+/** The Drive link is not the one the customer got (new Google account): staff has to send it again. */
+export const LINK_CHANGED = "link_changed";
+const LINK_CHANGED_DAYS = 14;
+
+/** What the session's softcopySend becomes when its link changed; null when nothing has to change. */
+export function afterLinkChange(send, now = Date.now()) {
+  if (!send || send.status === "queued") return null; // never sent by the kiosk, or the outbox still sends it (with the new link)
+  return { ...send, status: LINK_CHANGED, error: null, updatedAt: new Date(now).toISOString() };
+}
+
+/** Is this session on the admin's "Belum terkirim dari kiosk" list? */
+export function waitsForStaff(session, now = Date.now()) {
+  const send = session?.softcopySend;
+  if (session?.source !== "kiosk" || !session.customerPhone || !send) return false;
+  // Counted from the change, not from the session: it may have waited in the queue for days.
+  if (send.status === LINK_CHANGED) return now - Date.parse(send.updatedAt) <= LINK_CHANGED_DAYS * 86_400_000;
+  return !["sent", "opened", "staff_sent"].includes(send.status) && now - Date.parse(session.timestamp) <= 86_400_000;
+}
+
 export const DEFAULT_SOFTCOPY_FLOW = Object.freeze({
   askPhone: "off",
   method: "manual",
