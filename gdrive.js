@@ -5,7 +5,7 @@ import { APP_DIR, DATA_ROOT } from "./backend/paths.js";
 import {
   DRIVE_SCOPE, ROOT_FOLDER_NAME, LEGACY_PARENT_FOLDER_ID,
   readJson, readDriveSettings, writeDriveSettings, findLegacyClientFile,
-  pickOAuthClient, tokenIssuer, rootFolderPlan, settingsAfterLogin,
+  pickOAuthClient, tokenIssuer, rootFolderPlan, settingsAfterLogin, folderIsUsable,
 } from "./backend/driveAccount.js";
 import { readDriveCloud, usesPanelDrive, sessionFolderPlan } from "./backend/driveCloud.js";
 
@@ -217,6 +217,11 @@ export async function driveStatus() {
     legacyFolder: id === LEGACY_PARENT_FOLDER_ID,
     client: oauthClient()?.source || (fs.existsSync(SERVICE_KEY_FILE_PATH) ? "service-account" : null),
   };
+}
+
+/** Can the Google account connected now add files to this session folder? (backend/driveAccount.js) */
+export async function canUploadTo(folderId) {
+  return folderIsUsable(await getDriveClient(), folderId);
 }
 
 /**

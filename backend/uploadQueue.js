@@ -9,10 +9,17 @@ import { uploadErrorReason } from "./queueJob.js";
  * owner turned on "Hapus foto setelah terunggah" (Admin → Penyimpanan): once every file of the
  * session is in Google Drive, those files are removed from this computer. Files that were not
  * uploaded (the owner's "Isi upload" choice) and session_info.json stay in the archive.
+ *
+ * folderUsable: (folderId) => Promise<boolean>. A waiting session remembers its Drive folder. When the
+ * studio has switched to another Google account since (the old Drive was full), that folder refuses new
+ * files, so the session gets a new folder with ALL its files: the customer needs one complete link.
+ * onLinkChanged: (sessionId) => void, once that new folder is complete.
  */
-export function createQueueUploader({ queueDir, archiveDir, createFolder, uploadFiles, updateSession, deleteUploaded = () => false, io = fs }) {
+export function createQueueUploader({ queueDir, archiveDir, createFolder, uploadFiles, updateSession, deleteUploaded = () => false,
+  folderUsable = async () => true, onLinkChanged = () => {}, io = fs }) {
   const active = new Set();
-  async function uploadQueuedSession(folderName, onProgress) {
+  /** newFolder: the Drive folder was made a moment ago for this very upload; no need to check it. */
+  async function uploadQueuedSession(folderName, onProgress, { newFolder = false } = {}) {
     const folder = childPath(queueDir, folderName);
     if (active.has(folder)) throw new Error("Sesi ini sedang diunggah. Tunggu proses selesai.");
     active.add(folder);
@@ -24,13 +31,25 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       const save = () => writeJsonAtomic(metaPath, meta);
       const names = meta.files ?? io.readdirSync(folder).filter((f) => /\.(jpg|jpeg|png|webp|pdf)$/i.test(f));
       meta.files = names;
-      if (!meta.driveFolder) {
+      const oldFolder = meta.driveFolder;
+      // Everything already uploaded (only archiving failed): the old folder is complete, keep it.
+      const unfinished = names.some((name) => !meta.uploadedFiles?.includes(name));
+      const replaceFolder = Boolean(oldFolder) && !newFolder && unfinished && !(await folderUsable(oldFolder.photosFolderId || oldFolder.folderId));
+      if (!oldFolder || replaceFolder) {
         // Branch recorded when the session was saved, so a late retry still lands in the right cabang.
         // Same time as the customer's folder of prints: when the session started on the kiosk.
-        const startedAt = meta.sessionStartedAt ? new Date(meta.sessionStartedAt) : null;
+        const time = meta.sessionStartedAt || meta.timestamp; // unknown start: when it was saved
+        const startedAt = time ? new Date(time) : null;
         meta.driveFolder = await createFolder(meta.customerName, { branch: meta.branch || null,
           ...(startedAt && !Number.isNaN(startedAt.getTime()) ? { now: startedAt } : {}) });
+        if (replaceFolder) {
+          console.log(`[GDrive] Folder lama sesi ${folderName} tidak bisa dipakai lagi; semua file diunggah ke folder baru.`);
+          meta.oldDriveFolders = [...(meta.oldDriveFolders || []), oldFolder];
+          meta.uploadedFiles = [];
+          meta.linkChanged = true;
+        }
         save();
+        if (replaceFolder) updateSession(meta.id, { driveFolderName: meta.driveFolder.folderName, driveWebViewLink: meta.driveFolder.webViewLink });
       }
       meta.uploadedFiles ??= [];
       const pending = names.filter((name) => !meta.uploadedFiles.includes(name));
@@ -44,11 +63,14 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
         });
       if (meta.uploadedFiles.length !== names.length) throw new Error("Sebagian file belum terunggah. Antrean lokal dipertahankan.");
       meta.status = "uploaded";
+      const linkChanged = meta.linkChanged === true;
+      delete meta.linkChanged;
       save();
       updateSession(meta.id, {
         driveFolderName: meta.driveFolder.folderName, driveWebViewLink: meta.driveFolder.webViewLink,
         driveStatus: "uploaded", driveError: null,
       });
+      if (linkChanged) onLinkChanged(meta.id);
       const date = /^\d{4}-\d{2}-\d{2}$/.test(meta.date) ? meta.date : new Date().toISOString().slice(0, 10);
       const dateDir = childPath(archiveDir, date);
       io.mkdirSync(dateDir, { recursive: true });

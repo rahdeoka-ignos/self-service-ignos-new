@@ -27,6 +27,7 @@ const STATUS_LABEL: Record<string, string> = {
   waiting_staff: "Link Drive belum siap",
   queued: "Menunggu dikirim ulang",
   expired: "Gagal terkirim",
+  link_changed: "Link Drive baru, kirim ulang",
 };
 
 const card = "bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 space-y-5";

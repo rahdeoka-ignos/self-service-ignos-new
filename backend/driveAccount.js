@@ -95,6 +95,24 @@ export function settingsAfterLogin(previous, { clientId, email, scope }) {
   };
 }
 
+/**
+ * Can the account that is signed in now still put files in this folder? No when the folder was
+ * deleted, or was made by another Google account: a studio that switches accounts (Drive full) can
+ * often still see the old folder through its link, but not add to it.
+ * Anything unclear (no internet, Google busy) is thrown, so it never counts as "no".
+ */
+export async function folderIsUsable(drive, folderId) {
+  try {
+    const { data } = await drive.files.get({ fileId: folderId, fields: "id, trashed, ownedByMe, capabilities(canAddChildren)", supportsAllDrives: true });
+    if (data.trashed) return false;
+    return !(data.ownedByMe === false && data.capabilities?.canAddChildren === false);
+  } catch (err) {
+    const status = [err?.status, err?.code, err?.response?.status].map(Number).find((n) => n >= 400);
+    if (status === 404 || (status === 403 && /insufficient.*permission|does not have sufficient permissions/i.test(err?.message || ""))) return false;
+    throw err;
+  }
+}
+
 /** One-use states for the sign-in round trip (stops a forged callback from saving a token). */
 export function createStateStore({ ttlMs = 10 * 60_000, now = () => Date.now() } = {}) {
   const states = new Map();
