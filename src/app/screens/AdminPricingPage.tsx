@@ -152,12 +152,18 @@ export function AdminPricingPage() {
   const scopeName = scope ? branchName(scope) : "";
   const scopeEntry = scope ? doc?.branchPrices?.[scope] : undefined;
   const scopeCount = countOverrides(scopeEntry);
+  // Prices of the booking web's Katalog: locked in the branch; in the base list only when every branch has one (then no kiosk uses the base price).
+  const webPrices = doc?.bookingPrices || {};
+  const fromWeb = (p: PricePath) =>
+    scope ? overrideOf(webPrices[scope], p) !== undefined : branches.length > 0 && branches.every((b) => overrideOf(webPrices[b.id], p) !== undefined);
+  const hasWeb = Object.keys(webPrices).length > 0;
+  const scopeOwnCount = scopeCount - countOverrides(webPrices[scope]);
 
   const handleSave = async () => {
     if (!doc) return;
     const result = await savePricing(doc);
     if (result.success) {
-      if (result.pricing) setDoc({ ...doc, ...result.pricing, branchPrices: result.pricing.branchPrices });
+      if (result.pricing) setDoc({ ...doc, ...result.pricing, branchPrices: result.pricing.branchPrices, bookingPrices: result.pricing.bookingPrices });
       setDirty(false);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -173,14 +179,15 @@ export function AdminPricingPage() {
         isOpen: true,
         title: `Samakan ${scopeName} dengan Harga Dasar?`,
         category: "Harga Khusus Cabang",
-        description: `${scopeCount} harga khusus ${scopeName} dihapus sehingga cabang ini kembali memakai harga dasar. Perubahan berlaku setelah Anda menekan Simpan Perubahan.`,
+        description: `${scopeOwnCount} harga khusus ${scopeName} dihapus sehingga cabang ini kembali memakai harga dasar. Perubahan berlaku setelah Anda menekan Simpan Perubahan.`,
         confirmText: "Ya, Samakan",
         cancelText: "Batal",
         variant: "warning",
         onConfirm: () => {
           if (!doc) return;
           const next = { ...doc, branchPrices: { ...(doc.branchPrices || {}) } };
-          delete next.branchPrices[scope];
+          if (webPrices[scope]) next.branchPrices[scope] = webPrices[scope];
+          else delete next.branchPrices[scope];
           if (!Object.keys(next.branchPrices).length) delete next.branchPrices;
           setDoc(next);
           setDirty(true);
@@ -245,8 +252,10 @@ export function AdminPricingPage() {
   };
 
   /** Under each price: in a branch, whether it follows the base price; in the base, which branches charge differently. */
+  const webBadge = <span className="rounded-full border border-[var(--admin-border,#2a2d2f)] px-2 py-0.5 font-medium text-[var(--admin-text,#f4f4f5)]">Web booking</span>;
   const hint = (p: PricePath) => {
     if (scope) {
+      if (fromWeb(p)) return <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">{webBadge} Diatur di Katalog</p>;
       return isSpecial(p) ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-[1.5]">
           <span className="rounded-full bg-[#c0d0e7] px-2 py-0.5 font-medium text-[#111b23]">Khusus {scopeName}</span>
@@ -262,6 +271,12 @@ export function AdminPricingPage() {
       .map(([id, entry]) => ({ id, value: overrideOf(entry, p) }))
       .filter((o): o is { id: string; value: number } => o.value !== undefined);
     if (!others.length) return null;
+    if (fromWeb(p))
+      return (
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">
+          {webBadge} {others.map((o) => `${branchName(o.id)} ${isPeople(p) ? `${o.value} orang` : formatPrice(o.value)}`).join(" · ")}
+        </p>
+      );
     return (
       <p className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">
         Harga khusus: {others.map((o) => `${branchName(o.id)} ${isPeople(p) ? `${o.value} orang` : formatPrice(o.value)}`).join(" · ")}
@@ -270,7 +285,7 @@ export function AdminPricingPage() {
   };
   /** Under a Photo Studio rate in the base list: whether it is its own or the Photo Box one. */
   const studioHint = (p: PricePath) => {
-    if (scope) return hint(p);
+    if (scope || fromWeb(p)) return hint(p);
     return (
       <>
         {studioOwnBase(p) ? (
@@ -295,10 +310,10 @@ export function AdminPricingPage() {
           min={0}
           step={step}
           aria-label={label}
-          value={valueOf(p)}
-          disabled={disabled}
+          value={fromWeb(p) && !scope ? "" : valueOf(p)}
+          disabled={disabled || fromWeb(p)}
           onChange={(e) => setPrice(p, Number(e.target.value))}
-          className={`${inputBase} ${borderFor(isSpecial(p))} ${compact ? "rounded-[6px] pl-8 pr-2.5 py-1 text-[12px]" : "rounded-lg pl-10 pr-3.5 py-2 text-[13px]"}`}
+          className={`${inputBase} ${borderFor(isSpecial(p) && !fromWeb(p))} ${compact ? "rounded-[6px] pl-8 pr-2.5 py-1 text-[12px]" : "rounded-lg pl-10 pr-3.5 py-2 text-[13px]"}`}
         />
       </div>
       {hintFor(p)}
@@ -408,7 +423,7 @@ export function AdminPricingPage() {
             <button
               type="button"
               onClick={handleOpenResetModal}
-              disabled={saving || (Boolean(scope) && scopeCount === 0)}
+              disabled={saving || (Boolean(scope) && scopeOwnCount <= 0)}
               className="px-4 py-2 bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] rounded-full text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {scope ? "Samakan dengan Harga Dasar" : "Reset Bawaan"}
@@ -436,6 +451,11 @@ export function AdminPricingPage() {
                   : "Harga dasar dipakai semua kiosk. Tambah cabang di menu Cabang untuk memberi harga berbeda per cabang."}
             </p>
           </div>
+          {hasWeb && (
+            <p className="text-[13px] text-[var(--admin-text,#f4f4f5)] leading-[1.7] max-w-3xl">
+              Harga berlabel Web booking diubah di Katalog web booking, lalu masuk ke kiosk ini sendiri.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2.5">
             <button type="button" onClick={() => setScope("")} className={scopePill(scope === "")} aria-pressed={scope === ""}>
               <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Harga dasar</span>
@@ -476,6 +496,26 @@ export function AdminPricingPage() {
               </p>
             </div>
 
+            {(scope ? [scope] : Object.keys(webPrices)).filter((id) => webPrices[id]?.services?.length).map((id) => (
+              <div key={id} className="space-y-2">
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[var(--admin-text,#f4f4f5)]">Layanan lain{scope ? "" : ` · ${branchName(id)}`}</h3>
+                  <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">Dipilih dan diberi harga di web booking, menu Panel &amp; Kiosk.</p>
+                </div>
+                <ul className="divide-y divide-[var(--admin-border,#2a2d2f)]">
+                  {(webPrices[id].services ?? []).map((s) => (
+                    <li key={s.id} className="py-3 flex justify-between gap-4 text-[13px]">
+                      <span className="text-[var(--admin-text,#f4f4f5)]">{s.name}</span>
+                      <span className="text-right text-[var(--admin-muted,#92989d)]">
+                        <span className="font-mono text-[var(--admin-text,#f4f4f5)]">{formatPrice(s.basePrice)}</span>
+                        {s.kind === "photo" ? ` · ${s.includedPeople} orang, tambah ${formatPrice(s.extraPersonPrice)}/orang` : s.sheets ? ` · ${s.sheets} lembar, tambah ${formatPrice(s.sheetPrice ?? 0)}/lembar` : " · softcopy saja"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+
             {sessionGroups.map((group) => (
             <div key={group.title} className="space-y-2">
               <div>
@@ -497,8 +537,9 @@ export function AdminPricingPage() {
                           <select
                             aria-label={row.title}
                             value={valueOf(p)}
+                            disabled={fromWeb(p)}
                             onChange={(e) => setPrice(p, Number(e.target.value))}
-                            className={`w-full border ${borderFor(isSpecial(p))} focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg px-3.5 py-2 text-[13px] text-[var(--admin-text,#f4f4f5)] outline-none transition-colors bg-[var(--admin-canvas,#111114)] cursor-pointer`}
+                            className={`w-full border ${borderFor(isSpecial(p) && !fromWeb(p))} disabled:cursor-not-allowed disabled:text-[var(--admin-muted,#92989d)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg px-3.5 py-2 text-[13px] text-[var(--admin-text,#f4f4f5)] outline-none transition-colors bg-[var(--admin-canvas,#111114)] cursor-pointer`}
                           >
                             {includedOptions(p).map((n) => (
                               <option key={n} value={n}>{includedLabel(n)}</option>

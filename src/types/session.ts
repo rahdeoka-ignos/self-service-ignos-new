@@ -24,10 +24,12 @@ export interface SessionRecord {
   peopleCount: number;
   /** Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih. */
   addonsOnly?: boolean;
+  /** Layanan dari web booking (Polkadot, Pas Foto, …); kosong untuk Photo Box dan Photo Studio. */
+  serviceName?: string;
   coupleMode: boolean;
   joinedBonus: boolean;
   makeStory: boolean;
-  softcopyType: "story_free" | "paid" | "none";
+  softcopyType: "story_free" | "paid" | "none" | "included";
   softcopyCharge: number;
   prints: {
     regular: number;

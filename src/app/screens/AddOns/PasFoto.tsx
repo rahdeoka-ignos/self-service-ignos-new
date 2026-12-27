@@ -1,9 +1,12 @@
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { apiFetch as fetch } from "../../../utils/api";
 import { printPhotoUrl } from "../../../utils/printPhotoUrl.js";
-import { sessionPrintQuery } from "../../../utils/sessionTracker";
+import { sessionPrintQuery, trackPrintFile } from "../../../utils/sessionTracker";
+import { findService } from "../../../utils/sessionRates";
+import { nextAfterSoftcopyChoice } from "../../../utils/sessionFinish";
+import { usePricing } from "../../../context/PricingContext";
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
 import { BrutalistButton } from "../../components/BrutalistButton";
 import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
@@ -201,6 +204,18 @@ function SlotImage({
 // ── Main Page ─────────────────────────────────────────────────
 export function PasFotoPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { pricing, formatPrice } = usePricing();
+  // Sold as a service on the home screen (utils/homeServices.ts): the sheets are counted for the
+  // receipt, and the session goes on to the softcopy. Without it (the shortcut) this page only prints.
+  const service = findService(pricing.services, location.state?.serviceId);
+  const sheetsDone = Number(location.state?.pasfotoSheets) || 0;
+  const sheetsLeft = Math.max(0, (service?.sheets ?? 0) - sheetsDone);
+  const [finishing, setFinishing] = useState(false);
+  const finishSession = async () => {
+    setFinishing(true);
+    navigate(await nextAfterSoftcopyChoice(), { state: location.state });
+  };
   const [printQty, setPrintQty] = useState<number | null>(null);
   const [tempQty, setTempQty] = useState<number>(1);
   const [selectedRatios, setSelectedRatios] = useState<Record<number, string>>(
@@ -364,6 +379,7 @@ export function PasFotoPage() {
     const formData = new FormData();
     const filename = `pasfoto-${ratioOpt.id}-${Date.now()}.png`;
     formData.append("file", blob, filename);
+    if (service) trackPrintFile(filename);
 
     await fetch(
       `http://localhost:5000/api/save-print?label=pasfoto-${ratioOpt.id}&printProfile=pasfoto${sessionPrintQuery()}`,
@@ -386,6 +402,7 @@ export function PasFotoPage() {
       // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
       if (!allSent) await waitForPrintNoticeClosed();
       setPrintPending(!allSent);
+      if (service) navigate("/pasfoto", { replace: true, state: { ...location.state, pasfotoSheets: sheetsDone + qty } });
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
@@ -422,6 +439,14 @@ export function PasFotoPage() {
                 <p className="text-2xl text-gray-600">
                   Tentukan jumlah lembar pas foto yang ingin dicetak
                 </p>
+                {service && (
+                  <p className="mt-3 text-xl font-bold">
+                    {sheetsLeft > 0 ? `${sheetsLeft} lembar sudah termasuk paket. ` : ""}
+                    {tempQty > sheetsLeft && (service.sheetPrice ?? 0) > 0
+                      ? `Tambahan ${tempQty - sheetsLeft} lembar +${formatPrice((tempQty - sheetsLeft) * (service.sheetPrice ?? 0))}.`
+                      : ""}
+                  </p>
+                )}
               </div>
 
               <div className="my-12">
@@ -469,10 +494,11 @@ export function PasFotoPage() {
                   Lanjutkan ke Pilih Ukuran →
                 </BrutalistButton>
                 <button data-kiosk-ui="control"
-                  onClick={() => navigate(-1)}
+                  disabled={finishing}
+                  onClick={() => (sheetsDone > 0 ? void finishSession() : navigate(-1))}
                   className="text-xl font-bold border-4 border-black px-12 py-4 bg-white hover:bg-black hover:text-white transition-colors rounded-xl shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-1 hover:translate-y-1"
                 >
-                  ← Kembali
+                  {sheetsDone > 0 ? "Selesai mencetak" : "← Kembali"}
                 </button>
               </div>
             </div>
@@ -974,11 +1000,13 @@ export function PasFotoPage() {
               <BrutalistButton
                 className="w-full"
                 onClick={() => {
+                  if (service) return void finishSession();
                   setSuccessOpen(false);
                   navigate("/");
                 }}
+                disabled={finishing}
               >
-                Selesai
+                {service ? "Lanjut" : "Selesai"}
               </BrutalistButton>
             </div>
           </div>

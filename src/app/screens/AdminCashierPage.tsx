@@ -24,7 +24,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { generateReceiptPdf, ReceiptData, ReceiptItem } from "../../utils/generateReceiptPdf";
 import type { SessionRecord, SessionsResponse } from "../../types/session";
 import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
-import { sessionRates, SERVICE_LABELS, type ServiceId } from "../../utils/sessionRates";
+import { sessionLabel, sessionRates, soldServices, type ServiceId } from "../../utils/sessionRates";
 
 const API = "http://localhost:5000";
 
@@ -69,7 +69,11 @@ export function AdminCashierPage() {
 
   // Form States: Base Session Package (Photo Box and Photo Studio have their own rates)
   const [serviceId, setServiceId] = useState<ServiceId>("photo-box");
-  const rates = sessionRates(pricing.session, serviceId);
+  const services = soldServices(pricing);
+  const service = services.find((s) => s.id === serviceId) ?? services[0];
+  const rates = service.rates;
+  // Pas Foto from the booking web: softcopy is part of the package, and it prints sheets, not people.
+  const pasfoto = pricing.services?.find((s) => s.id === service.id && s.kind === "pasfoto");
   const [packageType, setPackageType] = useState<"standard" | "couple" | "group" | "custom">("standard");
   const [customBasePrice, setCustomBasePrice] = useState<number>(rates.basePrice ?? 100000);
   const [peopleCount, setPeopleCount] = useState<number>(rates.includedPeople ?? 2);
@@ -312,7 +316,7 @@ export function AdminCashierPage() {
     const items: ReceiptItem[] = [];
 
     // Base package
-    const packageName = `${SERVICE_LABELS[serviceId]} · ` + (
+    const packageName = `${service.name} · ` + (
       packageType === "standard"
         ? `Sesi Foto Standar (${includedPeople} Orang)`
         : packageType === "couple"
@@ -461,18 +465,19 @@ export function AdminCashierPage() {
         cashChange: paymentMethod === "cash" ? cashChange : 0,
         discount: discountAmount,
         packageName: packageType,
-        serviceId,
+        serviceId: service.id,
+        ...(pricing.services?.some((s) => s.id === service.id) ? { serviceName: service.name } : {}),
         items: receiptItems,
         peopleCount,
         coupleMode: packageType === "couple",
         joinedBonus: false,
         makeStory: softcopyOption === "story_free",
-        softcopyType: softcopyOption,
+        softcopyType: pasfoto && softcopyOption === "none" ? "included" : softcopyOption,
         softcopyCharge: softcopyCost,
         prints: {
-          regular: includedPeople + print4rCount,
+          regular: (pasfoto ? pasfoto.sheets ?? 0 : includedPeople) + print4rCount,
           bonus: 0,
-          total: includedPeople + print4rCount,
+          total: (pasfoto ? pasfoto.sheets ?? 0 : includedPeople) + print4rCount,
         },
         a4Count: printA4Count,
         miscAddons,
@@ -548,7 +553,7 @@ export function AdminCashierPage() {
       : [
           // Sesi hanya add-on tidak punya baris sesi foto.
           ...(s.addonsOnly ? [] : [{
-            name: s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`,
+            name: `${s.serviceName ? `${s.serviceName} · ` : ""}${s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`}`,
             qty: 1,
             unitPrice: s.basePrice || s.totalPrice,
             total: s.basePrice || s.totalPrice,
@@ -718,25 +723,27 @@ export function AdminCashierPage() {
                   </p>
                 </div>
 
-                {/* Photo Box / Photo Studio: each has its own price in Harga & Paket */}
+                {/* Photo Box, Photo Studio and the services of the booking web: each has its own price */}
                 <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Layanan">
-                  {(["photo-box", "photo-studio"] as ServiceId[]).map((id) => (
+                  {services.map(({ id, name, rates: own }) => (
                     <button
                       key={id}
                       type="button"
                       role="radio"
-                      aria-checked={serviceId === id}
+                      aria-checked={service.id === id}
                       onClick={() => {
                         setServiceId(id);
-                        if (packageType === "standard") setPeopleCount(sessionRates(pricing.session, id).includedPeople);
+                        const included = pricing.services?.some((s) => s.id === id && s.kind === "pasfoto");
+                        if (included || pasfoto) setSoftcopyOption(included ? "none" : "story_free");
+                        if (packageType === "standard") setPeopleCount(own.includedPeople);
                       }}
                       className={`px-3.5 py-2 rounded-full border text-[12px] font-medium transition-colors cursor-pointer ${
-                        serviceId === id
+                        service.id === id
                           ? "bg-[var(--admin-focus,#c0d0e7)] border-[var(--admin-focus,#c0d0e7)] text-[#111b23]"
                           : "border-[var(--admin-border,#2a2d2f)] text-[var(--admin-secondary,#c3c7ca)] hover:text-[var(--admin-text,#f4f4f5)]"
                       }`}
                     >
-                      {SERVICE_LABELS[id]} · {formatRupiah(sessionRates(pricing.session, id).basePrice)}
+                      {name} · {formatRupiah(own.basePrice)}
                     </button>
                   ))}
                 </div>
@@ -976,6 +983,9 @@ export function AdminCashierPage() {
                   <label className="block text-[12px] font-medium text-[var(--admin-secondary,#c3c7ca)]">
                     Ketentuan Softcopy Semua File
                   </label>
+                  {pasfoto ? (
+                    <p className="text-[12.5px] text-[var(--admin-text,#f4f4f5)]">Softcopy sudah termasuk paket ini.</p>
+                  ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button
                       type="button"
@@ -1037,6 +1047,7 @@ export function AdminCashierPage() {
                       </span>
                     </button>
                   </div>
+                  )}
                 </div>
               </div>
 
@@ -1553,7 +1564,7 @@ export function AdminCashierPage() {
 
                         <td className="py-3.5 px-4">
                           <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] block">
-                            {s.addonsOnly ? "Hanya Add-on" : s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
+                            {sessionLabel(s)}
                             {s.prints?.total > 0 && ` • ${s.prints.total} lbr 4R`}
                           </span>
                           {s.miscAddons?.length > 0 && (

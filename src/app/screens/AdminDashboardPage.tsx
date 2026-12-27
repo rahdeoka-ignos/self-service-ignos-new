@@ -1,3 +1,4 @@
+import { fixedSoftcopy, sessionLabel } from "../../utils/sessionRates";
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { useEffect, useState, useMemo } from "react";
@@ -174,9 +175,9 @@ export function AdminDashboardPage() {
 
     text += `*Rincian Sesi Hari Ini:*\n`;
     sessions.forEach((s, idx) => {
-      const softcopyLabel = s.addonsOnly ? "Tanpa softcopy" : s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`;
+      const softcopyLabel = fixedSoftcopy(s) ?? (s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`);
       const addonsStr = s.miscAddons?.length > 0 ? `, Addon: ${s.miscAddons.map((a) => `${a.name} (${a.qty}x)`).join(", ")}` : "";
-      text += `${idx + 1}. [${s.time}] ${s.customerName} - ${s.addonsOnly ? "Hanya add-on" : s.coupleMode ? "Couple" : `${s.peopleCount} org`} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
+      text += `${idx + 1}. [${s.time}] ${s.customerName} - ${sessionLabel(s)} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
     });
 
     navigator.clipboard.writeText(text).then(() => {
@@ -320,7 +321,7 @@ export function AdminDashboardPage() {
         : [
             // Sesi hanya add-on tidak punya baris sesi foto.
             ...(s.addonsOnly ? [] : [{
-              name: s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`,
+              name: `${s.serviceName ? `${s.serviceName} · ` : ""}${s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`}`,
               qty: 1,
               unitPrice: s.basePrice || s.totalPrice,
               total: s.basePrice || s.totalPrice,
@@ -373,7 +374,7 @@ export function AdminDashboardPage() {
     } else if (packageFilter === "story") {
       list = list.filter((s) => s.makeStory);
     } else if (packageFilter === "paid") {
-      list = list.filter((s) => !s.makeStory && !s.addonsOnly);
+      list = list.filter((s) => !s.makeStory && !fixedSoftcopy(s));
     }
 
     if (!searchQuery.trim()) return list;
@@ -616,7 +617,7 @@ export function AdminDashboardPage() {
                         {latestSession.customerName}
                       </h3>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] truncate">
-                        {latestSession.addonsOnly ? "Hanya Add-on" : latestSession.coupleMode ? "Couple Mode" : `${latestSession.peopleCount} Orang`} · {latestSession.prints.total} lembar 4R
+                        {sessionLabel(latestSession)} · {latestSession.prints.total} lembar 4R
                       </p>
                     </div>
                   </div>
@@ -628,7 +629,7 @@ export function AdminDashboardPage() {
                     </div>
                     <div className="py-2.5 flex justify-between">
                       <span className="text-[var(--admin-muted,#92989d)]">Status Softcopy</span>
-                      <span className="text-[var(--admin-text,#f4f4f5)]">{latestSession.addonsOnly ? "Tanpa softcopy" : latestSession.makeStory ? "Promo Story (Gratis)" : "Softcopy Berbayar"}</span>
+                      <span className="text-[var(--admin-text,#f4f4f5)]">{fixedSoftcopy(latestSession) ?? (latestSession.makeStory ? "Promo Story (Gratis)" : "Softcopy Berbayar")}</span>
                     </div>
                     <div className="py-2.5 flex justify-between">
                       <span className="text-[var(--admin-muted,#92989d)]">Total Tagihan</span>
@@ -773,7 +774,7 @@ export function AdminDashboardPage() {
                       {/* Paket Sesi */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)]">
-                          {s.addonsOnly ? "Hanya Add-on" : s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
+                          {sessionLabel(s)}
                         </span>
                       </td>
 
@@ -791,8 +792,7 @@ export function AdminDashboardPage() {
 
                       {/* Softcopy */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {s.addonsOnly ? (
-                          <span className="text-[12px] text-[var(--admin-muted,#92989d)]">Tanpa softcopy</span>
+                        {fixedSoftcopy(s) ? (<span className="text-[12px] text-[var(--admin-muted,#92989d)]">{fixedSoftcopy(s)}</span>
                         ) : s.makeStory ? (
                           <div className="flex items-center gap-1.5 text-[12px] text-[var(--admin-accent-text,#c9d2e1)]">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#c9d2e1]" />

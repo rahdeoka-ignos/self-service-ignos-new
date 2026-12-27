@@ -4,6 +4,8 @@
 // that step is off). Both steps are safe to repeat: the receipt prints once per session and the
 // server answers a repeated upload with the session it already has.
 import { apiFetch as fetch } from "./api";
+import { findService } from "./sessionRates";
+import type { ServicePricing } from "../types/pricing";
 import {
   getSessionRawPhotos,
   getSessionId,
@@ -20,7 +22,11 @@ export type MiscAddon = { name: string; qty: number; price?: number; productId?:
 
 export interface SessionSummary {
   sessionId: string;
-  serviceId: "photo-box" | "photo-studio";
+  serviceId: string;
+  /** Service of the booking web (Polkadot, Pas Foto, …); undefined for Photo Box and Photo Studio. */
+  serviceName?: string;
+  /** Pas Foto: sheets printed, and the ones above the package. Softcopy is part of the package. */
+  pasfoto?: { sheets: number; extraSheets: number; extraTotal: number };
   studioName: string;
   customerName: string;
   instagramUsernames: string[];
@@ -66,20 +72,27 @@ export function maskPhone(phone: string): string {
 }
 
 /** Everything the receipt and the upload need, from the route state the kiosk steps pass along. */
-export function buildSessionSummary(state: any, { studioName, softcopyCharge }: { studioName: string; softcopyCharge: number }): SessionSummary {
+export function buildSessionSummary(state: any, { studioName, softcopyCharge, services }: { studioName: string; softcopyCharge: number; services?: ServicePricing[] }): SessionSummary {
   const s = state || {};
   const addonsOnly = s.addonsOnly === true;
+  const serviceId: string = getSessionService() ?? s.serviceId ?? "photo-box";
+  const service = addonsOnly ? undefined : findService(services, serviceId);
+  const sheets = Number(s.pasfotoSheets) || 0;
+  const extraSheets = Math.max(0, sheets - (service?.sheets ?? 0));
+  const pasfoto = service?.kind === "pasfoto" ? { sheets, extraSheets, extraTotal: extraSheets * (service.sheetPrice ?? 0) } : undefined;
   // Sesi hanya add-on tidak menawarkan Story/softcopy: tidak ada biaya softcopy.
   const makeStory: boolean = addonsOnly ? false : s.makeStory ?? false;
   const instagramUsernames: string[] = s.instagramUsernames ?? [];
   const peopleCount: number = addonsOnly ? 0 : s.peopleCount ?? 1;
   const joinedBonus: boolean = addonsOnly ? false : s.joinedBonus ?? false;
-  const totalPrint: number = addonsOnly ? 0 : s.totalPrint ?? (joinedBonus ? peopleCount * 2 : peopleCount);
+  const totalPrint: number = pasfoto ? sheets : addonsOnly ? 0 : s.totalPrint ?? (joinedBonus ? peopleCount * 2 : peopleCount);
   const keychainOrder: { id: string; name: string; qty: number; price: number }[] = s.orders ?? [];
   const extraCharge = addonsOnly ? 0 : s.extraCharge ?? (makeStory ? 0 : softcopyCharge);
   return {
     sessionId: getSessionId(),
-    serviceId: getSessionService() ?? (s.serviceId === "photo-studio" ? "photo-studio" : "photo-box"),
+    serviceId,
+    serviceName: service?.name,
+    pasfoto,
     studioName,
     // The name the staff typed at import (folder names, receipt). Never the Instagram username: that
     // stays only in instagramUsernames, for the Story. Free event mode may still name the studio.
@@ -91,7 +104,7 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge }: 
     coupleMode: addonsOnly ? false : s.coupleMode ?? false,
     joinedBonus,
     totalPrint,
-    regularPrint: peopleCount,
+    regularPrint: pasfoto ? sheets : peopleCount,
     bonusPrint: joinedBonus ? totalPrint - peopleCount : 0,
     templates: s.templates ?? [],
     a4Count: s.a4Count ?? 0,
@@ -169,6 +182,13 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
     drawRow("Jenis", "Hanya Add-on");
     y += 2;
   } else {
+    if (sum.serviceName) drawRow("Layanan", sum.serviceName);
+    if (sum.pasfoto) {
+      // Pas Foto: one person, no template or bonus.
+      if (sum.pasfoto.sheets > 0) drawRow("Cetak pas foto", `${sum.pasfoto.sheets} lembar`);
+      if (sum.pasfoto.extraSheets > 0) drawRow(`Tambahan ${sum.pasfoto.extraSheets} lembar`, `+Rp ${sum.pasfoto.extraTotal.toLocaleString("id-ID")}`);
+      y += 2;
+    } else {
     drawRow(sum.coupleMode ? "Couple Mode" : "Regular", sum.coupleMode ? "1 pasang" : `${sum.peopleCount} orang`);
     y += 2;
     drawDivider();
@@ -190,6 +210,7 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
     y += 1;
     drawRow("Total print", `${sum.totalPrint} lembar`, true);
     y += 2;
+    }
   }
 
   // ── CETAK A4 ──
@@ -231,6 +252,11 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
   if (!sum.addonsOnly) {
   drawDivider();
 
+  if (sum.pasfoto) {
+    drawSectionHeader("Softcopy");
+    drawRow("Softcopy", "Termasuk paket");
+    if (sum.customerName) drawRow("Nama Customer", sum.customerName);
+  } else {
   // ── BONUS ──
   drawSectionHeader("Bonus");
   drawRow("Program bonus", sum.joinedBonus ? "✓ Ikut" : "✗ Tidak");
@@ -247,6 +273,7 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
     });
   } else if (!sum.makeStory && sum.customerName) {
     drawRow("Nama Customer", sum.customerName);
+  }
   }
   if (sum.phoneMasked) drawRow("Softcopy ke WhatsApp", sum.phoneMasked);
   y += 2;
@@ -302,6 +329,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
     body: JSON.stringify({
       sessionId: sum.sessionId,
       serviceId: sum.serviceId,
+      ...(sum.pasfoto ? { pasfotoSheets: sum.pasfoto.sheets } : {}),
       customerName: sum.customerName,
       sessionStartedAt: getSessionCustomer().startedAt,
       rawPhotos,

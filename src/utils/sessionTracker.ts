@@ -1,4 +1,5 @@
 import type { ServiceId } from "./sessionRates";
+import { isServiceId } from "./sessionRates";
 import { ARRANGE_TOUR_DONE_KEY } from "../app/components/arrange-tour/arrangeTourSteps.js";
 const RAW_PHOTOS_KEY = "ignos_session_raw_photos";
 const SESSION_ID_KEY = "ignos_session_id";
@@ -109,12 +110,12 @@ export const RECEIPT_DONE_KEY = "ignos_session_receipt_done";
 // What happened to "Kirim softcopy" in this session, for the Complete page.
 export const SOFTCOPY_SEND_KEY = "ignos_session_softcopy_send";
 
-// Photo Box or Photo Studio, picked on the home screen; it sets the session price.
+// Photo Box, Photo Studio or a service of the booking web, picked on the home screen; it sets the session price.
 const SERVICE_KEY = "ignos_session_service";
 
 export function setSessionService(serviceId: string | undefined) {
   try {
-    sessionStorage.setItem(SERVICE_KEY, serviceId === "photo-studio" ? "photo-studio" : "photo-box");
+    sessionStorage.setItem(SERVICE_KEY, isServiceId(serviceId) ? serviceId : "photo-box");
   } catch {}
 }
 
@@ -122,7 +123,7 @@ export function setSessionService(serviceId: string | undefined) {
 export function getSessionService(): ServiceId | null {
   try {
     const v = sessionStorage.getItem(SERVICE_KEY);
-    return v === "photo-studio" || v === "photo-box" ? v : null;
+    return isServiceId(v) ? v : null;
   } catch {
     return null;
   }

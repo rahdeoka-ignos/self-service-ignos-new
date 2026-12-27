@@ -25,6 +25,7 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { useKioskTheme } from "../../../context/KioskThemeContext";
 import { usePricing } from "../../../context/PricingContext";
+import type { ServicePricing } from "../../../types/pricing";
 import { inDesktopKiosk } from "../../../utils/desktopApp.js";
 import { FALLBACK_STUDIO_NAME } from "../../../utils/studioIdentity";
 
@@ -43,8 +44,10 @@ export function CompletePage() {
   } catch {}
 
   let softcopyCharge = 25000;
+  let services: ServicePricing[] | undefined;
   try {
     const { pricing } = usePricing();
+    services = pricing?.services;
     if (pricing?.session?.softcopyCharge != null) {
       softcopyCharge = pricing.session.softcopyCharge;
     }
@@ -52,12 +55,13 @@ export function CompletePage() {
 
   // ── Data dari state (shared with the Kirim Softcopy step: utils/sessionFinish.ts) ──
   const summary = useMemo(
-    () => buildSessionSummary(location.state, { studioName, softcopyCharge }),
-    [location.state, studioName, softcopyCharge],
+    () => buildSessionSummary(location.state, { studioName, softcopyCharge, services }),
+    [location.state, studioName, softcopyCharge, services],
   );
   const {
     sessionId, makeStory, instagramUsernames, peopleCount, addonsOnly, joinedBonus, coupleMode, totalPrint,
     templates, a4Count, miscAddons, softcopyPriceLabel, customerName, regularPrint, bonusPrint,
+    serviceName, pasfoto,
   } = summary;
 
   // Set by the Kirim Softcopy step: where the link went (or will go).
@@ -346,7 +350,12 @@ export function CompletePage() {
                 }
                 label="Sesi"
               />
-              {addonsOnly ? (
+              {serviceName && <Row label="Layanan" value={serviceName} />}
+              {pasfoto && pasfoto.sheets > 0 && <Row label="Cetak pas foto" value={`${pasfoto.sheets} lembar`} />}
+              {pasfoto && pasfoto.extraSheets > 0 && (
+                <Row label={`Tambahan ${pasfoto.extraSheets} lembar`} value={`+Rp ${pasfoto.extraTotal.toLocaleString("id-ID")}`} />
+              )}
+              {pasfoto ? null : addonsOnly ? (
                 <Row label="Jenis" value="Hanya Add-on" />
               ) : (
               <Row
@@ -356,7 +365,7 @@ export function CompletePage() {
               )}
 
               {/* Sesi hanya add-on (shortcut di Home): tidak ada print reguler. */}
-              {!addonsOnly && (<>
+              {!addonsOnly && !pasfoto && (<>
               <Divider />
 
               {/* ── PRINT ── */}
@@ -442,7 +451,13 @@ export function CompletePage() {
               )}
 
               {/* Sesi hanya add-on: tanpa bonus dan tanpa Story/softcopy. */}
-              {!addonsOnly && (<>
+              {pasfoto && (<>
+              <Divider />
+              <Row label="Softcopy" value="Termasuk paket" />
+              {customerName && <Row label="Nama Customer" value={customerName} />}
+              {softcopySend && <Row label="Softcopy ke WhatsApp" value={softcopySend.phoneMasked} sub={softcopySendLabel} />}
+              </>)}
+              {!addonsOnly && !pasfoto && (<>
               <Divider />
 
               {/* ── BONUS ── */}
@@ -506,7 +521,7 @@ export function CompletePage() {
                 </div>
               )}
               </>)}
-              {!addonsOnly && (<>
+              {!addonsOnly && !pasfoto && (<>
               <Divider />
 
               {/* ── TEMPLATE ── */}

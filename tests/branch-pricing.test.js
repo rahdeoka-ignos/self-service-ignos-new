@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { applyBranchPrices, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates } from "../backend/pricing.js";
+import { applyBranchPrices, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates, keepBookingPrices } from "../backend/pricing.js";
 import { mergeSettings, hashOf } from "../backend/configSync.js";
 
 const base = () => ({
@@ -102,7 +102,7 @@ function loadPricingRoutes({ stored, branch }) {
     readPricing: () => structuredClone(file),
     writePricing: (d) => { file = structuredClone(d); },
     activeBranch: () => branch,
-    applyBranchPrices, withCleanBranchPrices, cleanStudioRates,
+    applyBranchPrices, withCleanBranchPrices, cleanStudioRates, keepBookingPrices,
   };
   const start = source.indexOf("// Prices this computer charges");
   const end = source.indexOf('app.post("/api/pricing/reset"');
@@ -146,6 +146,17 @@ test("/api/pricing gives this computer's branch prices; ?base=1 and saving work 
   // Saving base prices only (an older admin page) keeps the branch prices.
   api.call("PUT /api/pricing", { body: { session: { ...before.session, basePrice: 120000 } } });
   assert.deepEqual(api.file().branchPrices, before.branchPrices);
+});
+
+test("saving in the kiosk admin keeps the booking web's prices", () => {
+  const web = { tabanan: { session: { basePrice: 80000 } } };
+  const api = loadPricingRoutes({ stored: { ...base(), branchPrices: web, bookingPrices: web }, branch: { id: "tabanan", name: "Tabanan", phone: "" } });
+  const admin = api.call("GET /api/pricing", { query: { base: "1" } }).body;
+  const saved = api.call("PUT /api/pricing", { body: { ...admin, bookingPrices: {}, branchPrices: { tabanan: { session: { basePrice: 1, extraPersonPrice: 20000 } } } } });
+  assert.equal(saved.statusCode, 200);
+  assert.deepEqual(saved.body.pricing.branchPrices.tabanan.session, { basePrice: 80000, extraPersonPrice: 20000 });
+  assert.deepEqual(api.file().bookingPrices, web);
+  assert.equal(api.call("GET /api/pricing").body.session.basePrice, 80000);
 });
 
 test("a computer without a branch charges the base prices", () => {

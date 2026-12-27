@@ -50,7 +50,7 @@ import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { printReadyPhoto } from "./backend/printColor.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
-import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, cleanStudioRates } from "./backend/pricing.js";
+import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, keepBookingPrices, cleanStudioRates } from "./backend/pricing.js";
 import { cleanInstagram, createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { presetCatalog } from "./backend/themePresetRequest.js";
@@ -866,15 +866,17 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       // The name is copied so old sales keep their branch even if it is renamed or deleted later.
       branch: sessionBranch?.name || null,
       branchId: sessionBranch?.id || null,
-      // Photo Box or Photo Studio (priced separately in Harga & Paket).
+      // Photo Box or Photo Studio (priced separately in Harga & Paket), or a service of the booking web.
       serviceId: priced.serviceId,
+      // A service of the booking web (Polkadot, Pas Foto, …): its name at the time of the sale.
+      ...(priced.serviceName ? { serviceName: priced.serviceName } : {}),
       peopleCount: priced.addonsOnly ? 0 : Number(peopleCount) || 1,
       // Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih.
       ...(priced.addonsOnly ? { addonsOnly: true } : {}),
       coupleMode: Boolean(coupleMode),
       joinedBonus: Boolean(joinedBonus),
       makeStory: Boolean(makeStory),
-      softcopyType: priced.addonsOnly ? "none" : makeStory ? "story_free" : "paid",
+      softcopyType: priced.softcopyType,
       softcopyCharge: softcopyTotal,
       // Free softcopy (Story): the Instagram accounts that post it, for the owner to check.
       instagramUsernames: makeStory ? cleanInstagram(req.body.instagramUsernames) : [],
@@ -3498,6 +3500,7 @@ const savePricingHandler = (req, res) => {
     const { activeBranch: _ignored, ...body } = req.body || {};
     updated = withCleanBranchPrices({ ...readPricing(), ...body }, { strict: true });
     updated.session = cleanStudioRates(updated.session, { strict: true });
+    updated = keepBookingPrices(updated, readPricing());
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
   }
@@ -3513,8 +3516,9 @@ app.put("/api/pricing", savePricingHandler);
 app.post("/api/pricing", savePricingHandler);
 
 app.post("/api/pricing/reset", (req, res) => {
-  writePricing(DEFAULT_PRICING);
-  res.json({ success: true, pricing: DEFAULT_PRICING });
+  const pricing = keepBookingPrices(DEFAULT_PRICING, readPricing());
+  writePricing(pricing);
+  res.json({ success: true, pricing });
 });
 
 // ── STUDIO BRANDING & WHITELABEL API ──────────────────────────
