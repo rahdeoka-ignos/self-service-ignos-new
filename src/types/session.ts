@@ -1,3 +1,5 @@
+import type { SessionPayment, WebBooking } from "./booking";
+
 export interface SessionItemBreakdown {
   name: string;
   qty: number;
@@ -41,6 +43,9 @@ export interface SessionRecord {
   basePrice: number;
   totalAddonsPrice: number;
   totalPrice: number;
+  /** Booking of the booking web, and the payment staff took for this session on the kiosk. */
+  booking?: WebBooking | null;
+  payment?: SessionPayment;
   driveFolderName?: string;
   driveWebViewLink?: string;
 }

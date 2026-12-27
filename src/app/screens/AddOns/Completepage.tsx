@@ -7,6 +7,7 @@ import { clearSessionData, SOFTCOPY_SEND_KEY } from "../../../utils/sessionTrack
 import { buildSessionSummary, cachedDriveResult, finishSession, LAYOUT_LABELS, type DriveResult } from "../../../utils/sessionFinish";
 import { useLocation, useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
+import { SessionBillCard } from "../../components/SessionBillCard";
 import {
   MapPin,
   ArrowRight,
@@ -61,7 +62,7 @@ export function CompletePage() {
   const {
     sessionId, makeStory, instagramUsernames, peopleCount, addonsOnly, joinedBonus, coupleMode, totalPrint,
     templates, a4Count, miscAddons, softcopyPriceLabel, customerName, regularPrint, bonusPrint,
-    serviceName, pasfoto,
+    serviceName, pasfoto, booking,
   } = summary;
 
   // Set by the Kirim Softcopy step: where the link went (or will go).
@@ -200,11 +201,16 @@ export function CompletePage() {
               Sesi Selesai! 🎉
             </h1>
             <p className="text-lg text-gray-600 font-medium max-w-xl mx-auto">
-              {addonsOnly
+              {booking
+                ? "Scan QR Code untuk mengunduh softcopy fotomu."
+                : addonsOnly
                 ? "Tunjukkan struk ke kasir untuk transaksi."
                 : "Scan QR Code untuk mengunduh softcopy foto, dan tunjukkan struk ke kasir untuk transaksi."}
             </p>
           </div>
+
+          {/* Tagihan dari web booking: baru ada setelah sesinya tersimpan. */}
+          {!driveLoading && !completionError && <SessionBillCard sessionId={sessionId} customerName={customerName} />}
 
           {/* ── DUA KOLOM SEIMBANG: SOFTCOPY & STRUK KASIR ── */}
           <div className={addonsOnly ? "mx-auto max-w-xl mb-12" : "grid grid-cols-1 lg:grid-cols-2 gap-8 items-start mb-12"}>

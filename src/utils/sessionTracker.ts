@@ -1,5 +1,6 @@
 import type { ServiceId } from "./sessionRates";
 import { isServiceId } from "./sessionRates";
+import type { WebBooking } from "../types/booking";
 import { ARRANGE_TOUR_DONE_KEY } from "../app/components/arrange-tour/arrangeTourSteps.js";
 const RAW_PHOTOS_KEY = "ignos_session_raw_photos";
 const SESSION_ID_KEY = "ignos_session_id";
@@ -59,12 +60,13 @@ export function trackPrintFile(filenameOrUrl: string) {
 // session "hanya add-on" from Home) and when the session started. Both name the customer's folders:
 // Google Drive "IGNOS STUDIO - 14.32 (Dewi)" and Hasil Booth on the print hub "Dewi 14.32".
 const SESSION_CUSTOMER_KEY = "ignos_session_customer";
-export type SessionCustomer = { name: string; startedAt: string };
+/** `booking`: the booking staff picked at import (studios with the booking web). */
+export type SessionCustomer = { name: string; startedAt: string; booking?: WebBooking };
 
 function readSessionCustomer(): SessionCustomer | null {
   try {
     const data = JSON.parse(sessionStorage.getItem(SESSION_CUSTOMER_KEY) || "null");
-    return data && typeof data.startedAt === "string" ? { name: String(data.name || ""), startedAt: data.startedAt } : null;
+    return data && typeof data.startedAt === "string" ? { name: String(data.name || ""), startedAt: data.startedAt, ...(data.booking ? { booking: data.booking } : {}) } : null;
   } catch {
     return null;
   }
@@ -89,13 +91,15 @@ export async function startSessionCustomer(fetchImpl: typeof fetch = fetch): Pro
   if (existing) return existing;
   const startedAt = new Date().toISOString();
   let name = "";
+  let booking: WebBooking | undefined;
   try {
     const res = await fetchImpl("http://localhost:5000/api/current-customer");
     const data = await res.json();
     name = typeof data?.name === "string" ? data.name.trim() : "";
+    booking = data?.booking || undefined;
   } catch {}
   // Another caller may have started the session while we waited.
-  return readSessionCustomer() || storeSessionCustomer({ name, startedAt });
+  return readSessionCustomer() || storeSessionCustomer({ name, startedAt, ...(booking ? { booking } : {}) });
 }
 
 /** "&customer=Dewi&sessionAt=…" for /api/save-print: the hub files the print in this customer's folder. */

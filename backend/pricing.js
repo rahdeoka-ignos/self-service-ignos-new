@@ -90,7 +90,8 @@ export function findService(pricing, serviceId) {
   return (Array.isArray(pricing?.services) ? pricing.services : []).find((s) => s.id === serviceId) || null;
 }
 
-export function priceKioskSession(body, pricing, freeEvent = false) {
+/** `booking`: today's booking of this customer from the booking web (backend/webBooking.js); its price replaces the session price. */
+export function priceKioskSession(body, pricing, freeEvent = false, booking = null) {
   // Sesi "hanya add-on" (shortcut Add-ons di Home): tanpa sesi foto, jadi tanpa harga sesi dasar.
   const addonsOnly = body.addonsOnly === true;
   const count = addonsOnly ? 0 : nonNegative(body.peopleCount, 1);
@@ -114,22 +115,25 @@ export function priceKioskSession(body, pricing, freeEvent = false) {
     return { ...item, price: nonNegative(price), qty };
   });
   const service = addonsOnly ? null : findService(pricing, body.serviceId);
-  const pasfoto = service?.kind === "pasfoto";
+  if (addonsOnly || freeEvent) booking = null;
+  const pasfoto = (booking ?? service)?.kind === "pasfoto";
   const serviceId = service ? service.id : serviceOf(body.serviceId);
   const rates = service || sessionRates(pricing.session, serviceId);
   // Printed Pas Foto sheets above the ones in the package are sold as an add-on line.
-  const sheets = pasfoto && service.sheets > 0 ? nonNegative(body.pasfotoSheets) : 0;
+  const includedSheets = (booking ?? service)?.sheets ?? 0;
+  const sheets = pasfoto && includedSheets > 0 ? nonNegative(body.pasfotoSheets) : 0;
   if (!Number.isInteger(sheets) || sheets > 1000) throw new Error("Jumlah cetak tidak valid.");
-  if (sheets > (service?.sheets ?? 0) && !freeEvent) {
-    miscAddons.push({ name: "Tambahan lembar pas foto", qty: sheets - service.sheets, price: service.sheetPrice, kind: "pasfoto" });
+  if (sheets > includedSheets && !freeEvent) {
+    miscAddons.push({ name: "Tambahan lembar pas foto", qty: sheets - includedSheets, price: (booking?.sheetPrice || service?.sheetPrice) ?? 0, kind: "pasfoto" });
   }
-  const basePrice = freeEvent || addonsOnly ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
+  const walkInPrice = freeEvent || addonsOnly ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
+  const basePrice = booking ? booking.total + Math.max(0, count - booking.counted) * booking.personPrice : walkInPrice;
   const addonsTotal = miscAddons.reduce((sum, a) => sum + a.qty * a.price, 0);
   const a4Total = a4Count * nonNegative(pricing.prints.printA4Price, 20000);
   // Sesi hanya add-on tidak menawarkan softcopy; paket Pas Foto sudah termasuk softcopy.
   const softcopyTotal = body.makeStory !== false || freeEvent || addonsOnly || pasfoto ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
   const softcopyType = addonsOnly ? "none" : pasfoto ? "included" : body.makeStory !== false ? "story_free" : "paid";
-  return { miscAddons, serviceId, serviceName: service?.name ?? null, softcopyType, addonsOnly, peopleCount: count, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
+  return { miscAddons, serviceId, serviceName: service?.name ?? null, softcopyType, addonsOnly, peopleCount: count, basePrice, walkInPrice, pasfotoSheets: sheets, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
 }
 
 /** Orang yang difoto di satu sesi; sesi hanya add-on tidak menghitung orang. */

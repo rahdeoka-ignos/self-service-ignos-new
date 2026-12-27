@@ -19,6 +19,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
+import { useWebCashier, WebCashierNote } from "../components/WebCashierNote";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { AdminReceiptPreviewModal } from "../components/AdminReceiptPreviewModal";
 import { useBranding } from "../../context/BrandingContext";
@@ -62,6 +63,7 @@ function getInitials(name: string): string {
 
 export function AdminDashboardPage() {
   usePageTitle("Dashboard Operasional");
+  const webCashier = useWebCashier();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();
 
@@ -170,7 +172,7 @@ export function AdminDashboardPage() {
     }
     text += `🎁 Softcopy: ${summary.softcopy.storyFree} Story Gratis | ${summary.softcopy.paid} Bayar (+${formatRupiah(summary.softcopy.paidRevenue)})\n`;
     text += `------------------------------------\n`;
-    text += `💰 *TOTAL OMSET: ${formatRupiah(summary.totalOmset)}*\n`;
+    text += `💰 *${webCashier ? "NILAI SESI KIOSK" : "TOTAL OMSET"}: ${formatRupiah(summary.totalOmset)}*\n`;
     text += `------------------------------------\n\n`;
 
     text += `*Rincian Sesi Hari Ini:*\n`;
@@ -249,7 +251,7 @@ export function AdminDashboardPage() {
       pdf.line(margin, y, W - margin, y);
       y += 6;
 
-      drawRow("TOTAL OMSET:", formatRupiah(data.summary.totalOmset), true);
+      drawRow(webCashier ? "NILAI SESI KIOSK:" : "TOTAL OMSET:", formatRupiah(data.summary.totalOmset), true);
       y += 4;
       pdf.line(margin, y, W - margin, y);
       y += 6;
@@ -496,6 +498,8 @@ export function AdminDashboardPage() {
           </div>
         </div>
 
+        <WebCashierNote webCashier={webCashier}>Omzet studio dihitung dari nota Kasir web. Angka di bawah hanya nilai sesi di komputer ini.</WebCashierNote>
+
         <section aria-labelledby="overview-heading">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 id="overview-heading" className="text-[16px] font-medium">Ringkasan studio</h2>
@@ -503,7 +507,7 @@ export function AdminDashboardPage() {
           </div>
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4 xl:grid-rows-2">
             <article className="flex min-h-[294px] min-w-0 flex-col justify-between rounded-2xl bg-[#c0d0e7] p-6 text-[#111b23] sm:col-span-2 xl:row-span-2">
-              <div className="flex items-center justify-between gap-3"><span className="text-[13px] font-medium">Total omset</span><span className="flex size-9 items-center justify-center rounded-full border border-[#111b23]/20"><Wallet size={18} strokeWidth={1.8} /></span></div>
+              <div className="flex items-center justify-between gap-3"><span className="text-[13px] font-medium">{webCashier ? "Nilai sesi kiosk" : "Total omset"}</span><span className="flex size-9 items-center justify-center rounded-full border border-[#111b23]/20"><Wallet size={18} strokeWidth={1.8} /></span></div>
               <div className="my-6"><p className="break-words text-[36px] font-normal leading-tight tracking-[-2px] 2xl:text-[40px]">{formatRupiah(data?.summary.totalOmset ?? 0)}</p><p className="mt-2 text-[13px] text-[#273342]">Seluruh paket, cetak foto & add-ons</p></div>
               <div className="grid grid-cols-2 gap-4  border-[#111b23]/20 pt-4"><div><p className="text-[12px] text-[#273342]">Pembayaran tunai</p><p className="mt-1 text-[15px] font-medium">{formatRupiah(data?.summary.paymentSummary?.cash ?? 0)}</p></div><div><p className="text-[12px] text-[#273342]">Pembayaran QRIS</p><p className="mt-1 text-[15px] font-medium">{formatRupiah(data?.summary.paymentSummary?.qris ?? 0)}</p></div></div>
             </article>

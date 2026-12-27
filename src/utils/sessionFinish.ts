@@ -7,6 +7,7 @@ import { sizeLabel } from "./pasfotoSheet.js";
 import { apiFetch as fetch } from "./api";
 import { findService } from "./sessionRates";
 import type { ServicePricing } from "../types/pricing";
+import type { WebBooking } from "../types/booking";
 import {
   getSessionRawPhotos,
   getSessionId,
@@ -45,6 +46,8 @@ export interface SessionSummary {
   miscAddons: MiscAddon[];
   extraCharge: number;
   softcopyPriceLabel: string;
+  /** Booking of the booking web this session belongs to; its paid receipt replaces the struk of this step. */
+  booking?: WebBooking;
   /** Masked WhatsApp number the softcopy goes to, when the customer gave one. */
   phoneMasked?: string;
 }
@@ -78,9 +81,10 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge, se
   const addonsOnly = s.addonsOnly === true;
   const serviceId: string = getSessionService() ?? s.serviceId ?? "photo-box";
   const service = addonsOnly ? undefined : findService(services, serviceId);
+  const booking = addonsOnly ? undefined : getSessionCustomer().booking;
   const sheets = Number(s.pasfotoSheets) || 0;
-  const extraSheets = Math.max(0, sheets - (service?.sheets ?? 0));
-  const pasfoto = service?.kind === "pasfoto" ? { sheets, extraSheets, extraTotal: extraSheets * (service.sheetPrice ?? 0),
+  const extraSheets = Math.max(0, sheets - (booking?.sheets ?? service?.sheets ?? 0));
+  const pasfoto = service?.kind === "pasfoto" ? { sheets, extraSheets, extraTotal: extraSheets * (booking?.sheetPrice || service.sheetPrice || 0),
     prints: Object.entries((s.pasfotoPrints ?? {}) as Record<string, number>).map(([size, count]) => ({ label: sizeLabel(size), count })) } : undefined;
   // Sesi hanya add-on tidak menawarkan Story/softcopy: tidak ada biaya softcopy.
   const makeStory: boolean = addonsOnly ? false : s.makeStory ?? false;
@@ -118,13 +122,14 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge, se
     // Shown to the customer and on the PDF receipt: the softcopy price set in admin (Harga & Paket),
     // or the amount actually charged in the earlier step.
     softcopyPriceLabel: "+Rp " + Number(s.extraCharge || softcopyCharge).toLocaleString("id-ID"),
+    booking,
     phoneMasked: s.customerPhone ? maskPhone(s.customerPhone) : undefined,
   };
 }
 
 /** PDF receipt sent to the receipt printer (and later uploaded with the session). Once per session. */
 export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
-  if (sessionStorage.getItem(RECEIPT_DONE_KEY) || sessionStorage.getItem(DRIVE_LINK_KEY)) return;
+  if (sum.booking || sessionStorage.getItem(RECEIPT_DONE_KEY) || sessionStorage.getItem(DRIVE_LINK_KEY)) return;
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
@@ -333,6 +338,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
       sessionId: sum.sessionId,
       serviceId: sum.serviceId,
       ...(sum.pasfoto ? { pasfotoSheets: sum.pasfoto.sheets } : {}),
+      ...(sum.booking ? { bookingId: sum.booking.id } : {}),
       customerName: sum.customerName,
       sessionStartedAt: getSessionCustomer().startedAt,
       rawPhotos,

@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Loader2, X } from "lucide-react";
+import { useBranding } from "../../context/BrandingContext";
+import { inDesktopKiosk } from "../../utils/desktopApp.js";
+import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah } from "../../utils/sessionBill";
+import type { BillAnswer, BillItem, OpenBill, PayMethod } from "../../types/booking";
+
+interface Props {
+  sessionId: string;
+  customerName: string;
+  customerPhone?: string;
+  /** On the customer screen a staff PIN opens the dialog; in the admin the staff is already known. */
+  askPin: boolean;
+  onClose: () => void;
+  /** After every change: another booking, or paid. */
+  onChange: (answer: BillAnswer) => void;
+}
+
+const button = "h-12 rounded-[10px] px-4 text-[15px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171717]";
+const primary = `${button} bg-[#171717] text-white hover:bg-[#333]`;
+const secondary = `${button} border border-[#d4d4d4] bg-white text-[#171717] hover:bg-[#f5f5f5]`;
+const field = "h-12 w-full rounded-[10px] border border-[#d4d4d4] bg-white px-3 text-[16px] text-[#171717] outline-none focus:border-[#171717]";
+
+function Line({ label, value, strong }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
+  return (
+    <div className={`flex items-baseline justify-between gap-4 py-1.5 ${strong ? "text-[18px] font-semibold text-[#171717]" : "text-[15px] text-[#525252]"}`}>
+      <span className="min-w-0 break-words">{label}</span>
+      <span className="shrink-0 tabular-nums">{value}</span>
+    </div>
+  );
+}
+const itemLine = (i: BillItem, key: string) => <Line key={key} label={i.qty > 1 ? `${i.name} × ${i.qty}` : i.name} value={rupiah(i.qty * i.price)} />;
+
+/** Cash notes that make sense for this amount: exact, and the next round ones. */
+function cashChoices(due: number): number[] {
+  const up = [10000, 50000, 100000].map((step) => Math.ceil(due / step) * step);
+  return Array.from(new Set([due, ...up])).slice(0, 4);
+}
+
+/** Staff takes the payment of one session: PIN, booking and bill, then the printed receipt (backend/webBooking.js). */
+export function SessionPayDialog({ sessionId, customerName, customerPhone, askPin, onClose, onChange }: Props) {
+  const { effectiveBranding } = useBranding();
+  const [open, setOpen] = useState<OpenBill | null>(null);
+  const [pin, setPin] = useState("");
+  const [method, setMethod] = useState<PayMethod>("cash");
+  const [received, setReceived] = useState("");
+  const [phone, setPhone] = useState(customerPhone || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [waLink, setWaLink] = useState<string | null>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+
+  const run = useCallback(async (job: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try { await job(); } catch (err) { setError(err instanceof Error ? err.message : "Gagal. Coba lagi."); } finally { setBusy(false); }
+  }, []);
+
+  const openBill = useCallback((withPin?: string) => run(async () => {
+    setPin("");
+    setOpen(await billRequest<OpenBill>(sessionId, "open", { pin: withPin }));
+  }), [run, sessionId]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!askPin && !started.current) { started.current = true; void openBill(); }
+  }, [askPin, openBill]);
+  useEffect(() => { (dialog.current?.querySelector<HTMLElement>("input") ?? dialog.current)?.focus(); }, [open === null]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [busy, onClose]);
+
+  const update = (answer: BillAnswer & { blocked?: string | null }) => {
+    setOpen((o) => (o ? { ...o, ...answer, blocked: answer.blocked ?? null } : o));
+    onChange(answer);
+  };
+  const print = async (answer: BillAnswer) => {
+    if (!answer.payment) return;
+    try {
+      const printed = await printPaidReceipt(paidReceipt(answer.bill, answer.payment, { name: customerName, phone: customerPhone }, effectiveBranding), askPin);
+      setNotice(printed ? "Struk dikirim ke printer." : "Printer struk belum diatur. Kirim struknya lewat WhatsApp.");
+    } catch (err) {
+      setError(`Struk belum tercetak. ${err instanceof Error ? err.message : ""}`.trim());
+    }
+  };
+
+  const bill = open?.bill;
+  const payment = open?.payment;
+  const got = Number(received.replace(/\D/g, "")) || 0;
+  const short = method === "cash" && received !== "" && !!bill && got < bill.due;
+
+  const pickBooking = (id: string) => run(async () => {
+    setReceived("");
+    update(await billRequest<BillAnswer & { blocked: string | null }>(sessionId, "booking", { ticket: open!.ticket, booking: id ? Number(id) : null }));
+  });
+  const pay = () => run(async () => {
+    const answer = await billRequest<BillAnswer>(sessionId, "pay", { ticket: open!.ticket, method, due: bill!.due, received: method === "cash" ? got || bill!.due : null });
+    update(answer);
+    await print(answer);
+  });
+  const sendWhatsApp = () => run(async () => {
+    const answer = await billRequest<BillAnswer & { waUrl?: string; phoneMasked: string }>(sessionId, "whatsapp", { ticket: open!.ticket, phone });
+    if (!answer.waUrl) return setNotice(`Struk terkirim ke WhatsApp ${answer.phoneMasked}.`);
+    const opened = window.open(answer.waUrl, "_blank");
+    if (!opened && !inDesktopKiosk()) setWaLink(answer.waUrl);
+    else setNotice(`WhatsApp dibuka untuk ${answer.phoneMasked}. Tekan kirim di sana.`);
+  });
+
+  // On the body: the kiosk cards are transformed, and a fixed child would stay inside them.
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4 font-['Inter',sans-serif]">
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pay-title" className="max-h-[92dvh] w-full max-w-[460px] overflow-y-auto rounded-[16px] bg-white p-6 outline-none text-left text-[#171717] shadow-xl">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <h2 id="pay-title" className="text-[20px] font-semibold leading-tight">{payment ? "Sudah dibayar" : "Terima pembayaran"}</h2>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Tutup" className="-m-2 flex size-11 items-center justify-center rounded-full hover:bg-[#f5f5f5] cursor-pointer disabled:opacity-40"><X size={20} /></button>
+        </div>
+
+        {!open && askPin && (
+          <form onSubmit={(e) => { e.preventDefault(); if (pin.length >= 4) void openBill(pin); }}>
+            <label htmlFor="pay-pin" className="mb-1.5 block text-[14px] font-medium">PIN staf</label>
+            <input id="pay-pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} disabled={busy} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} className={`${field} text-center tracking-[0.4em]`} />
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9", "Hapus", "0", "Buka"].map((k) => (
+                <button key={k} type={k === "Buka" ? "submit" : "button"} disabled={busy || (k === "Buka" && pin.length < 4)} className={k === "Buka" ? primary : secondary}
+                  onClick={k === "Buka" ? undefined : () => setPin((p) => (k === "Hapus" ? p.slice(0, -1) : (p + k).slice(0, 8)))}>{k}</button>
+              ))}
+            </div>
+          </form>
+        )}
+        {!open && !askPin && !error && <p className="flex items-center gap-2 py-6 text-[15px] text-[#525252]"><Loader2 size={18} className="animate-spin" />Membuka tagihan…</p>}
+
+        {open && bill && (
+          <>
+            {!payment && (open.bookings.length > 0 || bill.booking) && (
+              <div className="mb-3">
+                <label htmlFor="pay-booking" className="mb-1.5 block text-[14px] font-medium">Booking</label>
+                <select id="pay-booking" value={bill.booking?.id ?? ""} disabled={busy} onChange={(e) => void pickBooking(e.target.value)} className={field}>
+                  <option value="">Tanpa booking</option>
+                  {bill.booking && !open.bookings.some((b) => b.id === bill.booking!.id) && <option value={bill.booking.id}>{bill.booking.time} · {bill.booking.name} · {bill.booking.product}</option>}
+                  {open.bookings.map((b) => <option key={b.id} value={b.id}>{b.time} · {b.name} · {b.product}</option>)}
+                </select>
+              </div>
+            )}
+            <div className="border-y border-[#e5e5e5] py-2">
+              {bill.items.map((i, n) => itemLine(i, `i${n}`))}
+              {bill.extras.map((i, n) => itemLine(i, `e${n}`))}
+              <Line label="Total" value={rupiah(bill.total)} />
+              {bill.paid > 0 && <Line label="Sudah dibayar" value={`−${rupiah(bill.paid)}`} />}
+              {payment ? <Line strong label={payment.method ? `Dibayar ${PAY_LABELS[payment.method]}` : "Lunas saat booking"} value={rupiah(payment.amount)} /> : <Line strong label="Sisa bayar" value={rupiah(bill.due)} />}
+              {payment && payment.change > 0 && <Line label="Kembalian" value={rupiah(payment.change)} />}
+            </div>
+
+            {!payment && (
+              <>
+                {!open.online && <p className="mt-3 text-[14px] text-[#92400e]">Web booking sedang tidak terjangkau. Angkanya dari data terakhir, notanya terkirim begitu tersambung lagi.</p>}
+                {bill.booking?.notes.map((n) => <p key={n} className="mt-3 text-[14px] text-[#92400e]">{n}</p>)}
+                {open.blocked ? <p role="alert" className="mt-3 rounded-[10px] bg-[#fef2f2] p-3 text-[14px] text-[#991b1b]">{open.blocked}</p> : (
+                  <>
+                    {bill.due > 0 && (
+                      <fieldset className="mt-4" disabled={busy}>
+                        <legend className="mb-1.5 text-[14px] font-medium">Dibayar pakai</legend>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(Object.keys(PAY_LABELS) as PayMethod[]).map((m) => <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)} className={method === m ? primary : secondary}>{PAY_LABELS[m]}</button>)}
+                        </div>
+                        {method === "cash" && (
+                          <div className="mt-3">
+                            <label htmlFor="pay-received" className="mb-1.5 block text-[14px] font-medium">Uang diterima</label>
+                            <input id="pay-received" inputMode="numeric" autoComplete="off" placeholder={bill.due.toLocaleString("id-ID")} value={received} onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, "").slice(0, 9)); setReceived(n ? n.toLocaleString("id-ID") : ""); }} className={field} />
+                            <div className="mt-2 flex flex-wrap gap-2">{cashChoices(bill.due).map((n) => <button key={n} type="button" onClick={() => setReceived(n.toLocaleString("id-ID"))} className="h-11 rounded-[10px] border border-[#d4d4d4] px-3 text-[14px] tabular-nums hover:bg-[#f5f5f5] cursor-pointer">{n === bill.due ? "Uang pas" : n.toLocaleString("id-ID")}</button>)}</div>
+                            {received !== "" && <Line label={short ? "Masih kurang" : "Kembalian"} value={rupiah(Math.abs(got - bill.due))} />}
+                          </div>
+                        )}
+                        {method !== "cash" && <p className="mt-3 text-[14px] text-[#525252]">Cek dulu uangnya sudah masuk.</p>}
+                      </fieldset>
+                    )}
+                    <button type="button" onClick={() => void pay()} disabled={busy || short || (bill.due === 0 && !bill.booking)} className={`${primary} mt-4 w-full`}>{busy ? "Menyimpan…" : bill.due > 0 ? `Terima ${rupiah(bill.due)}` : "Buat struk"}</button>
+                  </>
+                )}
+              </>
+            )}
+
+            {payment && (
+              <div className="mt-3 space-y-3">
+                {payment.status === "refused" && <p role="alert" className="rounded-[10px] bg-[#fef2f2] p-3 text-[14px] text-[#991b1b]">Nota belum masuk web. {payment.error}</p>}
+                {payment.status === "pending" && <p className="text-[14px] text-[#92400e]">Nota menunggu internet dan terkirim sendiri.</p>}
+                <div className="flex gap-2">
+                  <input aria-label="Nomor WhatsApp pelanggan" type="tel" autoComplete="off" placeholder="Nomor WhatsApp" value={phone} onChange={(e) => setPhone(e.target.value)} className={`${field} min-w-0 flex-1`} />
+                  <button type="button" onClick={() => void sendWhatsApp()} disabled={busy || phone.replace(/\D/g, "").length < 9} className={`${secondary} shrink-0`}>Kirim struk</button>
+                </div>
+                {waLink && <a href={waLink} target="_blank" rel="noreferrer" onClick={() => setWaLink(null)} className="block text-[15px] font-medium underline">Buka WhatsApp</a>}
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => void run(() => print(open))} disabled={busy} className={secondary}>Cetak lagi</button>
+                  <button type="button" onClick={onClose} disabled={busy} className={primary}>Selesai</button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {notice && <p role="status" className="mt-3 text-[14px] text-[#166534]">{notice}</p>}
+        {error && <p role="alert" className="mt-3 text-[14px] text-[#b91c1c]">{error}</p>}
+        {error && !open && !askPin && <button type="button" onClick={() => void openBill()} className={`${secondary} mt-3 w-full`}>Coba lagi</button>}
+      </div>
+    </div>,
+    document.body,
+  );
+}

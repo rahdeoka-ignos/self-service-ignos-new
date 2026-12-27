@@ -221,8 +221,8 @@ test("server and kiosk use the import name everywhere, never the Instagram usern
   const server = read("server.js");
   // Both imports (camera and manual upload) require the name and store it with the gallery.
   assert.equal((server.match(/requireCustomerName\(/g) || []).length, 2);
-  assert.match(server, /currentCustomer\.set\(customerName, \{ source: "camera" \}\)/);
-  assert.match(server, /currentCustomer\.set\(customerName, \{ source: "upload" \}\)/);
+  assert.match(server, /currentCustomer\.set\(customerName, \{ source: "camera", booking \}\)/);
+  assert.match(server, /currentCustomer\.set\(customerName, \{ source: "upload", booking \}\)/);
   assert.match(server, /currentCustomer\.set\(batch\.customerName \|\| ""/);
   assert.match(server, /app\.get\("\/api\/current-customer"/);
   assert.match(server, /boothResults\.save\(req\.file\.path, \{ booth: kiosk, productType, customer \}\)/);

@@ -137,7 +137,9 @@ export function PeopleCount() {
   const { pricing } = usePricing();
   // A service of the booking web has its own limit; ordering prints (disableModal) is not bound by it.
   const service = disableModal ? undefined : findService(pricing.services, serviceId);
-  const maxCount = service?.maxPeople ?? (serviceId === "photo-studio" ? 15 : 8);
+  // A booked customer (Home) starts with the people of the booking.
+  const booked: { people: number; maxPeople: number } | undefined = disableModal ? undefined : location.state?.booked;
+  const maxCount = booked?.maxPeople ?? service?.maxPeople ?? (serviceId === "photo-studio" ? 15 : 8);
   const returnState = location.state?.returnState;
 
   // The service picked on the home screen prices the session. The 4R/A4
@@ -148,7 +150,7 @@ export function PeopleCount() {
     if (!disableModal) void startSessionCustomer();
   }, [disableModal, location.state?.serviceId]);
 
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState(booked?.people ?? 1);
   const [showModal, setShowModal] = useState(false);
   const minCount = 1;
 

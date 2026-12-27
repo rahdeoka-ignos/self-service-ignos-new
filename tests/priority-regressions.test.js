@@ -336,7 +336,7 @@ for (const standalone of [true, false]) test(`kiosk endpoint (${standalone ? "ce
     createSessionFolder: async () => { throw new Error("Mock offline"); },
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
     console: { log() {}, error() {} }, uploadProgress: null, preparingFolders: new Set(), sessionFolderName, printsOnItsOwn: () => standalone,
-    activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram, parseSessionStart,
+    activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram, parseSessionStart, webBooking: { connected: () => false, find: () => null },
     driveCloud: () => ({ settings: { contents: "all" } }), filesToUpload,
   };
   vm.runInNewContext(source.slice(source.indexOf('app.post("/api/upload-session-gdrive"'), source.indexOf("async function generateThumbnail")), ctx);

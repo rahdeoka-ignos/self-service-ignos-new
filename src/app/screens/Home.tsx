@@ -22,6 +22,8 @@ import { findService } from "../../utils/sessionRates";
 import { extraHomeServices, homeGrid } from "../../utils/homeServices";
 import { startPasFoto } from "../../utils/startPasFoto";
 import type { ServicePricing } from "../../types/pricing";
+import type { WebBooking } from "../../types/booking";
+import { bookedServiceId } from "../../utils/sessionBill";
 
 export function Home() {
   const navigate = useNavigate();
@@ -33,20 +35,27 @@ export function Home() {
   // Pas Foto without printing goes straight to the receipt, so a wrong tap is caught first.
   const [confirmService, setConfirmService] = useState<ServicePricing | null>(null);
 
-  const selectService = (serviceId: string) => {
+  // The booking staff picked when importing these photos: any card starts what was booked.
+  const [booking, setBooking] = useState<WebBooking | null>(null);
+
+  const selectService = (tapped: string) => {
+    const serviceId = booking ? bookedServiceId(booking, pricing.services, tapped) : tapped;
     const service = findService(pricing.services, serviceId);
-    if (service?.kind !== "pasfoto") navigate("/people-count", { state: { serviceId } });
+    if (service?.kind !== "pasfoto") navigate("/people-count", { state: { serviceId, ...(booking ? { booked: { people: booking.people, maxPeople: booking.maxPeople } } : {}) } });
     else if (service.sheets) void startPasFoto(service, navigate);
     else setConfirmService(service);
   };
 
   useEffect(() => {
     clearSessionData();
-    preloadGallery(200);
-    const interval = setInterval(() => {
+    let alive = true;
+    const look = () => {
       preloadGallery(200);
-    }, 5000);
-    return () => clearInterval(interval);
+      fetch("http://localhost:5000/api/current-customer").then((r) => r.json()).then((c) => { if (alive) setBooking(c?.booking ?? null); }).catch(() => {});
+    };
+    look();
+    const interval = setInterval(look, 5000);
+    return () => { alive = false; clearInterval(interval); };
   }, []);
 
   const services = [
@@ -119,11 +128,17 @@ export function Home() {
 
       )}
 
+      {booking && (
+        <p role="status" className="pointer-events-none fixed bottom-4 left-1/2 z-30 max-w-[90vw] -translate-x-1/2 truncate rounded-full bg-white px-5 py-2 text-base font-bold text-black shadow-[0_2px_12px_rgba(0,0,0,0.18)]">
+          Booking {booking.name} · {booking.product} · {booking.time}
+        </p>
+      )}
+
       {confirmService && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-6" role="dialog" aria-modal="true" aria-labelledby="confirm-service">
           <div data-kiosk-ui="dialog" className="bg-white p-10 rounded-xl border-4 border-black max-w-xl w-full text-center">
             <h2 id="confirm-service" className="text-3xl font-bold mb-3">{confirmService.name}</h2>
-            <p className="text-3xl font-bold mb-3">{formatPrice(confirmService.basePrice)}</p>
+            <p className="text-3xl font-bold mb-3">{formatPrice(booking ? booking.total : confirmService.basePrice)}</p>
             <p className="text-xl opacity-70 mb-8">Semua foto di sesi ini dikirim sebagai softcopy, lalu struknya dicetak.</p>
             <div className="flex gap-4">
               <BrutalistButton className="w-full" variant="outline" onClick={() => setConfirmService(null)}>Kembali</BrutalistButton>

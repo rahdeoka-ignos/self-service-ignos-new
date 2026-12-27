@@ -3,6 +3,8 @@ import { AdminPinModal } from "./AdminPinModal";
 import { apiFetch as fetch } from "../../utils/api";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { CameraPhotoGrid, CAMERA_API, type GridPhoto } from "./CameraPhotoGrid";
+import type { WebBooking } from "../../types/booking";
+import { rupiah } from "../../utils/sessionBill";
 import {
   Camera,
   FolderOpen,
@@ -221,6 +223,31 @@ function AuthenticatedCameraImportModal({
   const [nameTouched, setNameTouched] = useState(false);
   const nameReady = customerName.trim().length > 0;
 
+  // Studios with the booking web: whose booking these photos are (its price and deposit come along).
+  const [bookings, setBookings] = useState<WebBooking[]>([]);
+  const [bookingId, setBookingId] = useState<number | null>(null);
+  const booking = bookings.find((b) => b.id === bookingId) || null;
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`${API}/api/web-bookings?fresh=1`);
+        const data = await res.json();
+        if (alive && res.ok && data.success) setBookings(data.connected ? data.bookings : []);
+      } catch { /* the list stays as it was */ }
+    };
+    void load();
+    const timer = setInterval(load, 30_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [isOpen]);
+  const pickBooking = (id: number | null) => {
+    const next = bookings.find((b) => b.id === id) || null;
+    // The name follows the booking unless the staff typed another one.
+    if (!customerName.trim() || customerName === booking?.name.slice(0, 40)) setCustomerName(next ? next.name.slice(0, 40) : "");
+    setBookingId(id);
+  };
+
   // Upload & Progress state
   const [importing, setImporting] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number>(0);
@@ -414,6 +441,7 @@ function AuthenticatedCameraImportModal({
       const formData = new FormData();
       formData.append("clearExistingPhotos", String(clearExisting));
       formData.append("customerName", customerName.trim());
+      if (booking) formData.append("booking", String(booking.id));
       if (target) {
         formData.append("target", target.id);
         if (force) formData.append("force", "true");
@@ -467,6 +495,7 @@ function AuthenticatedCameraImportModal({
               customerName: res.customerName || customerName.trim(),
             });
             setCustomerName("");
+            setBookingId(null);
             setNameTouched(false);
             setDraggedFiles([]);
             setFilePreviews([]);
@@ -518,6 +547,7 @@ function AuthenticatedCameraImportModal({
           scanId: scanResult.scanId, ids: selectedPhotos.map((f) => f.id),
           clearExistingPhotos: clearExisting,
           customerName: customerName.trim(),
+          ...(booking ? { booking: booking.id } : {}),
           ...(target ? { target: target.id, force } : {}),
         }),
       });
@@ -569,6 +599,7 @@ function AuthenticatedCameraImportModal({
           customerName: data.customerName || customerName.trim(),
         });
         setCustomerName("");
+        setBookingId(null);
         setNameTouched(false);
       } else {
         setStatusMessage({
@@ -1105,6 +1136,29 @@ function AuthenticatedCameraImportModal({
                   </>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Booking hari ini dari web booking studio; kosong kalau studionya tidak memakainya */}
+          {bookings.length > 0 && (
+            <div className="p-3 rounded-[9px] border bg-[#fafafa] border-[#e8e8e8]">
+              <label htmlFor="import-booking" className="block text-[13px] font-medium text-[#171717]">Booking hari ini</label>
+              <select
+                id="import-booking"
+                value={booking?.id ?? ""}
+                disabled={importing}
+                onChange={(e) => pickBooking(Number(e.target.value) || null)}
+                className="mt-2 w-full px-3 py-2 text-[13px] bg-white border border-[#e5e5e5] rounded-[7px] outline-none focus:border-[#171717] disabled:opacity-50"
+              >
+                <option value="">Tanpa booking</option>
+                {bookings.map((b) => <option key={b.id} value={b.id}>{b.time} · {b.name} · {b.product} · {b.people} orang</option>)}
+              </select>
+              {booking && (
+                <div className="text-[11px] text-[#666] mt-1.5 tabular-nums">
+                  Harga {rupiah(booking.total)} · Dibayar {rupiah(booking.paid)} · Sisa {rupiah(Math.max(0, booking.total - booking.paid))}
+                </div>
+              )}
+              {booking?.notes.map((n) => <div key={n} className="text-[11px] text-[#92400e] mt-1.5">{n}</div>)}
             </div>
           )}
 

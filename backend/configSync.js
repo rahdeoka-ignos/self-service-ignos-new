@@ -10,6 +10,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import { writeJsonAtomic } from "./safety.js";
+import { webBookingLink } from "./webBooking.js";
 
 export const CONFIG_KEYS = ["pricing", "branding", "kiosk_theme", "branches", "softcopy_flow"];
 export const SYNC_EVERY_MS = 60_000;
@@ -140,6 +141,12 @@ export function compareVersions(a, b) {
  * onDrive(drive, api): the panel's Google Drive block (backend/driveCloud.js); returns true when it changed.
  * Servers older than that feature send none, and nothing happens.
  */
+/** Money recorded in the booking web's Kasir (panel GET /config `receipts`): its address, or "" when unknown. Null = here. */
+export function webCashier(receipts) {
+  if (receipts?.web !== true) return null;
+  return { site: typeof receipts.site === "string" && /^https?:\/\/[^\s/]+/i.test(receipts.site) ? receipts.site.slice(0, 200) : "" };
+}
+
 export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, booth = () => "Kiosk", log = console, now = Date.now }) {
   const readState = () => {
     try {
@@ -217,6 +224,10 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, bo
         changes.push("daftar gaya tampilan dikirim");
       }
     }
+    if ("receipts" in remote) { // a panel from before this feature says nothing
+      state.webCashier = webCashier(remote.receipts);
+      state.webBooking = webBookingLink(remote.receipts);
+    }
     state.lastSyncAt = new Date(now()).toISOString();
     state.lastError = null;
     saveState(state);
@@ -230,6 +241,10 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, bo
       const s = readState();
       return { lastSyncAt: s.lastSyncAt || null, lastError: s.lastError || null, versions: Object.fromEntries(Object.entries(s.docs).map(([k, v]) => [k, v.version])) };
     },
+    /** Is the money recorded in the booking web instead of this kiosk's Kasir? { site } or null. */
+    webCashier: () => readState().webCashier || null,
+    /** Address and kiosk key of the booking web, or null (backend/webBooking.js). Never sent to a screen. */
+    webBooking: () => readState().webBooking || null,
     recordError(message) {
       const s = readState();
       s.lastError = message;

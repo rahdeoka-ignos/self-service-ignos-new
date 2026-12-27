@@ -1,7 +1,7 @@
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { apiFetch as fetch } from "../../../utils/api";
 import { printPhotoUrl } from "../../../utils/printPhotoUrl.js";
-import { sessionPrintQuery, trackPrintFile } from "../../../utils/sessionTracker";
+import { getSessionCustomer, sessionPrintQuery, trackPrintFile } from "../../../utils/sessionTracker";
 import { findService } from "../../../utils/sessionRates";
 import { nextAfterSoftcopyChoice } from "../../../utils/sessionFinish";
 import { MAX_PHOTOS, PASFOTO_SIZES, SHEET_W, layoutSheets, perSheet, photosPerSheet, sheetsNeeded, sizeLabel, sizeMm, suggestedQuantities } from "../../../utils/pasfotoSheet.js";
@@ -222,7 +222,9 @@ export function PasFotoPage() {
   // rules of the booking web (utils/pasfotoSheet.js). Without it (the shortcut) this page only prints.
   const service = findService(pricing.services, location.state?.serviceId);
   const sheetsDone = Number(location.state?.pasfotoSheets) || 0;
-  const sheetsLeft = Math.max(0, (service?.sheets ?? 0) - sheetsDone);
+  // A booked customer has the sheets paid in the booking.
+  const [booking] = useState(() => (location.state?.serviceId ? getSessionCustomer().booking : undefined));
+  const sheetsLeft = Math.max(0, (service ? booking?.sheets ?? service.sheets ?? 0 : 0) - sheetsDone);
   const [finishing, setFinishing] = useState(false);
   const finishSession = async () => {
     setFinishing(true);
