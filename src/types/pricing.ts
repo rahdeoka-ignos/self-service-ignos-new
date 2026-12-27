@@ -31,6 +31,8 @@ export interface ServicePricing {
   /** Pas Foto: printed sheets in the package (0 = softcopy only) and the price of each one more. */
   sheets?: number;
   sheetPrice?: number;
+  /** Pas Foto: photos per 4R sheet for each standard size, as set in the Katalog. */
+  perSheet?: Record<string, number>;
 }
 
 export interface PricingConfig {

@@ -75,6 +75,10 @@ export function cleanServices(raw) {
     };
     if (item.kind === "pasfoto") Object.assign(item, { sheets: int(s.sheets, 0, 100), sheetPrice: int(s.sheetPrice, 0, MAX_PRICE) });
     if (!name || Object.values(item).includes(undefined)) continue;
+    if (item.kind === "pasfoto" && isPlainObject(s.perSheet)) {
+      const perSheet = Object.fromEntries(["2x3", "3x4", "4x6"].map((size) => [size, int(s.perSheet[size], 1, 200)]).filter(([, n]) => n));
+      if (Object.keys(perSheet).length) item.perSheet = perSheet; // otherwise what fits (src/utils/pasfotoSheet.js)
+    }
     out.push(item);
     if (out.length >= MAX_SERVICES) break;
   }
