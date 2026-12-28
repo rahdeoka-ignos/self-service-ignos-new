@@ -18,6 +18,7 @@ import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { CameraImportModal } from "../components/CameraImportModal";
 import { useBranding } from "../../context/BrandingContext";
 import { SoftcopyFlowSettings } from "../components/SoftcopyFlowSettings";
+import { DriveStorageNotice, driveSize, type DriveStorage } from "../components/DriveStorageNotice";
 import { useSecurity } from "../../context/SecurityContext";
 import { FALLBACK_STUDIO_NAME, instagramTag } from "../../utils/studioIdentity";
 
@@ -38,6 +39,7 @@ type QueueJob = {
   auto: boolean;
   /** After a problem that hits every session (offline, Drive full, login): no automatic try before this. */
   autoPausedUntil: string | null;
+  autoPausedKind?: string | null;
   total: number;
   done: number;
   current: { folder: string; uploaded: number; total: number } | null;
@@ -50,6 +52,19 @@ const clockLabel = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { 
 function queueItemTitle({ folderName, sessionInfo }: { folderName: string; sessionInfo?: any }) {
   if (!sessionInfo) return folderName;
   return [sessionInfo.customerName || "Customer", sessionInfo.time].filter(Boolean).join(" · ");
+}
+
+/** Google's sign-in link, for when the browser does not open by itself. */
+function DriveAuthLink({ link }: { link: string }) {
+  return (
+    <div className="mt-3 max-w-2xl rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-canvas,#111114)] p-3">
+      <p className="text-[12px] text-[var(--admin-muted,#92989d)]">Browser tidak terbuka? Salin link ini ke browser di komputer ini (link berlaku 10 menit):</p>
+      <div className="mt-2 flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate text-[11px] text-[var(--admin-secondary,#c3c7ca)]">{link}</code>
+        <button type="button" onClick={async () => { await navigator.clipboard.writeText(link); notify.success("Link Disalin", "Tempel di browser di komputer ini."); }} className="shrink-0 rounded-full bg-[var(--admin-raised,#292b2f)] px-3 py-1 text-[11px] text-[var(--admin-text,#f4f4f5)]">Salin</button>
+      </div>
+    </div>
+  );
 }
 
 export function AdminMessagePage() {
@@ -101,6 +116,9 @@ export function AdminMessagePage() {
     error?: string;
     /** Uploads use the Google Drive the owner connected in the panel (one login for every booth). */
     viaPanel?: boolean;
+    /** Changes with every sign-in on this computer. */
+    connectedAt?: string | null;
+    storage?: DriveStorage;
     panel?: { connected: boolean; needsReconnect: boolean; email?: string | null };
   } | null>(null);
   // Google sign-in link, shown so it can be copied when the browser does not open by itself.
@@ -119,6 +137,10 @@ export function AdminMessagePage() {
   const [queueJob, setQueueJob] = useState<QueueJob | null>(null);
   const uploadingQueue = queueJob?.running ?? false;
   const wasUploadingQueue = useRef(false);
+  // Google's own numbers; when it gives none, an upload that was refused for lack of space.
+  const driveLevel = !gdriveAuthStatus?.connected ? null
+    : gdriveAuthStatus.storage?.level ?? (queueJob?.autoPausedKind === "quota" ? "full" : null);
+  const loginPoll = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const [authorizingDrive, setAuthorizingDrive] = useState(false);
   const [clearingPhotos, setClearingPhotos] = useState(false);
 
@@ -212,12 +234,15 @@ export function AdminMessagePage() {
     return () => {
       clearInterval(intervalStatus);
       clearInterval(intervalAuth);
+      clearInterval(loginPoll.current);
     };
   }, []);
 
   // Sign in with the studio's own Google account. The kiosk server makes Google's sign-in link; it
   // opens in the browser, and Google sends the browser back to the kiosk server when done.
+  // Also used to change accounts: the old one stays connected until the new sign-in is finished.
   const handleTriggerAuth = async () => {
+    const before = gdriveAuthStatus?.connected ? gdriveAuthStatus : null;
     try {
       setAuthorizingDrive(true);
       const res = await fetch(`${API}/api/gdrive/connect`, { method: "POST" });
@@ -231,14 +256,16 @@ export function AdminMessagePage() {
       notify.info("Login Google Drive", "Login dengan akun Google studio di browser yang terbuka, lalu izinkan akses. Status di halaman ini berubah sendiri.");
       // Check often until the sign-in finishes (up to 5 minutes).
       const until = Date.now() + 5 * 60_000;
-      const poll = setInterval(async () => {
+      clearInterval(loginPoll.current);
+      const poll = loginPoll.current = setInterval(async () => {
         try {
           const st = await (await fetch(`${API}/api/gdrive-auth-status`)).json();
-          if (st.connected) {
+          if (st.connected && (!before || st.connectedAt !== (before.connectedAt ?? null))) {
             clearInterval(poll);
             setGdriveAuthStatus(st);
             setDriveAuthLink(null);
-            notify.success("Google Drive Tersambung", `Softcopy masuk ke folder "${st.folderName}"${st.email ? ` di ${st.email}` : ""}.`);
+            if (before?.email && before.email === st.email) notify.info("Akunnya Masih Sama", `Kamu login lagi dengan ${st.email}. Untuk pindah, klik Ganti akun dan pilih akun lain.`);
+            else notify.success(before ? "Akun Google Drive Diganti" : "Google Drive Tersambung", `Softcopy masuk ke folder "${st.folderName}"${st.email ? ` di ${st.email}` : ""}.`);
           }
         } catch {}
         if (Date.now() > until) clearInterval(poll);
@@ -248,6 +275,19 @@ export function AdminMessagePage() {
     } finally {
       setTimeout(() => setAuthorizingDrive(false), 1500);
     }
+  };
+
+  const handleSwitchDrive = () => {
+    setModalConfig({
+      isOpen: true,
+      title: "Ganti Akun Google Drive?",
+      category: "Google Drive",
+      description: "Login dengan akun baru di browser. Akun lama tetap dipakai sampai login selesai. Setelah itu antrean diunggah ke akun baru, dan link yang sudah dikirim ke customer tetap berlaku selama file di akun lama tidak dihapus.",
+      confirmText: "Lanjut Login",
+      cancelText: "Batal",
+      variant: "info",
+      onConfirm: handleTriggerAuth,
+    });
   };
 
   const handleDisconnectDrive = () => {
@@ -445,12 +485,12 @@ ${disclaimer}`;
               <div className="text-[18px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-tight flex items-center gap-2">
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    gdriveAuthStatus?.connected ? "bg-[#c9d2e1]" : "bg-[#d7b8d6]"
+                    driveLevel === "full" ? "bg-[var(--admin-danger,#f18e9a)]" : gdriveAuthStatus?.connected && driveLevel !== "low" ? "bg-[#c9d2e1]" : "bg-[#d7b8d6]"
                   }`}
                 />
                 <span>
                   {gdriveAuthStatus?.connected
-                    ? "Terhubung"
+                    ? driveLevel === "full" ? "Drive Penuh" : "Terhubung"
                     : gdriveAuthStatus?.notConnected
                       ? "Belum Tersambung"
                       : gdriveAuthStatus?.isTokenExpired
@@ -460,24 +500,28 @@ ${disclaimer}`;
               </div>
               <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 truncate" title={gdriveAuthStatus?.email || undefined}>
                 {gdriveAuthStatus?.connected
-                  ? gdriveAuthStatus.email || `Folder: ${gdriveAuthStatus.folderName || "Aktif"}`
+                  ? gdriveAuthStatus.email || "Akun Google studio"
                   : gdriveAuthStatus?.notConnected
                     ? "Belum disambungkan"
                     : "Login perlu diulang"}
               </p>
+              {gdriveAuthStatus?.connected && (
+                <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 truncate">
+                  {gdriveAuthStatus.folderUrl
+                    ? <a href={gdriveAuthStatus.folderUrl} target="_blank" rel="noreferrer" className="hover:text-[var(--admin-text,#f4f4f5)]" title="Buka folder di Google Drive">{gdriveAuthStatus.folderName}</a>
+                    : gdriveAuthStatus.folderName}
+                  {gdriveAuthStatus.storage && ` · sisa ${driveSize(gdriveAuthStatus.storage.freeBytes)}`}
+                </p>
+              )}
             </div>
             <div className="pt-2  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between gap-2 text-[12px] text-[var(--admin-muted,#92989d)]">
               {gdriveAuthStatus?.connected ? (
-                <>
-                  {gdriveAuthStatus.folderUrl ? (
-                    <a href={gdriveAuthStatus.folderUrl} target="_blank" rel="noreferrer" className="truncate hover:text-[var(--admin-text,#f4f4f5)]" title="Buka folder di Google Drive">
-                      {gdriveAuthStatus.folderName}
-                    </a>
-                  ) : <span className="truncate">{gdriveAuthStatus.folderName}</span>}
-                  {gdriveAuthStatus.viaPanel
-                    ? <span className="shrink-0" title="Disambungkan owner di panel (Pengaturan kiosk → Google Drive), berlaku untuk semua booth">Lewat panel owner</span>
-                    : !isStaff && <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>}
-                </>
+                gdriveAuthStatus.viaPanel
+                  ? <span title="Disambungkan owner di panel (Pengaturan kiosk → Google Drive), berlaku untuk semua booth. Ganti akunnya juga di sana.">Lewat panel owner</span>
+                  : <>
+                      <button type="button" onClick={handleSwitchDrive} disabled={authorizingDrive} className="shrink-0 text-[var(--admin-text,#f4f4f5)] hover:underline disabled:opacity-50">Ganti akun</button>
+                      <button type="button" onClick={handleDisconnectDrive} className="shrink-0 hover:text-[var(--admin-text,#f4f4f5)]">Putuskan</button>
+                    </>
               ) : (
                 <span>Otorisasi: Perlu Aksi</span>
               )}
@@ -548,6 +592,12 @@ ${disclaimer}`;
           </div>
         )}
 
+        {(driveLevel === "full" || (driveLevel === "low" && !isStaff)) && (
+          <DriveStorageNotice level={driveLevel} storage={gdriveAuthStatus?.storage} email={gdriveAuthStatus?.email} viaPanel={gdriveAuthStatus?.viaPanel}
+            isStaff={isStaff} switching={authorizingDrive} onSwitch={handleSwitchDrive} />
+        )}
+        {!isStaff && gdriveAuthStatus?.connected && driveAuthLink && <DriveAuthLink link={driveAuthLink} />}
+
         {/* ── 3. GOOGLE DRIVE BANNERS & LIVE UPLOAD PROGRESS (owner only) ── */}
         {!isStaff && (
         <div className="space-y-4">
@@ -576,15 +626,7 @@ ${disclaimer}`;
                       ? "Login Google Drive sudah tidak berlaku. Login ulang agar foto sesi kembali otomatis ter-upload. Sementara itu foto aman di antrean lokal PC."
                       : `Koneksi Google Drive bermasalah (${gdriveAuthStatus.error || "Periksa koneksi internet"}). Foto sesi saat ini aman disimpan di antrean lokal PC.`}
                 </p>
-                {driveAuthLink && (
-                  <div className="mt-3 max-w-2xl rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-canvas,#111114)] p-3">
-                    <p className="text-[12px] text-[var(--admin-muted,#92989d)]">Browser tidak terbuka? Salin link ini ke browser di komputer ini (link berlaku 10 menit):</p>
-                    <div className="mt-2 flex items-center gap-2">
-                      <code className="min-w-0 flex-1 truncate text-[11px] text-[var(--admin-secondary,#c3c7ca)]">{driveAuthLink}</code>
-                      <button type="button" onClick={async () => { await navigator.clipboard.writeText(driveAuthLink); notify.success("Link Disalin", "Tempel di browser di komputer ini."); }} className="shrink-0 rounded-full bg-[var(--admin-raised,#292b2f)] px-3 py-1 text-[11px] text-[var(--admin-text,#f4f4f5)]">Salin</button>
-                    </div>
-                  </div>
-                )}
+                {driveAuthLink && <DriveAuthLink link={driveAuthLink} />}
               </div>
 
               {isStaff ? (
@@ -617,6 +659,8 @@ ${disclaimer}`;
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-1 leading-[1.6]">
                     {uploadingQueue
                       ? `${queueJob?.auto ? "Dicoba lagi otomatis" : "Berjalan"} di latar belakang. Biarkan aplikasi ini menyala sampai selesai.`
+                      : driveLevel === "full"
+                        ? "Fotonya aman di komputer ini dan diunggah sendiri setelah akun Drive diganti atau ruangnya dikosongkan."
                       : queueJob?.autoPausedUntil
                         ? `Fotonya aman di komputer ini. Kiosk mencoba lagi sendiri sekitar jam ${clockLabel(queueJob.autoPausedUntil)}.`
                         : "Fotonya aman di komputer ini. Kiosk mencoba mengunggahnya lagi sendiri, atau unggah sekarang dengan tombol ini."}
