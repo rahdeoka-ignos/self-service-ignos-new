@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import { useBranding } from "../../context/BrandingContext";
 import { inDesktopKiosk } from "../../utils/desktopApp.js";
-import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah } from "../../utils/sessionBill";
+import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive } from "../../utils/sessionBill";
 import type { BillAnswer, BillItem, OpenBill, PayMethod } from "../../types/booking";
 
 interface Props {
@@ -81,8 +81,10 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
   };
   const print = async (answer: BillAnswer) => {
     if (!answer.payment) return;
+    const receipt = paidReceipt(answer.bill, answer.payment, { name: customerName, phone: customerPhone }, effectiveBranding);
+    void sendReceiptToDrive(sessionId, receipt);
     try {
-      const printed = await printPaidReceipt(paidReceipt(answer.bill, answer.payment, { name: customerName, phone: customerPhone }, effectiveBranding), askPin);
+      const printed = await printPaidReceipt(receipt, askPin);
       setNotice(printed ? "Struk dikirim ke printer." : "Printer struk belum diatur. Kirim struknya lewat WhatsApp.");
     } catch (err) {
       setError(`Struk belum tercetak. ${err instanceof Error ? err.message : ""}`.trim());

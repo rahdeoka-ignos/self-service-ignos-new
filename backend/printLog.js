@@ -104,7 +104,7 @@ const safeReaddir = (dir, opts) => {
  * Map of filename → current path for every print file still on disk.
  * Newer locations win when a name exists twice (photos, then queue, then newest archive day).
  */
-export function findPrintFiles({ photosDir, queueDir, archiveDir }) {
+export function findPrintFiles({ photosDir, queueDir, archiveDir, receiptsDir }) {
   const found = new Map();
   const add = (dir) => {
     for (const ent of safeReaddir(dir, { withFileTypes: true })) {
@@ -112,6 +112,7 @@ export function findPrintFiles({ photosDir, queueDir, archiveDir }) {
     }
   };
   add(photosDir);
+  if (receiptsDir) add(receiptsDir);
   for (const session of safeReaddir(queueDir, { withFileTypes: true })) {
     if (session.isDirectory()) add(path.join(queueDir, session.name));
   }

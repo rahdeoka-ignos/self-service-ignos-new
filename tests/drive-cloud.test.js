@@ -51,6 +51,9 @@ test("Isi upload picks prints, raw photos or everything", () => {
   assert.deepEqual(filesToUpload(names, prints, "prints"), ["print-1.png", "struk.pdf"]);
   assert.deepEqual(filesToUpload(names, prints, "raw"), ["IMG_1.jpg", "IMG_2.jpg"]);
   assert.deepEqual(filesToUpload(names, prints, "weird"), names);
+  // A softcopy-only Pas Foto is the product itself: it goes along whatever the owner chose.
+  const pas = "pasfoto-softcopy-3x4-1.jpg";
+  for (const contents of ["all", "prints", "raw"]) assert.ok(filesToUpload([...names, pas], [...prints, pas], contents).includes(pas), contents);
 });
 
 test("access tokens come from the panel and are reused until close to expiry", async () => {

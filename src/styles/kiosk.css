@@ -686,3 +686,10 @@
 [data-kiosk-assets="pocip-vector"] .woset-field-prefix {
   background: var(--woset-selected);
 }
+
+/* The one button on a page that must not be missed (paying): filled, in every illustrated theme. */
+:is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) [data-kiosk-ui="control"][data-kiosk-tone="primary"]:is(*, :hover:not(:disabled)) {
+  background: var(--kiosk-primary);
+  color: var(--kiosk-primary-text);
+  border-color: var(--kiosk-primary);
+}

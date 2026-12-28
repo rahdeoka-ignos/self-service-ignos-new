@@ -1,6 +1,7 @@
 import test from "node:test";
 import { parseSessionStart, cleanCustomerName } from "../backend/sessionCustomer.js";
 import { filesToUpload } from "../backend/driveCloud.js";
+import { isWorkSheet } from "../backend/sessionReceipts.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -327,6 +328,7 @@ for (const standalone of [true, false]) test(`kiosk endpoint (${standalone ? "ce
   fs.mkdirSync(photos); fs.mkdirSync(thumbs);
   fs.writeFileSync(path.join(photos, "camera.jpg"), "fixture");
   fs.writeFileSync(path.join(photos, "receipt.pdf"), "fixture");
+  fs.writeFileSync(path.join(photos, "struk-tambahan-Test.pdf"), "fixture");
   let handler, sessions = [];
   const source = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
   const ctx = { app: { post: (_p, h) => { handler = h; } }, fs, path, crypto, Buffer,
@@ -337,14 +339,14 @@ for (const standalone of [true, false]) test(`kiosk endpoint (${standalone ? "ce
     updateDriveSession: (id, changes) => Object.assign(sessions.find((s) => s.id === id), changes),
     console: { log() {}, error() {} }, uploadProgress: null, preparingFolders: new Set(), sessionFolderName, printsOnItsOwn: () => standalone,
     activeBranch: () => ({ id: "tabanan", name: "Tabanan" }), cleanInstagram, parseSessionStart, webBooking: { connected: () => false, find: () => null },
-    driveCloud: () => ({ settings: { contents: "all" } }), filesToUpload,
+    driveCloud: () => ({ settings: { contents: "all" } }), filesToUpload, isWorkSheet,
   };
   vm.runInNewContext(source.slice(source.indexOf('app.post("/api/upload-session-gdrive"'), source.indexOf("async function generateThumbnail")), ctx);
   const id = `KIOSK-${crypto.randomUUID()}`;
   const startedAt = new Date();
   // Own printer: the customer's name and start time; a hub or booth keeps the session id.
   const folder = standalone ? `Test - ${witaStamp(startedAt).time.slice(0, 5)}` : id;
-  const req = { body: { sessionId: id, customerName: "Test", sessionStartedAt: startedAt.toISOString(), peopleCount: 4, makeStory: true, instagramUsernames: ["@test.ig", ""], printFiles: ["receipt.pdf"], miscAddons: [{ productId: "portrait-full", kind: "idcard", name: "ID Card", qty: 1 }] } };
+  const req = { body: { sessionId: id, customerName: "Test", sessionStartedAt: startedAt.toISOString(), peopleCount: 4, makeStory: true, instagramUsernames: ["@test.ig", ""], printFiles: ["receipt.pdf", "struk-tambahan-Test.pdf"], miscAddons: [{ productId: "portrait-full", kind: "idcard", name: "ID Card", qty: 1 }] } };
   const first = response(), second = response();
   await Promise.all([handler(req, first), handler(req, second)]);
   assert.equal(first.body.success, true);
@@ -352,7 +354,9 @@ for (const standalone of [true, false]) test(`kiosk endpoint (${standalone ? "ce
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].basePrice, 130000);
   assert.equal(sessions[0].totalPrice, 165000);
-  assert.deepEqual([...sessions[0].printFiles], ["receipt.pdf"]); // a print, for the owner's "Isi upload" choice
+  assert.deepEqual([...sessions[0].printFiles].sort(), ["receipt.pdf", "struk-tambahan-Test.pdf"]); // prints, for the owner's "Isi upload" choice
+  assert.deepEqual([...sessions[0].localOnlyFiles], ["struk-tambahan-Test.pdf"]); // the staff's sheet stays on this computer
+  assert.ok(fs.existsSync(path.join(f.queueDir, folder, "struk-tambahan-Test.pdf")));
   assert.deepEqual([...sessions[0].files].sort(), ["camera.jpg", "receipt.pdf"]);
   assert.ok(sessions[0].files.includes("receipt.pdf"));
   assert.ok(fs.existsSync(path.join(f.queueDir, folder, "camera.jpg")));
@@ -415,7 +419,7 @@ test("a print the server saved but could not send lets the session go on after t
   const save = () => api.apiFetch("http://localhost:5000/api/save-print?printProfile=4r", { method: "POST" });
   assert.equal(await api.printOrKeep(save), false); // not thrown: the arrangement screen keeps going
   assert.equal(events[0].type, "ignos-print-error"); // and the customer still sees why
-  assert.match(events[0].detail, /belum dikonfigurasi/);
+  assert.match(events[0].detail.message, /belum dikonfigurasi/);
   let closed = false;
   const waiting = api.waitForPrintNoticeClosed().then(() => { closed = true; });
   await new Promise((r) => setTimeout(r, 0));

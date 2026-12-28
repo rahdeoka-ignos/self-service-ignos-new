@@ -50,7 +50,7 @@ const RATIO_OPTIONS = [
   {
     id: "4x6",
     label: "4 × 6",
-    desc: "Pas foto landscape / SKCK",
+    desc: "Pas foto SKCK",
     canvasW: 4000,
     canvasH: 6000,
     aspect: 4 / 6,
@@ -222,6 +222,9 @@ export function PasFotoPage() {
   // rules of the booking web (utils/pasfotoSheet.js). Without it (the shortcut) this page only prints.
   const service = findService(pricing.services, location.state?.serviceId);
   const sheetsDone = Number(location.state?.pasfotoSheets) || 0;
+  // Package without printing: same steps, one file per size goes into the softcopy and nothing to the printer.
+  const softcopyOnly = !!service && !service.sheets;
+  const doneBefore = Object.keys(location.state?.pasfotoPrints ?? {}).length > 0;
   // A booked customer has the sheets paid in the booking.
   const [booking] = useState(() => (location.state?.serviceId ? getSessionCustomer().booking : undefined));
   const sheetsLeft = Math.max(0, (service ? booking?.sheets ?? service.sheets ?? 0 : 0) - sheetsDone);
@@ -239,6 +242,7 @@ export function PasFotoPage() {
   const photoCount = Object.values(quantities).reduce((sum, n) => sum + n, 0);
   const extraSheets = Math.max(0, sheets - sheetsLeft);
   const chooseSizes = (sizes: string[]) => {
+    if (softcopyOnly) return setQuantities(Object.fromEntries(sizes.map((size) => [size, 1])));
     const suggested = suggestedQuantities(sizes, sheetsLeft, service?.perSheet);
     setQuantities(Object.fromEntries(sizes.map((size) => [size, quantitiesEdited ? quantities[size] ?? suggested[size] : suggested[size]])));
   };
@@ -290,7 +294,8 @@ export function PasFotoPage() {
       const cached = sessionStorage.getItem("gallery");
       if (cached) {
         setPhotoGallery((prev) => {
-          const parsed = JSON.parse(cached);
+          // Results made on this page are in the photos folder too: not a photo to choose.
+          const parsed = JSON.parse(cached).filter((p: { full: string }) => !/\/pasfoto-[^/]*-\d{13}\.(png|jpg)$/.test(p.full));
           if (JSON.stringify(prev) !== JSON.stringify(parsed)) {
             return parsed;
           }
@@ -329,7 +334,7 @@ export function PasFotoPage() {
       img.crossOrigin = "anonymous";
       img.src = src;
       img.onload = () => resolve(img);
-      img.onerror = reject;
+      img.onerror = () => reject(new Error("Foto tidak bisa dibuka. Coba lagi, atau pilih foto lain."));
     });
 
   /** The chosen photo as the customer cropped it. */
@@ -440,9 +445,36 @@ export function PasFotoPage() {
     );
   };
 
+  /** Softcopy only: the cropped photo as a JPG. Without a print profile the server only keeps the file. */
+  const saveSoftcopy = async (index: number) => {
+    const canvas = await renderSingle(index);
+    const blob: Blob = await new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Pas foto gagal dibuat."))), "image/jpeg", 0.95),
+    );
+    const filename = `pasfoto-softcopy-${selectedRatios[index]}-${Date.now()}.jpg`;
+    const formData = new FormData();
+    formData.append("file", blob, filename);
+    const res = await fetch(`http://localhost:5000/api/save-print?label=pasfoto-softcopy${sessionPrintQuery()}`, { method: "POST", body: formData });
+    if (!res.ok) throw new Error("Pas foto gagal disimpan.");
+    trackPrintFile(filename);
+  };
+
+  /** Adds what was just made to the session, for the receipt. */
+  const countPrints = (madeSheets: number) => {
+    const prints = { ...location.state?.pasfotoPrints };
+    for (const [size, n] of Object.entries(quantities)) prints[size] = (prints[size] ?? 0) + n;
+    navigate("/pasfoto", { replace: true, state: { ...location.state, pasfotoSheets: sheetsDone + madeSheets, pasfotoPrints: prints } });
+  };
+
   const handlePrint = async () => {
     try {
       setPrinting(true);
+      if (softcopyOnly) {
+        for (let i = 0; i < (printQty || 0); i++) await saveSoftcopy(i);
+        countPrints(0);
+        setSuccessOpen(true);
+        return;
+      }
       const qty = printQty || 1;
       let allSent = true;
       const sheetCanvases = service ? await renderSheets() : [];
@@ -454,22 +486,18 @@ export function PasFotoPage() {
       // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
       if (!allSent) await waitForPrintNoticeClosed();
       setPrintPending(!allSent);
-      if (service) {
-        const prints = { ...location.state?.pasfotoPrints };
-        for (const [size, n] of Object.entries(quantities)) prints[size] = (prints[size] ?? 0) + n;
-        navigate("/pasfoto", { replace: true, state: { ...location.state, pasfotoSheets: sheetsDone + sheets, pasfotoPrints: prints } });
-      }
+      if (service) countPrints(sheets);
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
-      notifyPrintError(err);
+      notifyPrintError(err, softcopyOnly ? "Pas foto belum tersimpan" : undefined);
     } finally {
       setPrinting(false);
     }
   };
 
   const handlePreview = async () => {
-    const canvases = service ? await renderSheets() : [await renderSingle(activeArrangeIndex)];
+    const canvases = service && !softcopyOnly ? await renderSheets() : [await renderSingle(activeArrangeIndex)];
     previewUrls.forEach((url) => URL.revokeObjectURL(url));
     setPreviewUrls(await Promise.all(canvases.map(canvasUrl)));
     setPreviewOpen(true);
@@ -507,7 +535,7 @@ export function PasFotoPage() {
         <div className="flex-1 flex items-center justify-center pt-28 pb-8 px-8">
           <div data-kiosk-ui="surface" className="max-w-4xl w-full bg-white border-4 border-black rounded-3xl p-10 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
             <h1 className="text-5xl font-bold mb-2 text-center">Ukuran Pas Foto</h1>
-            <p className="text-xl text-gray-600 mb-8 text-center">Pilih satu ukuran atau lebih, lalu atur jumlah fotonya</p>
+            <p className="text-xl text-gray-600 mb-8 text-center">{softcopyOnly ? "Pilih satu ukuran atau lebih untuk softcopy-mu" : "Pilih satu ukuran atau lebih, lalu atur jumlah fotonya"}</p>
             <div className="space-y-4">
               {[...PASFOTO_SIZES, "lain"].map((option) => {
                 const other = option === "lain";
@@ -524,10 +552,10 @@ export function PasFotoPage() {
                         <span data-kiosk-ui="icon" className={`w-9 h-9 flex-shrink-0 rounded-lg border-4 border-black flex items-center justify-center text-xl font-black ${active ? "bg-black text-white" : "bg-white"}`}>{active ? "✓" : ""}</span>
                         <span>
                           <span className="block text-2xl font-bold">{other && !active ? "Ukuran lain" : sizeLabel(size)}</span>
-                          <span className="block text-base text-gray-600">{blocked ? customProblem : `1 lembar isi ${photosPerSheet(size, service.perSheet)} foto`}</span>
+                          <span className="block text-base text-gray-600">{blocked ? customProblem : softcopyOnly ? RATIO_OPTIONS.find((r) => r.id === size)?.desc ?? "Atur lebar dan tingginya" : `1 lembar isi ${photosPerSheet(size, service.perSheet)} foto`}</span>
                         </span>
                       </button>
-                      {active && stepper(`foto ${sizeLabel(size)}`, quantities[size], () => setCount(size, quantities[size] - 1), () => setCount(size, quantities[size] + 1), quantities[size] <= 1, quantities[size] >= MAX_PHOTOS)}
+                      {active && !softcopyOnly && stepper(`foto ${sizeLabel(size)}`, quantities[size], () => setCount(size, quantities[size] - 1), () => setCount(size, quantities[size] + 1), quantities[size] <= 1, quantities[size] >= MAX_PHOTOS)}
                     </div>
                     {other && (active || blocked) && (
                       <div className="flex flex-wrap items-center gap-x-10 gap-y-3 px-4 pb-4 text-lg font-bold">
@@ -540,14 +568,15 @@ export function PasFotoPage() {
               })}
             </div>
             <p className="mt-6 text-xl font-bold text-center" aria-live="polite">
-              {!sheets ? (sheetsLeft > 0 ? `Sudah termasuk ${sheetsLeft} lembar kertas 4R. Lembar berikutnya ${formatPrice(service.sheetPrice ?? 0)}.` : `Tiap lembar kertas 4R ${formatPrice(service.sheetPrice ?? 0)}.`)
+              {softcopyOnly ? "Satu file untuk tiap ukuran, tanpa cetak."
+                : !sheets ? (sheetsLeft > 0 ? `Sudah termasuk ${sheetsLeft} lembar kertas 4R. Lembar berikutnya ${formatPrice(service.sheetPrice ?? 0)}.` : `Tiap lembar kertas 4R ${formatPrice(service.sheetPrice ?? 0)}.`)
                 : !extraSheets ? `Perlu ${sheets} lembar kertas 4R, sudah termasuk paket.`
                 : `Perlu ${sheets} lembar kertas 4R${sheetsLeft > 0 ? `, ${sheetsLeft} sudah termasuk` : ""}. Tambahan ${formatPrice(extraSheets * (service.sheetPrice ?? 0))}.`}
             </p>
             <div className="mt-6 flex gap-4">
               <BrutalistButton variant="outline" className="w-full" disabled={finishing}
-                onClick={() => (sheetsDone > 0 ? void finishSession() : navigate(-1))}>
-                {sheetsDone > 0 ? "Selesai mencetak" : "← Kembali"}
+                onClick={() => (doneBefore ? void finishSession() : navigate(-1))}>
+                {doneBefore ? (softcopyOnly ? "Selesai" : "Selesai mencetak") : "← Kembali"}
               </BrutalistButton>
               <BrutalistButton className="w-full" disabled={!sheets}
                 onClick={() => {
@@ -861,7 +890,7 @@ export function PasFotoPage() {
                         ✓
                       </span>
                     )}
-                    {service ? `${sizeLabel(ratioId)} · ${quantities[ratioId]} foto` : `Cetak ${idx + 1} (${ratioOpt?.label || "Pilih Ukuran"})`}
+                    {softcopyOnly ? sizeLabel(ratioId) : service ? `${sizeLabel(ratioId)} · ${quantities[ratioId]} foto` : `Cetak ${idx + 1} (${ratioOpt?.label || "Pilih Ukuran"})`}
                   </button>
                 );
               })}
@@ -1025,13 +1054,13 @@ export function PasFotoPage() {
                 <div className="flex flex-col gap-2 mt-4 flex-shrink-0">
                   {!canPrint && (
                     <p className="text-xs text-red-500 font-bold text-center">
-                      Harap lengkapi semua foto sebelum mencetak
+                      Harap lengkapi semua foto sebelum {softcopyOnly ? "menyimpan" : "mencetak"}
                     </p>
                   )}
                   <div className="flex gap-3">
                     <BrutalistButton
                       onClick={handlePreview}
-                      disabled={service ? !canPrint : !filledSlots[activeArrangeIndex]}
+                      disabled={service && !softcopyOnly ? !canPrint : !filledSlots[activeArrangeIndex]}
                       variant="outline"
                       size="sm"
                       className="w-full"
@@ -1044,7 +1073,7 @@ export function PasFotoPage() {
                       size="sm"
                       className="w-full"
                     >
-                      {printing ? "Mencetak..." : "Cetak Pas Foto"}
+                      {softcopyOnly ? (printing ? "Menyimpan..." : "Simpan Pas Foto") : printing ? "Mencetak..." : "Cetak Pas Foto"}
                     </BrutalistButton>
                   </div>
                 </div>
@@ -1061,12 +1090,14 @@ export function PasFotoPage() {
                   </div>
                   <div>
                     <p className="text-sm font-bold text-gray-500 mb-1">
-                      Jumlah Cetak
+                      {softcopyOnly ? "Softcopy" : "Jumlah Cetak"}
                     </p>
-                    <p className="text-xl font-black">{service ? `${photoCount} foto, ${sheets} lembar` : `${printQty} Lembar`}</p>
+                    <p className="text-xl font-black">{softcopyOnly ? `${printQty} file` : service ? `${photoCount} foto, ${sheets} lembar` : `${printQty} Lembar`}</p>
                   </div>
                 </div>
-                {service ? (
+                {softcopyOnly ? (
+                  <p className="text-sm text-gray-500 mt-2">Dikirim bersama semua foto di sesi ini.</p>
+                ) : service ? (
                   <p className="text-sm text-gray-500 mt-2">Beberapa foto disusun di kertas 4R, lalu dipotong staf.</p>
                 ) : (
                 <p className="text-xs text-gray-400 mt-2 font-mono">
@@ -1085,14 +1116,14 @@ export function PasFotoPage() {
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div data-kiosk-ui="dialog" className="bg-white p-6 rounded-xl border-4 border-black max-w-lg w-full mx-4">
             <h2 className="text-2xl font-bold mb-4 text-center">
-              Preview Cetak
+              {softcopyOnly ? "Preview Pas Foto" : "Preview Cetak"}
             </h2>
             <div className="space-y-3 overflow-y-auto" style={{ maxHeight: "60vh" }}>
             {previewUrls.map((url, i) => (
             <img data-kiosk-ui="media"
               key={url}
               src={url}
-              alt={service ? `Lembar ${i + 1}` : "Preview cetak"}
+              alt={softcopyOnly ? "Preview pas foto" : service ? `Lembar ${i + 1}` : "Preview cetak"}
               className="w-full rounded-lg border-4 border-black"
               style={{ maxHeight: "60vh", objectFit: "contain" }}
             />
@@ -1108,12 +1139,13 @@ export function PasFotoPage() {
               </BrutalistButton>
               <BrutalistButton
                 className="w-full"
+                disabled={!canPrint}
                 onClick={() => {
                   setPreviewOpen(false);
                   handlePrint();
                 }}
               >
-                Cetak Sekarang
+                {softcopyOnly ? "Simpan" : "Cetak Sekarang"}
               </BrutalistButton>
             </div>
           </div>
@@ -1127,7 +1159,8 @@ export function PasFotoPage() {
             <div className="text-6xl mb-4">🎉</div>
             <h2 className="text-3xl font-bold mb-2">{printPending ? "Foto Tersimpan" : "Berhasil!"}</h2>
             <p className="text-xl text-gray-600 mb-8">
-              {printPending
+              {softcopyOnly ? `${printQty} pas foto masuk ke softcopy-mu.`
+                : printPending
                 ? "Pas foto kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak."
                 : service ? `${photoCount} pas foto di ${sheets} lembar berhasil dikirim ke printer. Staf akan memotongnya untukmu.`
                 : `Semua ${printQty} pas foto berhasil dikirim ke printer.`}
@@ -1150,7 +1183,7 @@ export function PasFotoPage() {
                   setActiveArrangeIndex(0);
                 }}
               >
-                Cetak Lagi
+                {softcopyOnly ? "Buat Lagi" : "Cetak Lagi"}
               </BrutalistButton>
               <BrutalistButton
                 className="w-full"

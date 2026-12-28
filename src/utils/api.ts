@@ -29,16 +29,17 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   return response;
 }
 
-export function notifyPrintError(error: unknown) {
-  showPrintNotice(error instanceof Error ? error.message : String(error || "Gagal menyiapkan cetakan. Hubungi staf."));
+/** title: for a result that is not printed (softcopy only). */
+export function notifyPrintError(error: unknown, title?: string) {
+  showPrintNotice(error instanceof Error ? error.message : String(error || "Gagal menyiapkan cetakan. Hubungi staf."), title);
 }
 
 // Whether the print pop-up (PrintErrorModal) is on screen.
 let printNoticeOpen = false;
 
-function showPrintNotice(message: string) {
+function showPrintNotice(message: string, title?: string) {
   printNoticeOpen = true;
-  window.dispatchEvent(new CustomEvent("ignos-print-error", { detail: message }));
+  window.dispatchEvent(new CustomEvent("ignos-print-error", { detail: { message, title } }));
 }
 
 /** PrintErrorModal calls this when the customer closes the pop-up. */
