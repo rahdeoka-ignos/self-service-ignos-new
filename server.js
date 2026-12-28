@@ -539,6 +539,7 @@ app.get("/api/gdrive-auth-status", async (req, res) => {
   }
   try {
     const status = await driveStatus();
+    queueJob.driveSpace(status.storage?.level);
     res.json({ connected: true, ...status, canConnect: canConnectDrive(), panel });
   } catch (err) {
     const errMsg = err?.message || String(err);

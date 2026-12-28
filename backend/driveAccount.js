@@ -113,6 +113,32 @@ export async function folderIsUsable(drive, folderId) {
   }
 }
 
+// Below this nothing useful fits anymore; below LOW about ten sessions still do, time to act.
+const FULL_BELOW = 50 * 1024 ** 2;
+const LOW_BELOW = 2 * 1024 ** 3;
+
+/** Google's storageQuota (strings) as { limitBytes, freeBytes, level }, or null for unlimited or unknown. */
+export function storageState(quota) {
+  const limitBytes = Number(quota?.limit);
+  const used = Number(quota?.usage);
+  if (!(limitBytes > 0) || !Number.isFinite(used)) return null;
+  const freeBytes = Math.max(0, limitBytes - used);
+  return { limitBytes, freeBytes, level: freeBytes < FULL_BELOW ? "full" : freeBytes < LOW_BELOW ? "low" : "ok" };
+}
+
+/** Asks Google for the space at most once a minute per account: the admin page checks every few seconds. */
+export function createStorageCheck({ ttlMs = 60_000, now = () => Date.now() } = {}) {
+  let last = { account: null, at: -Infinity, value: null };
+  return async (account, load) => {
+    if (last.account === account && now() - last.at < ttlMs) return last.value;
+    const at = now();
+    // Only extra information: when it fails, the connection itself is still fine.
+    const value = await load().then(storageState, () => null);
+    last = { account, at, value };
+    return value;
+  };
+}
+
 /** One-use states for the sign-in round trip (stops a forged callback from saving a token). */
 export function createStateStore({ ttlMs = 10 * 60_000, now = () => Date.now() } = {}) {
   const states = new Map();

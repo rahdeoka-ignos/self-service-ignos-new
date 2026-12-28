@@ -5,7 +5,7 @@ import { APP_DIR, DATA_ROOT } from "./backend/paths.js";
 import {
   DRIVE_SCOPE, ROOT_FOLDER_NAME, LEGACY_PARENT_FOLDER_ID,
   readJson, readDriveSettings, writeDriveSettings, findLegacyClientFile,
-  pickOAuthClient, tokenIssuer, rootFolderPlan, settingsAfterLogin, folderIsUsable,
+  pickOAuthClient, tokenIssuer, rootFolderPlan, settingsAfterLogin, folderIsUsable, createStorageCheck,
 } from "./backend/driveAccount.js";
 import { readDriveCloud, usesPanelDrive, sessionFolderPlan } from "./backend/driveCloud.js";
 
@@ -157,7 +157,7 @@ export async function driveAuthUrl(redirectUri, state) {
   }
   const { auth: googleAuth } = await loadDriveLib();
   const oauth2 = new googleAuth.OAuth2(client.clientId, client.clientSecret, redirectUri);
-  return oauth2.generateAuthUrl({ access_type: "offline", prompt: "consent", scope: [DRIVE_SCOPE], state });
+  return oauth2.generateAuthUrl({ access_type: "offline", prompt: "select_account consent", scope: [DRIVE_SCOPE], state });
 }
 
 /** Finish the sign-in: save the login, record the account, and make sure the softcopy folder exists. */
@@ -185,7 +185,11 @@ export function disconnectDrive() {
   fs.rmSync(DRIVE_SETTINGS_PATH, { force: true });
 }
 
-/** What Admin shows: account, folder, and whether the login still works. */
+const storageCheck = createStorageCheck();
+const driveStorage = (drive, account) =>
+  storageCheck(account, async () => (await drive.about.get({ fields: "storageQuota(limit, usage)" })).data.storageQuota);
+
+/** What Admin shows: account, folder, space left, and whether the login still works. */
 export async function driveStatus() {
   const drive = await getDriveClient();
   if (panelDriveActive()) {
@@ -195,6 +199,7 @@ export async function driveStatus() {
     return {
       email: cloud.email, folderId: folder.id, folderName: folder.name,
       folderUrl: `https://drive.google.com/drive/folders/${folder.id}`, legacyFolder: false, client: "panel", viaPanel: true,
+      storage: await driveStorage(drive, `panel ${cloud.email} ${cloud.rootFolderId}`),
     };
   }
   const settings = driveSettings();
@@ -215,6 +220,8 @@ export async function driveStatus() {
     folderName: folder.name,
     folderUrl: `https://drive.google.com/drive/folders/${folder.id}`,
     legacyFolder: id === LEGACY_PARENT_FOLDER_ID,
+    connectedAt: settings.connectedAt || null, // changes with every sign-in: the page sees that another account is in
+    storage: await driveStorage(drive, `own ${settings.email} ${settings.connectedAt}`),
     client: oauthClient()?.source || (fs.existsSync(SERVICE_KEY_FILE_PATH) ? "service-account" : null),
   };
 }

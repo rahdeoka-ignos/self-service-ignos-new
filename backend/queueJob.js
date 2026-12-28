@@ -50,12 +50,14 @@ export function createQueueJob({
   let folders = [];
   let finished = Promise.resolve();
   let pausedUntil = 0;
+  let pausedKind = null;
+  let driveFull = false;
   const tries = new Map(); // folder → { count, nextAt }
 
   const iso = (ms) => new Date(ms).toISOString();
 
   function noteFailure(folder, kind) {
-    if (PAUSE[kind]) { pausedUntil = now() + PAUSE[kind]; return; }
+    if (PAUSE[kind]) { pausedUntil = now() + PAUSE[kind]; pausedKind = kind; return; }
     const count = (tries.get(folder)?.count || 0) + 1;
     tries.set(folder, { count, nextAt: now() + SESSION_RETRY_MS * 2 ** (count - 1) });
   }
@@ -89,6 +91,8 @@ export function createQueueJob({
     Object.assign(job, { current: null, running: false, finishedAt: iso(now()) });
   }
 
+  function resume() { pausedUntil = 0; tries.clear(); }
+
   function begin(list, auto) {
     folders = [...list];
     job = { ...empty, running: true, auto, total: folders.length, results: [], startedAt: iso(now()) };
@@ -97,7 +101,7 @@ export function createQueueJob({
   }
 
   return {
-    status: () => ({ ...job, autoPausedUntil: pausedUntil > now() ? iso(pausedUntil) : null }),
+    status: () => ({ ...job, autoPausedUntil: pausedUntil > now() ? iso(pausedUntil) : null, autoPausedKind: pausedUntil > now() ? pausedKind : null }),
     /** Mulai mengunggah semua antrean, atau satu folder. Yang sedang berjalan tidak dimulai dua kali. */
     start(folderName) {
       const wanted = folderName ? [folderName] : listFolders();
@@ -117,7 +121,13 @@ export function createQueueJob({
       return begin(wanted, false);
     },
     /** Google Drive baru disambungkan lagi: jangan menunggu jeda dari kegagalan sebelumnya. */
-    resume() { pausedUntil = 0; tries.clear(); },
+    resume,
+    /** Sisa ruang Drive menurut Google ("ok" | "low" | "full"): begitu yang penuh longgar lagi, tidak perlu menunggu jeda satu jam. */
+    driveSpace(level) {
+      if (!level) return;
+      if (driveFull && level !== "full" && pausedKind === "quota") resume();
+      driveFull = level === "full";
+    },
     /** Dipanggil berkala: coba lagi sesi yang tertinggal kalau sudah waktunya. */
     tick() {
       if (job.running || pausedUntil > now() || customerBusy() || !driveReady()) return { started: false, done: finished };
