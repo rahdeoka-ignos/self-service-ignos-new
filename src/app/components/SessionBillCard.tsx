@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useBranding } from "../../context/BrandingContext";
-import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah } from "../../utils/sessionBill";
+import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive, unpaidReceipt } from "../../utils/sessionBill";
 import type { BillAnswer } from "../../types/booking";
 import { SessionPayDialog } from "./SessionPayDialog";
 
@@ -16,11 +16,17 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
     try {
       const first = await billRequest<BillAnswer>(sessionId);
       setAnswer(first);
+      if (first.payment) void sendReceiptToDrive(sessionId, paidReceipt(first.bill, first.payment, { name: customerName }, effectiveBranding));
+      else if (!first.connected && first.bill.total > 0) void sendReceiptToDrive(sessionId, unpaidReceipt(sessionId, first.bill, { name: customerName }, effectiveBranding));
       if (!first.connected || first.payment || !first.bill.booking || first.bill.due > 0) return;
       // Paid in full with the booking: the receipt is made and printed without staff.
       const settled = await billRequest<BillAnswer>(sessionId, "pay", {});
       setAnswer(settled);
-      if (settled.payment) await printPaidReceipt(paidReceipt(settled.bill, settled.payment, { name: customerName }, effectiveBranding), true);
+      if (settled.payment) {
+        const receipt = paidReceipt(settled.bill, settled.payment, { name: customerName }, effectiveBranding);
+        void sendReceiptToDrive(sessionId, receipt);
+        await printPaidReceipt(receipt, true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tagihan belum bisa dibuka.");
     }

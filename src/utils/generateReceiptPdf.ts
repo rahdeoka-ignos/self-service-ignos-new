@@ -23,6 +23,8 @@ export interface ReceiptData {
   deposit?: number;
   /** null: nothing was left to pay. */
   paymentMethod: "cash" | "qris" | "transfer" | null;
+  /** What a session costs, while nobody has recorded a payment: no "LUNAS" and no payment part. */
+  unpaid?: boolean;
   cashReceived?: number;
   cashChange?: number;
   studioName?: string;
@@ -122,15 +124,17 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<{
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(8.5);
   pdf.setTextColor(30, 30, 30);
-  pdf.text("NOTA E-RECEIPT DIGITAL", margin, y);
+  pdf.text(data.unpaid ? "RINCIAN TRANSAKSI" : "NOTA E-RECEIPT DIGITAL", margin, y);
 
   // Status LUNAS badge on top right
-  pdf.setFillColor(23, 23, 23);
-  pdf.roundedRect(W - margin - 20, y - 4, 20, 5.5, 1.2, 1.2, "F");
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(7.5);
-  pdf.setTextColor(255, 255, 255);
-  pdf.text("LUNAS", W - margin - 10, y - 0.3, { align: "center" });
+  if (!data.unpaid) {
+    pdf.setFillColor(23, 23, 23);
+    pdf.roundedRect(W - margin - 20, y - 4, 20, 5.5, 1.2, 1.2, "F");
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text("LUNAS", W - margin - 10, y - 0.3, { align: "center" });
+  }
   y += 6.5;
 
   const drawMetaRow = (label: string, value: string) => {
@@ -225,29 +229,32 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<{
   drawSummaryRow("TOTAL TAGIHAN", formatRupiahPdf(data.total), true, 10);
 
   // 5. PAYMENT BREAKDOWN
-  y += 2;
-  pdf.setDrawColor(215, 215, 215);
-  pdf.setLineWidth(0.2);
-  pdf.setLineDashPattern([1.5, 1.5], 0);
-  pdf.line(margin, y, W - margin, y);
-  y += 6;
+  if (!data.unpaid) {
+    y += 2;
+    pdf.setDrawColor(215, 215, 215);
+    pdf.setLineWidth(0.2);
+    pdf.setLineDashPattern([1.5, 1.5], 0);
+    pdf.line(margin, y, W - margin, y);
+    y += 6;
 
-  const methodLabel =
-    data.paymentMethod === "cash"
-      ? "TUNAI (CASH)"
-      : data.paymentMethod === "qris"
-      ? "QRIS (NON-TUNAI)"
-      : "TRANSFER BANK";
+    const methodLabel =
+      data.paymentMethod === "cash"
+        ? "TUNAI (CASH)"
+        : data.paymentMethod === "qris"
+        ? "QRIS (NON-TUNAI)"
+        : "TRANSFER BANK";
 
-  if (data.deposit) {
-    drawSummaryRow("Dibayar saat booking", formatRupiahPdf(data.deposit));
-    drawSummaryRow("Dibayar sekarang", formatRupiahPdf(data.total - data.deposit), true, 8.5);
+    if (data.deposit) {
+      drawSummaryRow("Dibayar saat booking", formatRupiahPdf(data.deposit));
+      drawSummaryRow("Dibayar sekarang", formatRupiahPdf(data.total - data.deposit), true, 8.5);
   }
   if (data.paymentMethod) drawSummaryRow("Metode Pembayaran", methodLabel);
 
   if (data.paymentMethod === "cash" && typeof data.cashReceived === "number") {
     drawSummaryRow("Uang Diterima", formatRupiahPdf(data.cashReceived));
     drawSummaryRow("Uang Kembalian", formatRupiahPdf(data.cashChange || 0), true, 8.5);
+  }
+
   }
 
   // 6. FOOTER

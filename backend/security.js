@@ -27,7 +27,7 @@ const publicRoutes = new Set([
 ]);
 const publicPatterns = [
   // The bill of a session just made here: anyone at the kiosk sees it, taking money asks for a staff PIN (server.js).
-  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|pay|whatsapp)$/,
+  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|pay|whatsapp|receipt)$/,
   /^PUT \/print-hub\/photos\/[\w-]+\/\d+$/, /^POST \/print-hub\/photos\/[\w-]+\/(commit|abort)$/];
 
 // What a staff PIN may call: the operational menus only (Kasir, Pesan Softcopy, Printer & Kertas,

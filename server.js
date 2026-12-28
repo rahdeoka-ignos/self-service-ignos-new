@@ -41,6 +41,7 @@ import { createCustomerFolder, uploadExtraFile, allowFileComments, uploadMultipl
 import { createPanelTokenSource, writeDriveCloud, filesToUpload, drivePanelLoginChanged } from "./backend/driveCloud.js";
 import { createExtrasCache, createDriveExtras, EXTRAS_RETRY_MS } from "./backend/driveExtras.js";
 import { createStateStore } from "./backend/driveAccount.js";
+import { createSessionReceipts, isWorkSheet, MAX_RECEIPT_BYTES } from "./backend/sessionReceipts.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
@@ -648,6 +649,15 @@ const uploadQueuedSession = createQueueUploader({
   },
 });
 
+// Struk customer di folder Drive-nya (backend/sessionReceipts.js).
+const sessionReceipts = createSessionReceipts({
+  dir: path.join(DATA_ROOT, "storage/receipts"), getSessions: () => readSessions(), updateSession: updateDriveSession,
+  upload: uploadExtraFile, ready: hasDriveCredentials,
+});
+const sendReceipts = () => sessionReceipts.process().catch((err) => console.warn("[GDrive] Struk:", err.message));
+setInterval(sendReceipts, 60_000);
+app.use("/api/session-bill/:id/receipt", express.raw({ type: "application/pdf", limit: MAX_RECEIPT_BYTES }));
+
 const queueJob = createQueueJob({
   listFolders: () => fs.readdirSync(UPLOAD_QUEUE_DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name),
   uploadSession: uploadQueuedSession,
@@ -988,7 +998,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     // ─── 2. SIMPAN METADATA SESI SECARA LOKAL ──────────────────────
     // Only what the owner chose goes to Drive (Isi upload); every file stays in the local archive.
     const stagedNames = filePathsToUpload.map((p) => path.basename(p));
-    const uploadNames = filesToUpload(stagedNames, printNames, driveCloud().settings.contents);
+    const uploadNames = filesToUpload(stagedNames, printNames, driveCloud().settings.contents).filter((n) => !isWorkSheet(n));
     filePathsToUpload.splice(0, filePathsToUpload.length, ...filePathsToUpload.filter((p) => uploadNames.includes(path.basename(p))));
     sessionMeta.printFiles = printNames;
     sessionMeta.localOnlyFiles = stagedNames.filter((n) => !uploadNames.includes(n));
@@ -4126,6 +4136,17 @@ app.post("/api/session-bill/:id/whatsapp", async (req, res) => {
     if (flow.method === "manual") return res.json({ success: true, phoneMasked: maskPhone(phone), waUrl: waLink(phone, message) });
     await sendViaGateway(flow, { phone, message });
     res.json({ success: true, phoneMasked: maskPhone(phone) });
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+
+// The receipt as PDF, made on the screen that showed this bill: it goes into the customer's Drive folder.
+app.post("/api/session-bill/:id/receipt", (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  try {
+    const kept = sessionReceipts.keep(s, req.body);
+    if (kept) sendReceipts();
+    res.json({ success: true, kept });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
 
