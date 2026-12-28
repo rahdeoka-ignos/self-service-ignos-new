@@ -171,3 +171,13 @@ test("replacing add-on media is for the owner only, and the server serves the da
   assert.ok(own > 0 && build > own, "data folder /addons comes before the build");
   assert.match(server, /\(\?!api\\\/\|photos\\\/\|thumbs\\\/\|templates\\\/\|img\\\/branding\\\/\|addons\\\/\)/);
 });
+
+test("every default add-on has its own video or picture in the app, small enough for an update", () => {
+  const source = fs.readFileSync(new URL("../src/types/pricing.ts", import.meta.url), "utf8");
+  const names = [...source.matchAll(/image: "\/addons\/([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(names.length >= 20);
+  for (const name of names) {
+    const { size } = fs.statSync(new URL(`../public/addons/${name}`, import.meta.url));
+    assert.ok(size > 0 && size < 5 * 1024 * 1024, `${name}: ${size}`);
+  }
+});
