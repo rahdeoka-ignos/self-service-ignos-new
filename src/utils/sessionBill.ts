@@ -86,7 +86,7 @@ export async function printPaidReceipt(data: ReceiptData, ownSession: boolean): 
   const { blob } = await generateReceiptPdf(data);
   const form = new FormData();
   form.append("file", blob, `struk-${data.invoiceNumber.replace(/[^\w-]/g, "")}.pdf`);
-  const res = await apiFetch(`${API}/api/save-print?label=struk&printProfile=struk${ownSession ? sessionPrintQuery() : ""}`, { method: "POST", body: form });
+  const res = await apiFetch(`${API}/api/save-print?label=struk&printProfile=struk&receipt=1${ownSession ? sessionPrintQuery() : ""}`, { method: "POST", body: form });
   const answer = await res.json().catch(() => null);
   if (!res.ok || !answer?.success) throw new Error(answer?.error || `Server kiosk menjawab HTTP ${res.status}.`);
   return answer.printStatus !== "skipped";

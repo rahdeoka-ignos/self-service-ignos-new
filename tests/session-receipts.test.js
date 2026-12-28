@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createSessionReceipts, folderOf, isWorkSheet } from "../backend/sessionReceipts.js";
+import { createSessionReceipts, folderOf, isWorkSheet, sessionPhotosDir } from "../backend/sessionReceipts.js";
 
 const PDF = Buffer.from("%PDF-1.3 struk");
 const link = (id) => `https://drive.google.com/drive/folders/${id}?usp=drive_link`;
@@ -96,4 +96,36 @@ test("only a PDF of a kiosk session is kept", (t) => {
   assert.throws(() => k.receipts.keep({ ...k.s, id: "../../x" }, PDF), /ID sesi/);
   assert.equal(folderOf({ driveWebViewLink: "https://evil.test/x" }), null);
   assert.ok(isWorkSheet("struk-tambahan-Dewi.pdf") && isWorkSheet("struk-tambahan-sesi 28-12-2026 10.00.pdf") && !isWorkSheet("print-1.png"));
+});
+
+test("staff find the receipt next to the photos, in the queue and later in the archive; it is not uploaded twice", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pocip-receipts-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dirs = { queueDir: path.join(root, "upload_queue"), archiveDir: path.join(root, "archive") };
+  const s = { id: `KIOSK-${crypto.randomUUID()}`, date: "2026-12-28", customerName: "Dewi: A?", driveWebViewLink: "" };
+  const save = (folder) => {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, "session_info.json"), JSON.stringify({ id: s.id, files: ["a.jpg"] }));
+  };
+  const make = (log) => createSessionReceipts({ dir: path.join(root, "receipts"), getSessions: () => [s], updateSession: (_, c) => Object.assign(s, c),
+    upload: async () => {}, photosDir: (x) => sessionPhotosDir(dirs, x), log });
+  const queued = path.join(dirs.queueDir, "Dewi - 14.32");
+  save(queued);
+  assert.equal(make().keep(s, PDF), true);
+  assert.deepEqual(fs.readdirSync(queued).sort(), ["Struk - Dewi- A-.pdf", "session_info.json"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(queued, "session_info.json"))).files, ["a.jpg"]);
+
+  // Paid after the photos were uploaded: the session is in the archive by then.
+  const archived = path.join(dirs.archiveDir, s.date, "Dewi - 14.32");
+  fs.mkdirSync(path.dirname(archived), { recursive: true });
+  fs.renameSync(queued, archived);
+  s.payment = { status: "sent" };
+  assert.equal(make().keep(s, Buffer.from("%PDF-1.3 lunas")), true);
+  assert.equal(fs.readFileSync(path.join(archived, "Struk - Dewi- A-.pdf"), "latin1"), "%PDF-1.3 lunas");
+
+  // Photos already removed from this computer: the receipt is still kept for Drive.
+  fs.rmSync(archived, { recursive: true });
+  delete s.driveReceipt;
+  assert.equal(make().keep(s, PDF), true);
+  assert.equal(sessionPhotosDir(dirs, s), null);
 });

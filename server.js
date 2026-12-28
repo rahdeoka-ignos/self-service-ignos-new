@@ -41,7 +41,7 @@ import { createCustomerFolder, uploadExtraFile, allowFileComments, uploadMultipl
 import { createPanelTokenSource, writeDriveCloud, filesToUpload, drivePanelLoginChanged } from "./backend/driveCloud.js";
 import { createExtrasCache, createDriveExtras, EXTRAS_RETRY_MS } from "./backend/driveExtras.js";
 import { createStateStore } from "./backend/driveAccount.js";
-import { createSessionReceipts, isWorkSheet, MAX_RECEIPT_BYTES } from "./backend/sessionReceipts.js";
+import { createSessionReceipts, isWorkSheet, MAX_RECEIPT_BYTES, sessionPhotosDir } from "./backend/sessionReceipts.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader } from "./backend/uploadQueue.js";
@@ -125,6 +125,8 @@ const THUMBS_DIR = path.join(DATA_ROOT, "public/thumbnails");
 const UPLOAD_QUEUE_DIR = path.join(DATA_ROOT, "storage/upload_queue");
 const ARCHIVE_DIR = path.join(DATA_ROOT, "storage/archive");
 const CAMERA_CACHE_DIR = path.join(DATA_ROOT, "storage/camera_cache");
+// Customer receipts (backend/sessionReceipts.js): made after the session left public/photos.
+const RECEIPTS_DIR = path.join(DATA_ROOT, "storage/receipts");
 
 // public/photos is git-ignored (customer photos), so a fresh clone must create it.
 if (!fs.existsSync(PHOTOS_DIR)) fs.mkdirSync(PHOTOS_DIR, { recursive: true });
@@ -292,7 +294,9 @@ app.use("/thumbs", express.static(THUMBS_DIR));
 // upload hasil print
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, PHOTOS_DIR);
+    // A customer's receipt is no photo: public/photos is the gallery of the next session.
+    if (req.path !== "/api/save-print" || req.query.receipt !== "1") return cb(null, PHOTOS_DIR);
+    fs.mkdir(RECEIPTS_DIR, { recursive: true }, (err) => cb(err, RECEIPTS_DIR));
   },
   filename: function (req, file, cb) {
     // Jika frontend mengirimkan nama file spesifik (bukan default "blob"), gunakan nama tersebut
@@ -651,8 +655,9 @@ const uploadQueuedSession = createQueueUploader({
 
 // Struk customer di folder Drive-nya (backend/sessionReceipts.js).
 const sessionReceipts = createSessionReceipts({
-  dir: path.join(DATA_ROOT, "storage/receipts"), getSessions: () => readSessions(), updateSession: updateDriveSession,
+  dir: RECEIPTS_DIR, getSessions: () => readSessions(), updateSession: updateDriveSession,
   upload: uploadExtraFile, ready: hasDriveCredentials,
+  photosDir: (session) => sessionPhotosDir({ queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR }, session),
 });
 const sendReceipts = () => sessionReceipts.process().catch((err) => console.warn("[GDrive] Struk:", err.message));
 setInterval(sendReceipts, 60_000);
@@ -2948,7 +2953,7 @@ app.delete("/api/paper-stock/:profileId", (req, res) => {
 });
 
 // ── Print history & reprint (admin only) ────────────────────────────────
-const printFileDirs = () => ({ photosDir: PHOTOS_DIR, queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR });
+const printFileDirs = () => ({ photosDir: PHOTOS_DIR, queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR, receiptsDir: RECEIPTS_DIR });
 
 // Live queues the listed prints went to: this computer's spooler and/or the print hub's.
 // A queue that cannot be read (in time) is null, and its prints show as "unknown".

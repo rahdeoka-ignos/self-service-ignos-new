@@ -192,15 +192,15 @@ export function CompletePage() {
     <div className="kiosk-screen min-h-screen bg-gray-100">
       <Navigation currentStep={5} totalSteps={5} />
 
-      <div className="flex items-center justify-center min-h-screen p-12 pt-36 pb-20">
+      <div className="flex items-center justify-center min-h-screen p-12 pt-32 pb-20 [@media(max-height:950px)]:pt-31">
         <div className="max-w-6xl w-full">
           {/* ── JUDUL & SUBJUDUL HALAMAN ── */}
-          <div className="text-center mb-8">
-            {isIllustratedPack(theme?.assetPack) && <WosetArtwork scene="ready" className="mx-auto mb-3 h-[140px] w-[220px]" />}
-            <h1 className="text-4xl sm:text-5xl font-black mb-2 text-black tracking-tight">
+          <div className="text-center mb-6 [@media(max-height:950px)]:mb-4">
+            {isIllustratedPack(theme?.assetPack) && <WosetArtwork scene="ready" className="mx-auto mb-2 h-[88px] w-[140px] [@media(max-height:950px)]:hidden" />}
+            <h1 className="text-4xl font-black mb-1 text-[var(--kiosk-text,black)] tracking-tight">
               Sesi Selesai! 🎉
             </h1>
-            <p className="text-lg text-gray-600 font-medium max-w-xl mx-auto">
+            <p className="text-lg text-gray-600 font-medium max-w-4xl mx-auto">
               {booking
                 ? "Scan QR Code untuk mengunduh softcopy fotomu."
                 : addonsOnly
@@ -209,74 +209,54 @@ export function CompletePage() {
             </p>
           </div>
 
-          {/* Tagihan dari web booking: baru ada setelah sesinya tersimpan. */}
-          {!driveLoading && !completionError && <SessionBillCard sessionId={sessionId} customerName={customerName} />}
-
-          {/* ── DUA KOLOM SEIMBANG: SOFTCOPY & STRUK KASIR ── */}
+          {/* ── DUA KOLOM: SOFTCOPY + TAGIHAN, DAN STRUK KASIR ── */}
           <div className={addonsOnly ? "mx-auto max-w-xl mb-12" : "grid grid-cols-1 lg:grid-cols-2 gap-8 items-start mb-12"}>
-            {/* ── KOLOM 1: SOFTCOPY QR CODE (BACKGROUND PUTIH & BALANCED HEIGHT) ── */}
+            {/* ── KOLOM 1: SOFTCOPY QR CODE, LALU TAGIHAN ── */}
+            <div className={`flex flex-col gap-6 [@media(max-height:950px)]:gap-4 ${addonsOnly ? "mb-8 empty:hidden" : ""}`}>
             {/* Sesi hanya add-on (shortcut di Home) tidak menawarkan softcopy. */}
             {!addonsOnly && (
-            <div data-kiosk-ui="media" className="bg-white border-4 border-black rounded-3xl p-8 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] text-center relative overflow-hidden flex flex-col items-center">
-              {/* Header Card */}
-              <div>
-                <div data-kiosk-ui="surface" className="inline-flex items-center bg-black text-white px-5 py-2 rounded-full font-black text-sm tracking-wider uppercase mb-3 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.15)]">
-                  <span>Softcopy Foto Kamu</span>
-                </div>
-                <h2 className="text-3xl font-black mb-2 text-black leading-tight">
-                  Scan & Download Foto!
-                </h2>
-                <p className="text-sm text-gray-600 font-semibold max-w-sm mx-auto mb-4">
-                  {softcopySend
-                    ? `Link softcopy ${softcopySend.status === "sent" || softcopySend.status === "opened" ? "sudah dikirim" : "akan dikirim"} ke WhatsApp ${softcopySend.phoneMasked}. Atau scan QR Code di bawah:`
-                    : "Arahkan kamera HP ke QR Code di bawah untuk mengunduh semua foto mentah & hasil cetak:"}
-                </p>
-              </div>
-
-              {/* Center Content (QR Code & Actions) */}
-              <div className="w-full flex flex-col items-center">
-                {driveLoading ? (
-                  <div data-kiosk-ui="surface" className="bg-gray-50 border-4 border-black rounded-2xl p-8 flex flex-col items-center justify-center gap-4 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] w-full">
-                    <Loader2 size={44} className="animate-spin text-black" />
-                    <p className="text-base font-bold text-gray-800">Menyiapkan link Google Drive kamu...</p>
-                  </div>
-                ) : driveData?.webViewLink ? (
-                  <div className="flex flex-col items-center gap-4 w-full">
-                    {/* QR Code Container */}
-                    <div data-kiosk-ui="media" className="bg-white p-4 border-4 border-black rounded-3xl shadow-[5px_5px_0px_0px_rgba(0,0,0,1)] inline-block">
-                      <QRCodeSVG
-                        value={driveData.webViewLink}
-                        size={230}
-                        level="M"
-                        includeMargin={false}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
-                        Folder Google Drive:
-                      </p>
-                      <p data-kiosk-ui="badge" className="text-sm font-black bg-gray-50 px-4 py-1.5 rounded-xl border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] inline-block">
-                        {driveData.folderName}
-                      </p>
-                    </div>
-
-                    {/* The desktop app opens no outside links on the kiosk screen; the QR code above is the way in. */}
-                    {!inDesktopKiosk() && <a data-kiosk-ui="control"
-                      href={driveData.webViewLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 text-sm font-black text-black bg-yellow-300 hover:bg-black hover:text-white px-5 py-2.5 rounded-xl border-3 border-black transition-colors shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] cursor-pointer"
-                    >
-                      <span>Buka Link Folder Drive</span>
-                      <ExternalLink size={16} />
-                    </a>}
-                  </div>
-                ) : (
-                  <div data-kiosk-ui="surface" className="p-4 bg-gray-50 border-4 border-black rounded-2xl text-black text-sm font-bold shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] w-full">
-                    Link Google Drive sedang disiapkan server. Kasir dapat membantu memeriksa softcopy foto Anda.
+            <div data-kiosk-ui="media" className="bg-white border-4 border-black rounded-3xl px-8 py-6 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] text-left relative overflow-hidden flex flex-col items-center">
+              {/* QR di kiri dan keterangannya di kanan: kartunya pendek, jadi tagihan di bawahnya terlihat tanpa scroll. */}
+              <div className="flex w-full items-center gap-6">
+                {driveData?.webViewLink && !driveLoading && (
+                  <div data-kiosk-ui="media" className="shrink-0 bg-white p-3 border-4 border-black rounded-3xl shadow-[5px_5px_0px_0px_rgba(0,0,0,1)]">
+                    <QRCodeSVG value={driveData.webViewLink} size={230} level="M" includeMargin={false} className="[@media(max-height:950px)]:size-[180px]" />
                   </div>
                 )}
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-2xl font-black mb-2 text-black leading-tight">
+                    Softcopy Foto Kamu
+                  </h2>
+                  {driveLoading ? (
+                    <p className="flex items-center gap-3 text-base font-bold text-gray-800">
+                      <Loader2 size={28} className="shrink-0 animate-spin text-black" />
+                      Menyiapkan link Google Drive kamu...
+                    </p>
+                  ) : driveData?.webViewLink ? (
+                    <>
+                      <p className="text-base text-gray-600 font-semibold">
+                        {softcopySend
+                          ? `Link ${softcopySend.status === "sent" || softcopySend.status === "opened" ? "sudah dikirim" : "akan dikirim"} ke WhatsApp ${softcopySend.phoneMasked}, atau scan QR ini.`
+                          : "Arahkan kamera HP ke QR ini."}
+                      </p>
+                      <p className="mt-3 text-sm font-bold text-gray-500 [overflow-wrap:anywhere]">{driveData.folderName}</p>
+                      {/* The desktop app opens no outside links on the kiosk screen; the QR code is the way in. */}
+                      {!inDesktopKiosk() && <a data-kiosk-ui="control"
+                        href={driveData.webViewLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-3 inline-flex items-center gap-2 text-sm font-black text-black bg-yellow-300 hover:bg-black hover:text-white px-5 py-2.5 rounded-xl border-3 border-black transition-colors shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] cursor-pointer"
+                      >
+                        <span>Buka folder</span>
+                        <ExternalLink size={16} />
+                      </a>}
+                    </>
+                  ) : (
+                    <p className="text-base font-bold text-black">
+                      Link Google Drive sedang disiapkan server. Kasir dapat membantu memeriksa softcopy foto Anda.
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* Bottom Footer (Upload Progress) */}
@@ -294,7 +274,7 @@ export function CompletePage() {
                           <span className="font-black">{uploadProgress.error ? "Belum selesai - foto tersimpan lokal" : "Selesai Diunggah"}</span>
                         )}
                       </span>
-                      <span className="font-black text-black text-xs">
+                      <span className="font-black text-xs">
                         {uploadProgress.uploaded} / {uploadProgress.total} ({uploadProgress.percent}%)
                       </span>
                     </div>
@@ -318,8 +298,11 @@ export function CompletePage() {
               </div>
             </div>
             )}
+            {/* Tagihan dari web booking: baru ada setelah sesinya tersimpan. */}
+            {!driveLoading && !completionError && <SessionBillCard sessionId={sessionId} customerName={customerName} />}
+            </div>
 
-            {/* ── KOLOM 2: STRUK KASIR (BALANCED HEIGHT) ── */}
+            {/* ── KOLOM 2: STRUK KASIR ── */}
             <div
               ref={receiptRef}
               className="bg-white border-4 border-black rounded-3xl shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] overflow-hidden"

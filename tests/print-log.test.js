@@ -44,7 +44,10 @@ test('print files are found wherever the session has moved them', (t) => {
   put(path.join(archiveDir, '2026-11-20', 'KIOSK-0'), 'old.png');
   put(path.join(archiveDir, '2026-11-20', 'KIOSK-0'), 'dup.png');
   put(path.join(archiveDir, '2026-11-27', 'KIOSK-9'), 'dup.png');
-  const files = findPrintFiles({ photosDir, queueDir, archiveDir });
+  const receiptsDir = path.join(root, 'receipts');
+  put(receiptsDir, 'struk-INV-1.pdf');
+  const files = findPrintFiles({ photosDir, queueDir, archiveDir, receiptsDir });
+  assert.equal(files.get('struk-INV-1.pdf'), path.join(receiptsDir, 'struk-INV-1.pdf'));
   assert.equal(files.get('fresh.png'), path.join(photosDir, 'fresh.png'));
   assert.equal(files.get('queued.png'), path.join(queueDir, 'KIOSK-1', 'queued.png'));
   assert.equal(files.get('old.png'), path.join(archiveDir, '2026-11-20', 'KIOSK-0', 'old.png'));
@@ -64,7 +67,7 @@ test('reprint copies are validated', () => {
 // Runs the real /api/print-log routes from server.js against temp folders.
 function loadRoutes(t, { autoPrintFile, ...overrides }) {
   const root = tmp(t);
-  const dirs = { PHOTOS_DIR: path.join(root, 'photos'), UPLOAD_QUEUE_DIR: path.join(root, 'queue'), ARCHIVE_DIR: path.join(root, 'archive') };
+  const dirs = { PHOTOS_DIR: path.join(root, 'photos'), UPLOAD_QUEUE_DIR: path.join(root, 'queue'), ARCHIVE_DIR: path.join(root, 'archive'), RECEIPTS_DIR: path.join(root, 'receipts') };
   Object.values(dirs).forEach((d) => fs.mkdirSync(d, { recursive: true }));
   const printLog = createPrintLog({ file: path.join(root, 'print-log.json') });
   const routes = {};

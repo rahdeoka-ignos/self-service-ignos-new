@@ -41,18 +41,18 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
   const { bill, payment } = answer;
   if (!bill.total) return null;
   const extras = bill.extras.reduce((sum, i) => sum + i.qty * i.price, 0);
-  const row = "flex items-baseline justify-between gap-6 py-2 text-xl font-bold text-gray-700";
+  const row = "flex items-baseline justify-between gap-6 py-1 text-lg font-bold text-gray-700";
 
   return (
-    <section data-kiosk-ui="surface" aria-label="Pembayaran" className="mx-auto mb-10 w-full max-w-xl rounded-3xl border-4 border-black bg-white p-8 text-left shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
-      <p className={row}><span>{bill.booking?.product ?? bill.items[0]?.name ?? "Add-on"}</span><span className="shrink-0 tabular-nums">{rupiah(bill.total - extras)}</span></p>
-      {extras > 0 && <p className={row}><span>Tambahan</span><span className="shrink-0 tabular-nums">{rupiah(extras)}</span></p>}
+    <section data-kiosk-ui="surface" aria-label="Pembayaran" className="w-full rounded-3xl border-4 border-black bg-white px-8 py-6 [@media(max-height:950px)]:py-4 text-left text-black shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
+      {bill.total > extras && <p className={row}><span>{bill.booking?.product ?? bill.items[0]?.name ?? "Sesi foto"}</span><span className="shrink-0 tabular-nums">{rupiah(bill.total - extras)}</span></p>}
+      {extras > 0 && <p className={row}><span>{bill.total > extras ? "Tambahan" : "Add-on"}</span><span className="shrink-0 tabular-nums">{rupiah(extras)}</span></p>}
       {bill.paid > 0 && <p className={row}><span>Sudah dibayar</span><span className="shrink-0 tabular-nums">−{rupiah(bill.paid)}</span></p>}
-      <p data-kiosk-ui="divider" className="mt-2 flex items-baseline justify-between gap-6 border-t-4 border-dashed border-gray-300 pt-4 text-3xl font-black text-black">
+      <p data-kiosk-ui="divider" className="mt-2 flex items-baseline justify-between gap-6 border-t-4 border-dashed border-gray-300 pt-3 text-3xl font-black">
         <span>{payment ? "Lunas" : "Sisa bayar"}</span><span className="shrink-0 tabular-nums">{payment?.method ? `${PAY_LABELS[payment.method]} ${rupiah(payment.amount)}` : payment ? "" : rupiah(bill.due)}</span>
       </p>
       {!payment && bill.due > 0 && (
-        <button data-kiosk-ui="control" type="button" onClick={() => setPaying(true)} className="mt-6 w-full cursor-pointer rounded-xl border-4 border-black bg-black px-8 py-4 text-2xl font-bold text-white transition-colors hover:bg-white hover:text-black">Bayar ke staf</button>
+        <button data-kiosk-ui="control" data-kiosk-tone="primary" type="button" onClick={() => setPaying(true)} className="mt-4 w-full cursor-pointer rounded-xl border-4 border-black bg-black px-8 py-4 [@media(max-height:950px)]:py-3 text-2xl font-bold text-white transition-colors hover:bg-white hover:text-black">Bayar ke staf</button>
       )}
       {payment && <button data-kiosk-ui="control" type="button" onClick={() => setPaying(true)} className="mt-4 w-full cursor-pointer rounded-xl border-2 border-black px-6 py-3 text-lg font-bold">Struk lagi</button>}
       {payment?.status === "refused" && <p role="alert" className="mt-4 text-base font-medium text-red-700">Panggil staf untuk mengecek notanya.</p>}
