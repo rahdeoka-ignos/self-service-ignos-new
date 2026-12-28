@@ -8,6 +8,8 @@ import fs from "node:fs";
 import { writeJsonAtomic } from "./safety.js";
 
 export const CUSTOMER_NAME_MAX = 40;
+/** `source` of a name that ended because other photos arrived in the gallery. */
+export const GALLERY_CHANGED = "galeri berubah";
 
 /** Rapikan nama ketikan staf: tanpa "@" di depan, spasi tunggal, tanpa karakter kontrol, maksimal 40 huruf. */
 export function cleanCustomerName(name) {
@@ -68,7 +70,7 @@ export function createCurrentCustomer({ file, now = () => new Date(), listPhotos
     if (!name) return { ...EMPTY };
     if (listPhotos && !galleryStillMatches(data.photos, listPhotos())) {
       // Simpan bahwa nama sudah habis, supaya tidak hidup lagi kalau fotonya kebetulan kembali.
-      try { writeJsonAtomic(file, { name: "", importedAt: now().toISOString(), source: "galeri berubah" }); } catch {}
+      try { writeJsonAtomic(file, { name: "", importedAt: now().toISOString(), source: GALLERY_CHANGED }); } catch {}
       return { ...EMPTY };
     }
     return { name, importedAt: typeof data.importedAt === "string" ? data.importedAt : null, source: data.source || null, ...(data.booking ? { booking: data.booking } : {}) };
@@ -88,5 +90,8 @@ export function createCurrentCustomer({ file, now = () => new Date(), listPhotos
     if (!cleanCustomerName(data?.name) || !Array.isArray(data.photos) || data.photos.includes(fileName)) return;
     writeJsonAtomic(file, { ...data, photos: [...data.photos, String(fileName)] });
   }
-  return { get, set, keepFile };
+  /** The record as it is on disk, and putting it back later (backend/sessionExtras.js). */
+  const snapshot = () => read();
+  const restore = (record) => writeJsonAtomic(file, record || { name: "", importedAt: now().toISOString(), source: null });
+  return { get, set, keepFile, snapshot, restore };
 }

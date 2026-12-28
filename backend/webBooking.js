@@ -81,7 +81,7 @@ export function sessionBill(s) {
     : [item({ name: [s.serviceName || SERVICE_NAMES[s.serviceId] || "Sesi foto", people > 1 ? `${people} orang` : ""].filter(Boolean).join(" · "), qty: 1, price: nonNegative(s.basePrice) })];
   const total = nonNegative(s.totalPrice);
   const paid = b?.paid ?? 0;
-  return { booking: b && { id: b.id, time: b.time, name: b.name, product: b.product, total: b.total, notes: b.notes }, items, extras, total, paid, due: Math.max(0, total - paid) };
+  return { ...(s.extraOf ? { extraOf: { id: s.extraOf, time: s.extraOfTime || "" } } : {}), booking: b && { id: b.id, time: b.time, name: b.name, product: b.product, total: b.total, notes: b.notes }, items, extras, total, paid, due: Math.max(0, total - paid) };
 }
 
 /** A payment staff took for this session. `body` is what the web gets, fixed at this moment. */

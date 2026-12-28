@@ -34,6 +34,8 @@ export interface BillItem {
 export type PayMethod = "cash" | "qris" | "transfer";
 
 export interface SessionBill {
+  /** An addition to a finished session. */
+  extraOf?: { id: string; time: string };
   booking: { id: number; time: string; name: string; product: string; total: number; notes: string[] } | null;
   /** The package; `extras` is everything on top of it. */
   items: BillItem[];
@@ -62,6 +64,8 @@ export interface BillAnswer {
   connected: boolean;
   bill: SessionBill;
   payment: SessionPayment | null;
+  /** An addition whose first session is not paid on this kiosk yet. */
+  first?: { id: string; time: string; name: string; due: number };
 }
 
 export interface OpenBill extends BillAnswer {

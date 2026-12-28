@@ -44,7 +44,7 @@ import { createStateStore } from "./backend/driveAccount.js";
 import { createSessionReceipts, isWorkSheet, MAX_RECEIPT_BYTES, sessionPhotosDir } from "./backend/sessionReceipts.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
-import { createQueueUploader } from "./backend/uploadQueue.js";
+import { createQueueUploader, WAITS_FOR_FIRST } from "./backend/uploadQueue.js";
 import { sessionFolderName } from "./backend/sessionFolder.js";
 import { createQueueJob, uploadErrorReason, AUTO_EVERY_MS } from "./backend/queueJob.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
@@ -59,6 +59,7 @@ import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./back
 import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
+import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
 import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
@@ -127,6 +128,7 @@ const ARCHIVE_DIR = path.join(DATA_ROOT, "storage/archive");
 const CAMERA_CACHE_DIR = path.join(DATA_ROOT, "storage/camera_cache");
 // Customer receipts (backend/sessionReceipts.js): made after the session left public/photos.
 const RECEIPTS_DIR = path.join(DATA_ROOT, "storage/receipts");
+const IMPORT_STORAGE_DIR = path.join(DATA_ROOT, "storage", "camera_imports");
 
 // public/photos is git-ignored (customer photos), so a fresh clone must create it.
 if (!fs.existsSync(PHOTOS_DIR)) fs.mkdirSync(PHOTOS_DIR, { recursive: true });
@@ -391,6 +393,7 @@ function recordPrintWithJob(entry, job) {
 app.post("/api/save-print", upload.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, error: "File cetak wajib dikirim." });
   try { currentCustomer.keepFile(req.file.filename); } catch {} // a print of this session, not another customer's photo
+  if (req.query.receipt !== "1") try { sessionExtras.keepPrint(req.file.filename); } catch {}
   const productType = req.query.printProfile?.toString();
   const copies = req.query.copies === undefined ? undefined : Number(req.query.copies);
   const saved = { file: `http://localhost:5000/photos/${encodeURIComponent(req.file.filename)}`, filename: req.file.filename, saved: true };
@@ -646,11 +649,20 @@ const uploadQueuedSession = createQueueUploader({
   uploadFiles: uploadMultipleFiles, updateSession: updateDriveSession,
   deleteUploaded: () => deleteAfterUploadActive(),
   folderUsable: canUploadTo,
+  firstFolder: (id) => firstFolder(id),
   // The customer may already have the old link: staff sees the session again and sends the new one.
   onLinkChanged: (id) => {
     const softcopySend = afterLinkChange(readSessions().find((s) => s.id === id)?.softcopySend);
     if (softcopySend) updateDriveSession(id, { softcopySend });
   },
+});
+
+// Tambahan customer: a finished session gets an addition of its own (backend/sessionExtras.js).
+const sessionDirs = { queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR };
+const firstFolder = (id) => sharedDriveFolder(sessionDirs, firstSession(readSessions(), id));
+const sessionExtras = createSessionExtras({
+  ...sessionDirs, stateFile: path.join(DATA_ROOT, "data/session-extra.json"), workDir: path.join(DATA_ROOT, "storage/session-extra"),
+  photosDir: PHOTOS_DIR, thumbsDir: THUMBS_DIR, backupsDir: IMPORT_STORAGE_DIR, getSessions: () => readSessions(), currentCustomer,
 });
 
 // Struk customer di folder Drive-nya (backend/sessionReceipts.js).
@@ -673,7 +685,8 @@ const queueJob = createQueueJob({
   autoAllowed: (folder) => {
     if (uploadQueuedSession.isActive(folder)) return false;
     try {
-      const status = JSON.parse(fs.readFileSync(path.join(UPLOAD_QUEUE_DIR, folder, "session_info.json"), "utf8")).status;
+      const { status, extraOf, driveFolder } = JSON.parse(fs.readFileSync(path.join(UPLOAD_QUEUE_DIR, folder, "session_info.json"), "utf8"));
+      if (extraOf && firstFolder(extraOf).queued && !driveFolder && !firstFolder(extraOf).folder) return false; // its first session goes first
       return status !== "staging";
     } catch { return false; }
   },
@@ -879,6 +892,8 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     const bookingId = Number(req.body.bookingId) || 0;
     const importedBooking = bookingId ? currentCustomer.get().booking : null;
     const booking = bookingId ? webBooking.find(bookingId) ?? (importedBooking?.id === bookingId ? importedBooking : null) : null;
+    // An addition to a finished session ("Tambahan customer"): it goes with that session's name and Drive folder.
+    const first = req.body.addonsOnly === true && req.body.extraOf ? firstSession(readSessions(), req.body.extraOf) : null;
     const freeEvent = effectiveKioskTheme().theme.freeEventMode === true;
     const priced = priceKioskSession(req.body, branchPricing(), freeEvent, booking);
     const { addonsTotal, a4Total, softcopyTotal, basePrice: sessionBasePrice, totalPrice: finalTotalPrice } = priced;
@@ -916,6 +931,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       peopleCount: priced.addonsOnly ? 0 : Number(peopleCount) || 1,
       // Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih.
       ...(priced.addonsOnly ? { addonsOnly: true } : {}),
+      ...(first ? { extraOf: first.id, extraOfTime: first.time, ...(first.customerPhone ? { customerPhone: first.customerPhone } : {}) } : {}),
       coupleMode: Boolean(coupleMode),
       joinedBonus: Boolean(joinedBonus),
       makeStory: Boolean(makeStory),
@@ -982,11 +998,13 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     if (fs.existsSync(PHOTOS_DIR)) {
       const existingPhotos = fs.readdirSync(PHOTOS_DIR);
       for (const f of existingPhotos) {
-        if (f.match(/\.(jpg|jpeg|png|webp)$/i) || (f.toLowerCase().endsWith(".pdf") && isPrintFile(f))) {
+        // An addition only takes what it made: the photos are borrowed copies, or another customer's.
+        const kind = first ? sessionExtras.fileKind(f, isPrintFile(f)) : isPrintFile(f) ? "print" : "photo";
+        if (kind && (f.match(/\.(jpg|jpeg|png|webp)$/i) || (f.toLowerCase().endsWith(".pdf") && isPrintFile(f)))) {
           const srcPath = path.join(PHOTOS_DIR, f);
           const stagedPath = stageFile(srcPath, f);
           filePathsToUpload.push(stagedPath);
-          if (isPrintFile(f)) printNames.push(f);
+          if (kind === "print") printNames.push(f);
 
           // Hapus thumbnail di THUMBS_DIR agar galeri sesi berikutnya juga bersih
           const thumbPath = path.join(THUMBS_DIR, f);
@@ -1003,7 +1021,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     // ─── 2. SIMPAN METADATA SESI SECARA LOKAL ──────────────────────
     // Only what the owner chose goes to Drive (Isi upload); every file stays in the local archive.
     const stagedNames = filePathsToUpload.map((p) => path.basename(p));
-    const uploadNames = filesToUpload(stagedNames, printNames, driveCloud().settings.contents).filter((n) => !isWorkSheet(n));
+    const uploadNames = filesToUpload(stagedNames, printNames, driveCloud().settings.contents).filter((n) => !isWorkSheet(n) && (!first || printNames.includes(n)));
     filePathsToUpload.splice(0, filePathsToUpload.length, ...filePathsToUpload.filter((p) => uploadNames.includes(path.basename(p))));
     sessionMeta.printFiles = printNames;
     sessionMeta.localOnlyFiles = stagedNames.filter((n) => !uploadNames.includes(n));
@@ -1018,12 +1036,17 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
 
 
     // ─── 3. HUBUNGI GOOGLE DRIVE DENGAN PERLINDUNGAN TRY/CATCH ──────
+    if (first) await sessionExtras.close({ done: true }).catch((err) => console.error("[Tambahan] Galeri belum dikembalikan:", err.message));
     let folderResult = null;
     let driveError = null;
+    let waiting = false; // an addition whose first session has no Drive folder yet
 
     try {
       console.log(`[GDrive] Mencoba membuat folder Google Drive untuk sesi: "${cleanCustomerName || "Tanpa Nama"}"...`);
-      folderResult = await createSessionFolder(cleanCustomerName, { branch: sessionMeta.branch, ...(sessionStart ? { now: sessionStart } : {}) });
+      const shared = first ? firstFolder(first.id) : null;
+      waiting = Boolean(shared && !shared.folder && shared.queued);
+      if (waiting) throw new Error(WAITS_FOR_FIRST);
+      folderResult = shared?.folder ?? await createSessionFolder(cleanCustomerName, { branch: sessionMeta.branch, ...(sessionStart ? { now: sessionStart } : {}) });
       console.log(`[GDrive] Folder dibuat: ${folderResult.folderName} (${folderResult.webViewLink})`);
     } catch (err) {
       driveError = err?.message || "Gagal menghubungkan Google Drive";
@@ -1031,7 +1054,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     }
 
     updateDriveSession(sessionId, {
-      driveFolderName: folderResult?.folderName || "Antrean Lokal (Drive Belum Login)",
+      driveFolderName: folderResult?.folderName || (waiting ? "Menunggu sesi pertama" : "Antrean Lokal (Drive Belum Login)"),
       driveWebViewLink: folderResult?.webViewLink || "",
       driveStatus: folderResult ? "ready" : "offline_pending", driveError,
     });
@@ -1087,7 +1110,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
               progress.currentFile = status === "uploading" ? fileName : "";
               progress.updatedAt = new Date().toISOString();
             },
-            { newFolder: true }
+            { newFolder: !first }
           );
           progress.isUploading = false;
           progress.percent = 100;
@@ -1114,7 +1137,7 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
         uploaded: 0,
         percent: 0,
         currentFile: "",
-        error: `Google Drive offline: ${driveError}. Semua foto aman tersimpan di antrian lokal.`,
+        ...(waiting ? {} : { error: `Google Drive offline: ${driveError}. Semua foto aman tersimpan di antrian lokal.` }),
         files: filePathsToUpload.map((p) => ({
           name: path.basename(p),
           status: "queued",
@@ -1851,7 +1874,6 @@ function resolveCameraFolders(rootPath) {
   return [];
 }
 
-const IMPORT_STORAGE_DIR = path.join(DATA_ROOT, "storage", "camera_imports");
 fs.mkdirSync(IMPORT_STORAGE_DIR, { recursive: true });
 cameraImporter = createCameraImporter({
   photosDir: PHOTOS_DIR, thumbsDir: THUMBS_DIR, storageDir: IMPORT_STORAGE_DIR, cacheDir: CAMERA_CACHE_DIR,
@@ -4053,7 +4075,17 @@ function billSession(id) {
   const s = readSessions().find((x) => x.id === id);
   return s && s.source === "kiosk" && Date.now() - Date.parse(s.timestamp) < 36 * 3600 * 1000 ? s : null;
 }
-const billAnswer = (s) => ({ success: true, connected: webBooking.connected(), bill: sessionBill(s), payment: publicPayment(s.payment) });
+/** What this kiosk knows is still unpaid of a finished session; 0 when it was settled in the web, or payments are not taken here. */
+function unpaidHere(s) {
+  if (!webBooking.connected() || s.payment || (s.booking && !webBooking.isOpen(s.booking.id))) return 0;
+  return sessionBill(s).due;
+}
+function billAnswer(s) {
+  const first = s.extraOf ? firstSession(readSessions(), s.extraOf) : null;
+  const due = first ? unpaidHere(first) : 0;
+  return { success: true, connected: webBooking.connected(), bill: sessionBill(s), payment: publicPayment(s.payment),
+    ...(due ? { first: { id: first.id, time: first.time, name: nameOf(first), due } } : {}) };
+}
 const noBill = (res) => res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
 /** Admin and staff sessions may take money; the customer screen needs the ticket a staff PIN gave. */
 const mayTakeMoney = (req, id) => Boolean(req.adminRole) || payTickets.valid(req.body?.ticket, id);
@@ -4153,6 +4185,47 @@ app.post("/api/session-bill/:id/receipt", (req, res) => {
     if (kept) sendReceipts();
     res.json({ success: true, kept });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+
+// ── Tambahan customer: staff picks a finished session of today, and the kiosk opens the add-ons for it ──
+app.post("/api/session-extras", (req, res) => {
+  if (!req.adminRole) {
+    const { role, status, ...problem } = checkPin(req.body?.pin);
+    if (!role) return res.status(status === 401 ? 403 : status).json({ ...problem, error: problem.message });
+  }
+  try {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const all = readSessions();
+    const photos = sessionExtras.photoCounter();
+    const sessions = all.filter((s) => s.date === today && s.source === "kiosk" && !s.extraOf).map((s) => ({
+      id: s.id, time: s.time, name: nameOf(s), addonsOnly: s.addonsOnly === true, serviceId: s.serviceId, serviceName: s.serviceName || null, peopleCount: s.peopleCount,
+      extras: all.filter((x) => x.extraOf === s.id).length, photos: photos(s), due: unpaidHere(s),
+    }));
+    res.json({ success: true, ticket: payTickets.issue("extras"), sessions });
+  } catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+app.post("/api/session-extras/close", async (req, res) => {
+  if (!sessionExtras.active()) return res.json({ success: true, closed: false });
+  photoWatcher?.close();
+  try { res.json({ success: true, closed: await sessionExtras.close() }); }
+  catch (err) { console.error("[Tambahan]", err.message); res.status(500).json({ success: false, error: err.message }); }
+  finally { startFileWatcher(); }
+});
+app.post("/api/session-extras/:id/start", async (req, res) => {
+  if (!req.adminRole && !payTickets.valid(req.body?.ticket, "extras")) return askPin(res);
+  const first = firstSession(readSessions(), req.params.id);
+  if (!first) return noBill(res);
+  if (cameraImporter?.busy || manualUploadBusy || photoInboxBusy) return res.status(409).json({ success: false, error: "Foto sedang diimpor. Tunggu sebentar lalu coba lagi." });
+  manualUploadBusy = true;
+  photoWatcher?.close();
+  try {
+    const { photos } = await sessionExtras.open(first);
+    res.json({ success: true, id: first.id, time: first.time, name: nameOf(first), startedAt: first.sessionStartedAt || first.timestamp, photos });
+  } catch (err) {
+    console.error("[Tambahan]", err.message);
+    res.status(500).json({ success: false, error: `Foto sesi itu belum bisa dibuka: ${err.message}` });
+  } finally { manualUploadBusy = false; startFileWatcher(); }
 });
 
 // A payment the web refused: send it again, or note that staff made the receipt in the web.

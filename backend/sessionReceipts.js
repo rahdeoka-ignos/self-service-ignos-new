@@ -37,6 +37,8 @@ export function sessionPhotosDir({ queueDir, archiveDir }, session) {
 function receiptName(session) {
   const own = session.customerName && session.customerName !== "Customer" ? session.customerName : session.booking?.name;
   const name = String(own || "").replace(/[\u0000-\u001f\u007f\\/\s]+/g, " ").trim().slice(0, 80);
+  // The addition's receipt lies next to the first one, in the same folder.
+  if (session.extraOf) return `Struk tambahan - ${[name, session.time].filter(Boolean).join(" ")}.pdf`;
   return name ? `Struk - ${name}.pdf` : "Struk.pdf";
 }
 

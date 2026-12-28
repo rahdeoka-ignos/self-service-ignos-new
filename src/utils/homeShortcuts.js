@@ -28,6 +28,8 @@ export function pasFotoForSale(theme, services) {
  *   minimal satu add-on yang dijual (Harga & Paket).
  * - Pas Foto tanpa harga: sakelar "Shortcut Pas Foto" aktif, dan Pas Foto tidak dijual sebagai layanan
  *   (kalau dijual, cetakannya tidak boleh lolos tanpa struk).
+ * - Tambahan customer (staf, dengan PIN): selama ada add-on yang dijual, juga kalau pintasan Add-ons
+ *   untuk pelanggan dimatikan. Tidak di acara gratis.
  * Sakelar yang belum pernah disimpan (tema lama) dianggap aktif.
  * @param {Record<string, any> | null | undefined} theme tema efektif kiosk ini (sudah termasuk tema cabang)
  * @param {Array<{ enabled?: boolean }> | null | undefined} addons daftar add-on dari harga efektif
@@ -38,6 +40,7 @@ export function homeShortcuts(theme, addons, services) {
   const anyAddonForSale = Array.isArray(addons) && addons.some((a) => a && a.enabled !== false);
   return {
     addons: t.enableHomeAddonsShortcut !== false && t.enableAddonsStep !== false && anyAddonForSale,
+    extra: t.enableAddonsStep !== false && t.freeEventMode !== true && anyAddonForSale,
     pasFoto: t.enableHomePasFotoShortcut !== false && !(services ?? []).some(isPasFoto),
   };
 }

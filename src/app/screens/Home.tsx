@@ -64,8 +64,14 @@ export function Home() {
       preloadGallery(200);
       fetch("http://localhost:5000/api/current-customer").then((r) => r.json()).then((c) => { if (alive) setBooking(c?.booking ?? null); }).catch(() => {});
     };
-    look();
-    const interval = setInterval(look, 5000);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    // An addition that ended here, finished or not: the gallery goes back to the customer who is next.
+    // Only then is it read, or this screen would keep photos of the one who just left.
+    fetch("http://localhost:5000/api/session-extras/close", { method: "POST" }).catch(() => {}).then(() => {
+      if (!alive) return;
+      look();
+      interval = setInterval(look, 5000);
+    });
     return () => { alive = false; clearInterval(interval); };
   }, []);
 

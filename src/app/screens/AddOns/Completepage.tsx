@@ -62,7 +62,7 @@ export function CompletePage() {
   const {
     sessionId, makeStory, instagramUsernames, peopleCount, addonsOnly, joinedBonus, coupleMode, totalPrint,
     templates, a4Count, miscAddons, softcopyPriceLabel, customerName, regularPrint, bonusPrint,
-    serviceName, pasfoto, booking,
+    serviceName, pasfoto, booking, extraOf,
   } = summary;
 
   // Set by the Kirim Softcopy step: where the link went (or will go).
@@ -346,7 +346,10 @@ export function CompletePage() {
                 <Row label={`Tambahan ${pasfoto.extraSheets} lembar`} value={`+Rp ${pasfoto.extraTotal.toLocaleString("id-ID")}`} />
               )}
               {pasfoto ? null : addonsOnly ? (
-                <Row label="Jenis" value="Hanya Add-on" />
+                <>
+                <Row label="Jenis" value={extraOf ? `Tambahan sesi ${extraOf.time}` : "Hanya Add-on"} />
+                {extraOf && customerName && <Row label="Nama Customer" value={customerName} />}
+                </>
               ) : (
               <Row
                 label={coupleMode ? "Couple Mode" : "Regular"}

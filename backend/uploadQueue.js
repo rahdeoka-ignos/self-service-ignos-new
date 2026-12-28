@@ -4,6 +4,8 @@ import { childPath, writeJsonAtomic } from "./safety.js";
 import { freeFolderName } from "./sessionFolder.js";
 import { uploadErrorReason } from "./queueJob.js";
 
+export const WAITS_FOR_FIRST = "Menunggu sesi pertama customer ini terunggah.";
+
 /**
  * deleteUploaded: () => boolean. True on a booth that sends its prints to a print hub and whose
  * owner turned on "Hapus foto setelah terunggah" (Admin → Penyimpanan): once every file of the
@@ -14,9 +16,12 @@ import { uploadErrorReason } from "./queueJob.js";
  * studio has switched to another Google account since (the old Drive was full), that folder refuses new
  * files, so the session gets a new folder with ALL its files: the customer needs one complete link.
  * onLinkChanged: (sessionId) => void, once that new folder is complete.
+ *
+ * firstFolder: (sessionId) => { folder, queued }. An addition to a finished session (backend/sessionExtras.js)
+ * goes into the folder of that first session, and waits while the first one has none.
  */
 export function createQueueUploader({ queueDir, archiveDir, createFolder, uploadFiles, updateSession, deleteUploaded = () => false,
-  folderUsable = async () => true, onLinkChanged = () => {}, io = fs }) {
+  folderUsable = async () => true, onLinkChanged = () => {}, firstFolder = () => ({ folder: null, queued: false }), io = fs }) {
   const active = new Set();
   /** newFolder: the Drive folder was made a moment ago for this very upload; no need to check it. */
   async function uploadQueuedSession(folderName, onProgress, { newFolder = false } = {}) {
@@ -31,10 +36,14 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       const save = () => writeJsonAtomic(metaPath, meta);
       const names = meta.files ?? io.readdirSync(folder).filter((f) => /\.(jpg|jpeg|png|webp|pdf)$/i.test(f));
       meta.files = names;
+      const first = meta.extraOf ? firstFolder(meta.extraOf) : null;
+      const isNew = first?.folder && first.folder.folderId !== meta.driveFolder?.folderId && !meta.oldDriveFolders?.some((f) => f.folderId === first.folder.folderId);
+      if (isNew && !meta.uploadedFiles?.length) meta.driveFolder = first.folder;
       const oldFolder = meta.driveFolder;
       // Everything already uploaded (only archiving failed): the old folder is complete, keep it.
       const unfinished = names.some((name) => !meta.uploadedFiles?.includes(name));
       const replaceFolder = Boolean(oldFolder) && !newFolder && unfinished && !(await folderUsable(oldFolder.photosFolderId || oldFolder.folderId));
+      if ((!oldFolder || replaceFolder) && first?.queued) throw Object.assign(new Error(WAITS_FOR_FIRST), { waiting: true });
       if (!oldFolder || replaceFolder) {
         // Branch recorded when the session was saved, so a late retry still lands in the right cabang.
         // Same time as the customer's folder of prints: when the session started on the kiosk.
@@ -83,7 +92,7 @@ export function createQueueUploader({ queueDir, archiveDir, createFolder, upload
       return { folderResult: meta.driveFolder, filesUploaded: names.length, localDeleted };
     } catch (error) {
       if (meta) {
-        updateSession(meta.id, { driveStatus: meta.status === "uploaded" ? "archive_pending" : "upload_failed", driveError: uploadErrorReason(error) });
+        updateSession(meta.id, { driveStatus: error.waiting ? "queued" : meta.status === "uploaded" ? "archive_pending" : "upload_failed", driveError: uploadErrorReason(error) });
       }
       throw error;
     } finally {
