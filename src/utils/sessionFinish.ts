@@ -28,7 +28,7 @@ export interface SessionSummary {
   /** Service of the booking web (Polkadot, Pas Foto, …); undefined for Photo Box and Photo Studio. */
   serviceName?: string;
   /** Pas Foto: sheets printed, and the ones above the package. Softcopy is part of the package. */
-  pasfoto?: { sheets: number; extraSheets: number; extraTotal: number; prints: { label: string; count: number }[] };
+  pasfoto?: { sheets: number; extraSheets: number; extraTotal: number; prints: { label: string; amount: string }[] };
   studioName: string;
   customerName: string;
   instagramUsernames: string[];
@@ -85,7 +85,7 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge, se
   const sheets = Number(s.pasfotoSheets) || 0;
   const extraSheets = Math.max(0, sheets - (booking?.sheets ?? service?.sheets ?? 0));
   const pasfoto = service?.kind === "pasfoto" ? { sheets, extraSheets, extraTotal: extraSheets * (booking?.sheetPrice || service.sheetPrice || 0),
-    prints: Object.entries((s.pasfotoPrints ?? {}) as Record<string, number>).map(([size, count]) => ({ label: sizeLabel(size), count })) } : undefined;
+    prints: Object.entries((s.pasfotoPrints ?? {}) as Record<string, number>).map(([size, count]) => ({ label: sizeLabel(size), amount: `${count} ${service.sheets ? "foto" : "file"}` })) } : undefined;
   // Sesi hanya add-on tidak menawarkan Story/softcopy: tidak ada biaya softcopy.
   const makeStory: boolean = addonsOnly ? false : s.makeStory ?? false;
   const instagramUsernames: string[] = s.instagramUsernames ?? [];
@@ -192,7 +192,7 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
     if (sum.serviceName) drawRow("Layanan", sum.serviceName);
     if (sum.pasfoto) {
       // Pas Foto: one person, no template or bonus.
-      for (const p of sum.pasfoto.prints) drawRow(`Pas foto ${p.label}`, `${p.count} foto`);
+      for (const p of sum.pasfoto.prints) drawRow(`Pas foto ${p.label}`, p.amount);
       if (sum.pasfoto.sheets > 0) drawRow("Kertas 4R", `${sum.pasfoto.sheets} lembar`);
       if (sum.pasfoto.extraSheets > 0) drawRow(`Tambahan ${sum.pasfoto.extraSheets} lembar`, `+Rp ${sum.pasfoto.extraTotal.toLocaleString("id-ID")}`);
       y += 2;

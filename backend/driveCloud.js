@@ -112,12 +112,15 @@ export function sessionFolderPlan({ settings, branch = null, studioName = "", cu
   return { parents, name: `${label} - ${time}${suffix}` };
 }
 
+/** A Pas Foto of a softcopy-only package (PasFoto.tsx): never printed, it is what the customer bought. */
+export const isSoftcopyResult = (name) => /^pasfoto-softcopy-.*\.jpg$/i.test(name);
+
 /** Which of a session's files go to Drive (all of them stay in the local archive). */
 export function filesToUpload(names, printNames, contents) {
   const prints = new Set(printNames);
   const mode = pick(contents, CONTENTS, "all");
   if (mode === "prints") return names.filter((n) => prints.has(n));
-  if (mode === "raw") return names.filter((n) => !prints.has(n));
+  if (mode === "raw") return names.filter((n) => !prints.has(n) || isSoftcopyResult(n));
   return [...names];
 }
 

@@ -357,7 +357,7 @@ export function CompletePage() {
                 label="Sesi"
               />
               {serviceName && <Row label="Layanan" value={serviceName} />}
-              {pasfoto?.prints.map((p) => <Row key={p.label} label={`Pas foto ${p.label}`} value={`${p.count} foto`} />)}
+              {pasfoto?.prints.map((p) => <Row key={p.label} label={`Pas foto ${p.label}`} value={p.amount} />)}
               {pasfoto && pasfoto.sheets > 0 && <Row label="Kertas 4R" value={`${pasfoto.sheets} lembar`} />}
               {pasfoto && pasfoto.extraSheets > 0 && (
                 <Row label={`Tambahan ${pasfoto.extraSheets} lembar`} value={`+Rp ${pasfoto.extraTotal.toLocaleString("id-ID")}`} />

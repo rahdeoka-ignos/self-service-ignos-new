@@ -35,8 +35,6 @@ export function Home() {
   const price = (amount: number) => (theme.freeEventMode ? undefined : formatPrice(amount));
   // The card tapped, when the branch sells more kinds of it (Photo Box: also Polkadot, Photobox Large).
   const [choosing, setChoosing] = useState<{ id: string; title: string } | null>(null);
-  // Pas Foto without printing goes straight to the receipt, so a wrong tap is caught first.
-  const [confirmService, setConfirmService] = useState<ServicePricing | null>(null);
 
   // The booking staff picked when importing these photos: either card starts what was booked.
   const [booking, setBooking] = useState<WebBooking | null>(null);
@@ -45,8 +43,7 @@ export function Home() {
     const serviceId = booking ? bookedServiceId(booking, pricing.services, tapped) : tapped;
     const service = findService(pricing.services, serviceId);
     if (service?.kind !== "pasfoto") navigate("/people-count", { state: { serviceId, ...(booking ? { booked: { people: booking.people, maxPeople: booking.maxPeople } } : {}) } });
-    else if (service.sheets) void startPasFoto(service, navigate);
-    else setConfirmService(service);
+    else void startPasFoto(service, navigate);
   };
   const selectCard = (id: string) => {
     const card = services.find((s) => s.id === id);
@@ -154,20 +151,6 @@ export function Home() {
           onPick={(id) => { setChoosing(null); selectService(id); }}
           onClose={() => setChoosing(null)}
         />
-      )}
-
-      {confirmService && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-6" role="dialog" aria-modal="true" aria-labelledby="confirm-service">
-          <div data-kiosk-ui="dialog" className="bg-white p-10 rounded-xl border-4 border-black max-w-xl w-full text-center">
-            <h2 id="confirm-service" className="text-3xl font-bold mb-3">{confirmService.name}</h2>
-            {!theme.freeEventMode && <p className="text-3xl font-bold mb-3">{formatPrice(booking ? booking.total : confirmService.basePrice)}</p>}
-            <p className="text-xl opacity-70 mb-8">Semua foto di sesi ini dikirim sebagai softcopy, lalu struknya dicetak.</p>
-            <div className="flex gap-4">
-              <BrutalistButton className="w-full" variant="outline" onClick={() => setConfirmService(null)}>Kembali</BrutalistButton>
-              <BrutalistButton className="w-full" onClick={() => { const s = confirmService; setConfirmService(null); void startPasFoto(s, navigate); }}>Lanjut</BrutalistButton>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Secret Camera Import Modal */}

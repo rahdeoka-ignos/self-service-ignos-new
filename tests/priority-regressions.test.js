@@ -419,7 +419,7 @@ test("a print the server saved but could not send lets the session go on after t
   const save = () => api.apiFetch("http://localhost:5000/api/save-print?printProfile=4r", { method: "POST" });
   assert.equal(await api.printOrKeep(save), false); // not thrown: the arrangement screen keeps going
   assert.equal(events[0].type, "ignos-print-error"); // and the customer still sees why
-  assert.match(events[0].detail, /belum dikonfigurasi/);
+  assert.match(events[0].detail.message, /belum dikonfigurasi/);
   let closed = false;
   const waiting = api.waitForPrintNoticeClosed().then(() => { closed = true; });
   await new Promise((r) => setTimeout(r, 0));
