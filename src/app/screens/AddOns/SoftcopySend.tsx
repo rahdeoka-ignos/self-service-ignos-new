@@ -58,7 +58,7 @@ export function SoftcopySend() {
   const summaryFor = (phone?: string) =>
     buildSessionSummary(
       { ...location.state, customerPhone: phone },
-      { studioName: theme.studioName || FALLBACK_STUDIO_NAME, softcopyCharge: pricing?.session?.softcopyCharge ?? 25000 },
+      { studioName: theme.studioName || FALLBACK_STUDIO_NAME, softcopyCharge: pricing?.session?.softcopyCharge ?? 25000, services: pricing?.services },
     );
   const customerName = useMemo(() => summaryFor().customerName, [location.state]);
 

@@ -1,3 +1,5 @@
+import type { SessionPayment, WebBooking } from "./booking";
+
 export interface SessionItemBreakdown {
   name: string;
   qty: number;
@@ -24,10 +26,12 @@ export interface SessionRecord {
   peopleCount: number;
   /** Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih. */
   addonsOnly?: boolean;
+  /** Layanan dari web booking (Polkadot, Pas Foto, …); kosong untuk Photo Box dan Photo Studio. */
+  serviceName?: string;
   coupleMode: boolean;
   joinedBonus: boolean;
   makeStory: boolean;
-  softcopyType: "story_free" | "paid" | "none";
+  softcopyType: "story_free" | "paid" | "none" | "included";
   softcopyCharge: number;
   prints: {
     regular: number;
@@ -39,6 +43,9 @@ export interface SessionRecord {
   basePrice: number;
   totalAddonsPrice: number;
   totalPrice: number;
+  /** Booking of the booking web, and the payment staff took for this session on the kiosk. */
+  booking?: WebBooking | null;
+  payment?: SessionPayment;
   driveFolderName?: string;
   driveWebViewLink?: string;
 }

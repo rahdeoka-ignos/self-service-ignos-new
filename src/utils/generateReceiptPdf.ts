@@ -19,7 +19,10 @@ export interface ReceiptData {
   subtotal: number;
   discount?: number;
   total: number;
-  paymentMethod: "cash" | "qris" | "transfer";
+  /** Already paid with the booking; the payment below is the rest. */
+  deposit?: number;
+  /** null: nothing was left to pay. */
+  paymentMethod: "cash" | "qris" | "transfer" | null;
   cashReceived?: number;
   cashChange?: number;
   studioName?: string;
@@ -59,7 +62,7 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<{
 
   // Generous height calculation so layout breathes beautifully without cramping
   const itemsCount = Math.max(1, data.items?.length || 1);
-  const H = Math.max(200, 175 + itemsCount * 13 + (data.notes ? 10 : 0));
+  const H = Math.max(200, 175 + itemsCount * 13 + (data.notes ? 10 : 0) + (data.deposit ? 12 : 0));
 
   const pdf = new jsPDF({
     orientation: "portrait",
@@ -236,7 +239,11 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<{
       ? "QRIS (NON-TUNAI)"
       : "TRANSFER BANK";
 
-  drawSummaryRow("Metode Pembayaran", methodLabel);
+  if (data.deposit) {
+    drawSummaryRow("Dibayar saat booking", formatRupiahPdf(data.deposit));
+    drawSummaryRow("Dibayar sekarang", formatRupiahPdf(data.total - data.deposit), true, 8.5);
+  }
+  if (data.paymentMethod) drawSummaryRow("Metode Pembayaran", methodLabel);
 
   if (data.paymentMethod === "cash" && typeof data.cashReceived === "number") {
     drawSummaryRow("Uang Diterima", formatRupiahPdf(data.cashReceived));

@@ -71,12 +71,13 @@ export function createCurrentCustomer({ file, now = () => new Date(), listPhotos
       try { writeJsonAtomic(file, { name: "", importedAt: now().toISOString(), source: "galeri berubah" }); } catch {}
       return { ...EMPTY };
     }
-    return { name, importedAt: typeof data.importedAt === "string" ? data.importedAt : null, source: data.source || null };
+    return { name, importedAt: typeof data.importedAt === "string" ? data.importedAt : null, source: data.source || null, ...(data.booking ? { booking: data.booking } : {}) };
   }
-  /** Ganti nama galeri (dipanggil setelah import berhasil). Nama kosong menghapus nama lama. */
-  function set(name, { source = "import" } = {}) {
+  /** Ganti nama galeri (dipanggil setelah import berhasil). Nama kosong menghapus nama lama. `booking`: booking web customer ini. */
+  function set(name, { source = "import", booking = null } = {}) {
     const clean = cleanCustomerName(name);
     const record = { name: clean, importedAt: now().toISOString(), source: String(source || "import").slice(0, 60) };
+    if (clean && booking) record.booking = booking;
     if (clean && listPhotos) record.photos = listPhotos();
     writeJsonAtomic(file, record);
     return record;

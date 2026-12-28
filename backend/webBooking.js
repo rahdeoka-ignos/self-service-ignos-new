@@ -1,0 +1,227 @@
+// Booking web di kiosk: daftar booking hari ini, tagihan satu sesi, dan pembayarannya jadi nota di web.
+//
+// The studio's booking web (repo pocip-booking, app/Services/StudioKiosk.php) made a key for its
+// kiosks; it arrives with the settings of the owner panel (backend/configSync.js). With it the kiosk
+// reads today's bookings (kept in data/web-booking.json, so a short outage changes nothing) and sends
+// every payment staff took here. A payment lives on its session in data/sessions.json (`payment`) and
+// is sent until the web answers; the same token never makes a second receipt.
+// Without a key nothing here is active and the kiosk works as it always did.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { writeJsonAtomic } from "./safety.js";
+import { findService, nonNegative } from "./pricing.js";
+
+export const REFRESH_EVERY_MS = 60_000;
+export const PAY_METHODS = ["cash", "qris", "transfer"];
+const TIMEOUT_MS = 6_000;
+const KEY_HEADER = "X-Pocip-Kiosk";
+
+const text = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "");
+const whole = (v, max = 1_000_000_000) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
+const item = (i) => ({ name: text(i?.name, 120) || "Tambahan", qty: Math.max(1, whole(i?.qty, 999) ?? 1), price: whole(i?.price) ?? 0 });
+
+/** { site, key } of the panel's `receipts`, or null. A key never travels over plain http, except to this computer. */
+export function webBookingLink(receipts) {
+  const { web, site, key } = receipts || {};
+  if (web !== true || typeof site !== "string" || site.length > 200 || typeof key !== "string" || !/^pkk_[A-Za-z0-9]{40}$/.test(key)) return null;
+  return /^https:\/\/[^\s/]+/i.test(site) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(site) ? { site: site.replace(/\/+$/, ""), key } : null;
+}
+
+/** One booking as this kiosk uses it, or null when it is not one (it may come from another computer of the studio). */
+export function cleanBooking(raw) {
+  const id = whole(raw?.id, Number.MAX_SAFE_INTEGER);
+  const [total, paid, people] = [whole(raw?.total), whole(raw?.paid), whole(raw?.people, 99)];
+  if (!id || total === null || paid === null || !people || !text(raw.name, 100)) return null;
+  const counted = Math.max(people, whole(raw.counted, 99) ?? 0);
+  return {
+    id, time: text(raw.time, 20), name: text(raw.name, 100), service: text(raw.service, 80), product: text(raw.product, 120), room: text(raw.room, 80),
+    kioskService: text(raw.kioskService, 80) || null, kind: raw.kind === "pasfoto" ? "pasfoto" : "photo",
+    people, counted, maxPeople: Math.max(counted, whole(raw.maxPeople, 99) ?? 0), personPrice: whole(raw.personPrice) ?? 0,
+    total, paid, items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 40).map(item),
+    sheets: whole(raw.sheets, 1000) ?? 0, sheetPrice: whole(raw.sheetPrice) ?? 0,
+    notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => text(n, 300)).filter(Boolean).slice(0, 5),
+    webOnly: raw.webOnly === true,
+  };
+}
+
+/** What a session costs with this booking (or without one): the fields of the session that change. */
+export function bookingPatch(session, booking, pricing) {
+  const service = findService(pricing, session.serviceId);
+  const sheets = nonNegative(session.pasfotoSheets);
+  const included = booking ? booking.sheets : service?.sheets ?? 0;
+  const miscAddons = (session.miscAddons || []).filter((a) => a.kind !== "pasfoto");
+  if (sheets > included) miscAddons.push({ name: "Tambahan lembar pas foto", qty: sheets - included, price: (booking?.sheetPrice || service?.sheetPrice) ?? 0, kind: "pasfoto" });
+  const sum = (list) => (list || []).reduce((n, a) => n + a.qty * nonNegative(a.price), 0);
+  const a4 = nonNegative(session.totalAddonsPrice) - sum(session.miscAddons);
+  const basePrice = booking ? bookingBase(booking, session.peopleCount) : nonNegative(session.walkInPrice, session.basePrice);
+  const totalAddonsPrice = sum(miscAddons) + a4;
+  return { booking: booking || null, basePrice, miscAddons, totalAddonsPrice, totalPrice: basePrice + totalAddonsPrice + nonNegative(session.softcopyCharge) };
+}
+
+/** The booked price, plus people above the booking. Fewer people keep the booked price (Kasir web lowers it). */
+export function bookingBase(booking, people) {
+  return booking.total + Math.max(0, nonNegative(people) - booking.counted) * booking.personPrice;
+}
+
+const SERVICE_NAMES = { "photo-box": "Photo Box", "photo-studio": "Photo Studio" };
+
+/** The bill of a kiosk session: `items` is the package, `extras` everything on top, `due` what is still to be paid. */
+export function sessionBill(s) {
+  const b = s.booking || null;
+  const people = nonNegative(s.peopleCount);
+  const extras = [];
+  if (b && people > b.counted && b.personPrice) extras.push({ name: "Tambahan orang di studio", qty: people - b.counted, price: b.personPrice });
+  const addons = (s.miscAddons || []).map((a) => item({ ...a, price: Math.round(nonNegative(a.price)) }));
+  extras.push(...addons);
+  const a4Count = nonNegative(s.a4Count);
+  const a4 = nonNegative(s.totalAddonsPrice) - addons.reduce((n, a) => n + a.qty * a.price, 0);
+  if (a4Count && a4 > 0) extras.push(item({ name: "Cetak A4", qty: a4Count, price: Math.round(a4 / a4Count) }));
+  if (nonNegative(s.softcopyCharge)) extras.push(item({ name: "Softcopy tanpa Story", qty: 1, price: nonNegative(s.softcopyCharge) }));
+  const items = b ? b.items : s.addonsOnly ? []
+    : [item({ name: [s.serviceName || SERVICE_NAMES[s.serviceId] || "Sesi foto", people > 1 ? `${people} orang` : ""].filter(Boolean).join(" · "), qty: 1, price: nonNegative(s.basePrice) })];
+  const total = nonNegative(s.totalPrice);
+  const paid = b?.paid ?? 0;
+  return { booking: b && { id: b.id, time: b.time, name: b.name, product: b.product, total: b.total, notes: b.notes }, items, extras, total, paid, due: Math.max(0, total - paid) };
+}
+
+/** A payment staff took for this session. `body` is what the web gets, fixed at this moment. */
+export function buildPayment(session, { method, received, branch, device, now = new Date() }) {
+  const bill = sessionBill(session);
+  const token = crypto.randomUUID();
+  const paidWith = bill.due > 0 ? method : null;
+  const cash = paidWith === "cash" ? { received: Math.max(bill.due, nonNegative(received, bill.due)) } : null;
+  const name = session.customerName && session.customerName !== "Customer" ? session.customerName : bill.booking?.name;
+  return {
+    status: "pending", method: paidWith, amount: bill.due, ...(cash ? { received: cash.received, change: cash.received - bill.due } : {}),
+    paidAt: now.toISOString(), number: `KIOSK-${token.slice(0, 8).toUpperCase()}`,
+    body: {
+      token, branch: session.branchId || branch || "", booking: bill.booking?.id ?? null, service: session.addonsOnly ? null : session.serviceId || "photo-box", name: name ? String(name).slice(0, 100) : null,
+      people: nonNegative(session.peopleCount), session: session.id, device: String(device || "").slice(0, 40) || null,
+      items: bill.booking ? bill.extras : [...bill.items, ...bill.extras], total: bill.total,
+      payments: paidWith ? { [paidWith]: bill.due } : {}, received: cash?.received ?? null, at: now.toISOString(),
+    },
+  };
+}
+
+/** The payment as screens see it. */
+export function publicPayment(p) {
+  return p ? { status: p.status, method: p.method, amount: p.amount, received: p.received ?? null, change: p.change ?? 0, paidAt: p.paidAt, number: p.number, error: p.error || null } : null;
+}
+
+const rupiah = (n) => `Rp ${nonNegative(n).toLocaleString("id-ID")}`;
+export const METHOD_LABELS = { cash: "Cash", qris: "QRIS", transfer: "Transfer" };
+
+/** The receipt as a WhatsApp message. */
+export function receiptMessage(session, studioName) {
+  const bill = sessionBill(session);
+  const p = session.payment;
+  const lines = [...bill.items, ...bill.extras].map((i) => `${i.name}${i.qty > 1 ? ` x${i.qty}` : ""}: ${rupiah(i.qty * i.price)}`);
+  return [`*Struk ${studioName}*`, p.number, "", ...lines, "", `*Total: ${rupiah(bill.total)}*`,
+    bill.paid ? `Sudah dibayar saat booking: ${rupiah(bill.paid)}` : null, p.method ? `Dibayar ${METHOD_LABELS[p.method]}: ${rupiah(p.amount)}` : null,
+    "", "Terima kasih sudah berfoto di studio kami."].filter((l) => l !== null).join("\n");
+}
+
+const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/**
+ * @param {{ file: string, getLink: () => {site: string, key: string}|null, getBranch: () => string,
+ *   getSessions: () => object[], updateSession: (id: string, changes: object) => void, fetchImpl?: typeof fetch, now?: () => Date, log?: Console }} o
+ */
+export function createWebBooking({ file, getLink, getBranch, getSessions, updateSession, fetchImpl = fetch, now = () => new Date(), log = console }) {
+  const empty = () => ({ date: dayOf(now()), branch: getBranch(), open: [], known: {}, at: null, error: null });
+  const read = () => {
+    try {
+      const c = JSON.parse(fs.readFileSync(file, "utf8"));
+      return c?.date === dayOf(now()) && c.branch === getBranch() && Array.isArray(c.open) ? c : empty();
+    } catch { return empty(); }
+  };
+
+  async function call(method, path, body) {
+    const link = getLink();
+    if (!link) throw new Error("Kiosk belum tersambung ke web booking.");
+    let res, data = null;
+    try {
+      res = await fetchImpl(link.site + path, { method, headers: { Accept: "application/json", [KEY_HEADER]: link.key, ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      data = await res.json().catch(() => null);
+    } catch { throw new Error("Web booking tidak bisa dihubungi."); }
+    return { status: res.status, data };
+  }
+
+  /** Reads today's bookings. False when the web could not be asked; the last list stays. */
+  let reading = null;
+  function refresh() {
+    if (!getLink()) return Promise.resolve(false);
+    reading ??= (async () => {
+      const cache = read();
+      try {
+        const { status, data } = await call("GET", `/api/kiosk/bookings?branch=${encodeURIComponent(cache.branch)}`);
+        if (status !== 200 || !Array.isArray(data?.bookings)) throw new Error(text(data?.error, 200) || `Web booking menjawab HTTP ${status}.`);
+        const open = data.bookings.map(cleanBooking).filter(Boolean);
+        writeJsonAtomic(file, { ...cache, open: open.map((b) => b.id), known: { ...cache.known, ...Object.fromEntries(open.map((b) => [b.id, b])) }, at: now().toISOString(), error: null });
+        return true;
+      } catch (err) {
+        if (cache.error !== err.message) { log.warn(`[booking] ${err.message}`); writeJsonAtomic(file, { ...cache, error: err.message }); }
+        return false;
+      }
+    })().finally(() => { reading = null; });
+    return reading;
+  }
+
+  /** Bookings that still need a payment, without the ones already paid on this computer. */
+  function list() {
+    const cache = read();
+    const done = new Set(getSessions().filter((s) => s.payment && s.booking).map((s) => s.booking.id));
+    return { bookings: cache.open.filter((id) => !done.has(id)).map((id) => cache.known[id]).filter(Boolean), at: cache.at, error: cache.error };
+  }
+
+  /** Sends the payments that are waiting, oldest first. A refusal is final until staff try it again. */
+  let sending = Promise.resolve();
+  function flush() {
+    sending = sending.then(async () => {
+      if (!getLink()) return;
+      for (const s of getSessions().filter((x) => x.payment?.status === "pending").reverse()) {
+        const { error, ...payment } = s.payment;
+        let reply;
+        try { reply = await call("POST", "/api/kiosk/receipts", payment.body); }
+        catch (err) { if (error !== err.message) updateSession(s.id, { payment: { ...payment, error: err.message } }); return; }
+        const { status, data } = reply;
+        if (status === 200 && data?.success) {
+          updateSession(s.id, { payment: { ...payment, status: "sent", number: text(data.receipt?.number, 60) || payment.number } });
+        } else if (status === 409 || status === 422) {
+          log.warn(`[booking] Nota sesi ${s.id} ditolak web: ${data?.error || status}`);
+          updateSession(s.id, { payment: { ...payment, status: "refused", error: text(data?.error, 300) || "Nota ditolak web booking." } });
+        } else {
+          updateSession(s.id, { payment: { ...payment, error: text(data?.error, 300) || `Web booking menjawab HTTP ${status}.` } });
+          return; // the web itself has a problem: the rest waits as well
+        }
+      }
+    }).catch((err) => log.error("[booking]", err.message));
+    return sending;
+  }
+
+  return {
+    connected: () => Boolean(getLink()),
+    refresh, list, flush,
+    isOpen: (id) => read().open.includes(id),
+    /** The newest version of a booking of today, also one that was settled meanwhile. */
+    find: (id) => read().known[id] || null,
+  };
+}
+
+/** One staff PIN opens one session's bill for a few minutes, without an admin session on the customer screen. */
+export function createPayTickets({ now = Date.now, ttl = 10 * 60_000 } = {}) {
+  const tickets = new Map();
+  return {
+    issue(sessionId) {
+      for (const [t, v] of tickets) if (v.expires <= now()) tickets.delete(t);
+      const ticket = crypto.randomBytes(24).toString("hex");
+      tickets.set(ticket, { sessionId, expires: now() + ttl });
+      return ticket;
+    },
+    valid(ticket, sessionId) {
+      const t = typeof ticket === "string" ? tickets.get(ticket) : null;
+      return Boolean(t && t.sessionId === sessionId && t.expires > now());
+    },
+  };
+}

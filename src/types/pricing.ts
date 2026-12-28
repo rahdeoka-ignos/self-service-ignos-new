@@ -19,6 +19,22 @@ export interface VariantPricing {
   orientation?: "portrait" | "landscape";
 }
 
+/** A service of the booking web besides Photo Box and Photo Studio (backend/pricing.js cleanServices). */
+export interface ServicePricing {
+  id: string;
+  name: string;
+  kind: "photo" | "pasfoto";
+  basePrice: number;
+  includedPeople: number;
+  extraPersonPrice: number;
+  maxPeople: number;
+  /** Pas Foto: printed sheets in the package (0 = softcopy only) and the price of each one more. */
+  sheets?: number;
+  sheetPrice?: number;
+  /** Pas Foto: photos per 4R sheet for each standard size, as set in the Katalog. */
+  perSheet?: Record<string, number>;
+}
+
 export interface PricingConfig {
   currency: string;
   currencySymbol: string;
@@ -47,6 +63,10 @@ export interface PricingConfig {
   // Harga khusus per cabang di atas harga dasar (backend/pricing.js). Hanya ada di dokumen
   // lengkap (GET /api/pricing?base=1); GET /api/pricing sudah menerapkannya.
   branchPrices?: Record<string, BranchPriceOverride>;
+  // Harga dari Katalog web booking (backend/pricing.js keepBookingPrices): terkunci di sini.
+  bookingPrices?: Record<string, BranchPriceOverride & { services?: ServicePricing[] }>;
+  // Layanan web booking yang dijual cabang komputer ini. Hanya di GET /api/pricing.
+  services?: ServicePricing[];
   // Cabang komputer ini, untuk harga dari GET /api/pricing (null = belum diatur → harga dasar).
   activeBranch?: { id: string; name: string } | null;
 }

@@ -70,6 +70,8 @@ export function buildTransaction(s, { booth = null } = {}) {
     joinedBonus: Boolean(s.joinedBonus),
     softcopyType: softcopy ? (softcopy.free ? "story_free" : softcopy.paid ? "paid" : null) : null,
     softcopyCharge: softcopy?.revenue || 0,
+    // Only for services of the booking web, for the same reason.
+    ...(s.serviceName ? { serviceName: String(s.serviceName).slice(0, 80) } : {}),
     ...(instagram.length ? { instagramUsernames: instagram } : {}),
     prints: { regular: prints.regular, bonus: prints.bonus },
     a4Count: nonNegative(s.a4Count),

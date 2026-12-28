@@ -50,7 +50,7 @@ import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { printReadyPhoto } from "./backend/printColor.js";
 import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
-import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, cleanStudioRates } from "./backend/pricing.js";
+import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, keepBookingPrices, cleanStudioRates } from "./backend/pricing.js";
 import { cleanInstagram, createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
 import { presetCatalog } from "./backend/themePresetRequest.js";
@@ -59,6 +59,7 @@ import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
+import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS, afterLinkChange, waitsForStaff } from "./backend/softcopySend.js";
 
@@ -91,6 +92,12 @@ app.use("/api", (req, res, next) => {
 
 // Customer screen: reload on Home when settings changed (Pengaturan cloud).
 app.get("/api/config-sync/stamp", (req, res) => res.json({ stamp: settingsStamp }));
+// Admin: revenue is counted from the booking web's receipts, so this computer's totals are session values.
+// `booking`: this kiosk reads the web's bookings and turns payments taken here into its receipts.
+app.get("/api/web-cashier", (req, res) => {
+  const webCashier = configSync?.webCashier() ?? null;
+  res.json({ webCashier: webCashier && { ...webCashier, booking: webBooking.connected() } });
+});
 // Admin: when this computer last matched the studio's settings on the owner server.
 app.get("/api/config-sync/status", (req, res) => {
   res.json({ connected: Boolean(transactionNotifyConfig()), ...(configSync ? configSync.status() : { lastSyncAt: null, lastError: null, versions: {} }) });
@@ -159,6 +166,22 @@ const currentCustomer = createCurrentCustomer({
   file: path.join(DATA_ROOT, "data/current-customer.json"),
   listPhotos: () => { try { return fs.readdirSync(PHOTOS_DIR).filter((f) => !f.startsWith(".") && /\.(jpe?g|png|webp)$/i.test(f)); } catch { return []; } },
 });
+// Booking web of this studio: today's bookings and the payments taken here (backend/webBooking.js).
+const webBooking = createWebBooking({
+  file: path.join(DATA_ROOT, "data/web-booking.json"),
+  getLink: () => configSync?.webBooking() ?? null,
+  getBranch: () => activeBranch()?.id || "",
+  getSessions: () => { try { return readSessions(); } catch { return []; } },
+  updateSession: (id, changes) => updateDriveSession(id, changes),
+});
+const payTickets = createPayTickets();
+/** The booking staff picked at import. Throws when it is not in today's list any more. */
+function pickedBooking(id) {
+  if (id === undefined || id === null || id === "") return null;
+  const booking = webBooking.find(Number(id));
+  if (!booking) throw Object.assign(new Error("Booking itu tidak ada lagi di daftar hari ini. Pilih ulang bookingnya."), { status: 400 });
+  return booking;
+}
 // Paper counted per printer profile on the machine that prints (git-ignored).
 const paperStock = createPaperStock({ file: path.join(DATA_ROOT, "data/paper-stock.json") });
 // Ink levels from CUPS (macOS). Printer status is polled every few seconds — also by
@@ -837,7 +860,12 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
     const minutes = now.getMinutes().toString().padStart(2, "0");
     const timeStr = `${hours}.${minutes}`;
 
-    const priced = priceKioskSession(req.body, branchPricing(), effectiveKioskTheme().theme.freeEventMode === true);
+    // The booking picked at import: its newest version, or the copy that came with the photos.
+    const bookingId = Number(req.body.bookingId) || 0;
+    const importedBooking = bookingId ? currentCustomer.get().booking : null;
+    const booking = bookingId ? webBooking.find(bookingId) ?? (importedBooking?.id === bookingId ? importedBooking : null) : null;
+    const freeEvent = effectiveKioskTheme().theme.freeEventMode === true;
+    const priced = priceKioskSession(req.body, branchPricing(), freeEvent, booking);
     const { addonsTotal, a4Total, softcopyTotal, basePrice: sessionBasePrice, totalPrice: finalTotalPrice } = priced;
 
     // ─── 1. SESSION STAGING QUEUE (ISOLASI FILE SESI PERTAMA KALI) ─────────
@@ -866,15 +894,20 @@ app.post("/api/upload-session-gdrive", async (req, res) => {
       // The name is copied so old sales keep their branch even if it is renamed or deleted later.
       branch: sessionBranch?.name || null,
       branchId: sessionBranch?.id || null,
-      // Photo Box or Photo Studio (priced separately in Harga & Paket).
+      // Photo Box or Photo Studio (priced separately in Harga & Paket), or a service of the booking web.
       serviceId: priced.serviceId,
+      // A service of the booking web (Polkadot, Pas Foto, …): its name at the time of the sale.
+      ...(priced.serviceName ? { serviceName: priced.serviceName } : {}),
       peopleCount: priced.addonsOnly ? 0 : Number(peopleCount) || 1,
       // Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih.
       ...(priced.addonsOnly ? { addonsOnly: true } : {}),
       coupleMode: Boolean(coupleMode),
       joinedBonus: Boolean(joinedBonus),
       makeStory: Boolean(makeStory),
-      softcopyType: priced.addonsOnly ? "none" : makeStory ? "story_free" : "paid",
+      ...(booking && !priced.addonsOnly && !freeEvent ? { booking } : {}),
+      // Kept for staff who pick or remove the booking afterwards (bookingPatch).
+      ...(webBooking.connected() ? { walkInPrice: priced.walkInPrice, pasfotoSheets: priced.pasfotoSheets } : {}),
+      softcopyType: priced.softcopyType,
       softcopyCharge: softcopyTotal,
       // Free softcopy (Story): the Instagram accounts that post it, for the owner to check.
       instagramUsernames: makeStory ? cleanInstagram(req.body.instagramUsernames) : [],
@@ -1964,15 +1997,16 @@ function trimImportBackups() {
 
 app.post("/api/camera-import/import", async (req, res) => {
   try {
-    const { target, force, customerName: rawName, ...body } = req.body || {};
+    const { target, force, customerName: rawName, booking: bookingId, ...body } = req.body || {};
     // The staff types who the photos are for; it names the customer's folders (Drive, Hasil Booth).
     const customerName = requireCustomerName(rawName);
+    const booking = pickedBooking(bookingId);
     // Kirim ke booth: the photos are checked here, then sent to the booth instead of this gallery.
     const deliver = target
-      ? (files, onProgress) => sendToBooth(String(target), files, { clearExisting: body.clearExistingPhotos !== false, force: force === true, customerName, onProgress })
+      ? (files, onProgress) => sendToBooth(String(target), files, { clearExisting: body.clearExistingPhotos !== false, force: force === true, customerName, booking, onProgress })
       : undefined;
     const result = await cameraImporter.import({ ...body, deliver, deliverTo: target ? String(target) : undefined });
-    if (!target && result?.success !== false) currentCustomer.set(customerName, { source: "camera" });
+    if (!target && result?.success !== false) currentCustomer.set(customerName, { source: "camera", booking });
     res.json({ ...result, customerName });
     trimImportBackups();
   }
@@ -2037,14 +2071,15 @@ app.post("/api/upload-photos", (req, res) => {
       if (!req.files?.length) throw new Error("Pilih foto untuk diunggah.");
       const clearExisting = req.body.clearExistingPhotos === "true";
       const customerName = requireCustomerName(req.body.customerName);
+      const booking = pickedBooking(req.body.booking);
       if (req.body.target) {
         for (const file of req.files) if (!/\.(jpe?g|png|webp)$/i.test(file.originalname)) throw new Error("Format foto tidak didukung.");
         const result = await sendToBooth(req.body.target, req.files.map((f) => ({ path: f.path, name: f.originalname })),
-          { clearExisting, force: req.body.force === "true", customerName });
+          { clearExisting, force: req.body.force === "true", customerName, booking });
         return res.json({ success: true, count: req.files.length, customerName, ...result });
       }
       const count = await installPhotos(req.files, { clearExisting });
-      currentCustomer.set(customerName, { source: "upload" });
+      currentCustomer.set(customerName, { source: "upload", booking });
       res.json({ success: true, count, customerName, message: "Foto sudah diperiksa dan siap di galeri." });
     } catch (err) { res.status(err.status === 409 ? 409 : 400).json({ success: false, error: err.message, busy: err.busy === true, screen: err.screen || null }); }
     finally {
@@ -2099,7 +2134,7 @@ app.post("/api/print-hub/photos/:batch/commit", requireBoothOfHub, async (req, r
     photoInboxBusy = true;
     const count = await installPhotos(batch.files, { clearExisting: batch.clearExisting });
     // The name the cashier typed comes with the photos (an older hub sends none: the name is cleared).
-    currentCustomer.set(batch.customerName || "", { source: batch.from || "pusat print" });
+    currentCustomer.set(batch.customerName || "", { source: batch.from || "pusat print", booking: batch.booking });
     console.log(`[Kirim foto] ${count} foto dari ${batch.from || "pusat print"} dipasang di galeri${batch.customerName ? ` (${batch.customerName})` : ""}.`);
     res.json({ success: true, count, message: `${count} foto sudah diperiksa dan siap di galeri booth.` });
   } catch (err) {
@@ -2128,7 +2163,7 @@ app.get("/api/photo-send/targets", (req, res) => res.json({ success: true, ...ph
 app.get("/api/current-customer", (req, res) => res.json({ success: true, ...currentCustomer.get() }));
 
 /** Hub side: send to the booth with this hostname. Errors carry `status` (409 = booth in use). */
-async function sendToBooth(hostname, files, { clearExisting = true, force = false, customerName = "", onProgress } = {}) {
+async function sendToBooth(hostname, files, { clearExisting = true, force = false, customerName = "", booking = null, onProgress } = {}) {
   const hub = readHubConfig(PRINT_HUB_JSON);
   if (hub.role !== "hub") throw Object.assign(new Error("Kirim ke booth hanya dari komputer pusat print (kasir)."), { status: 400 });
   const booth = boothRegistry.list().find((b) => b.hostname === hostname);
@@ -2138,7 +2173,7 @@ async function sendToBooth(hostname, files, { clearExisting = true, force = fals
     throw Object.assign(new Error(`${booth.name} masih memakai versi lama${booth.appVersion ? ` (${booth.appVersion})` : ""}. Perbarui aplikasi di booth itu ke ${PHOTO_SEND_MIN_VERSION} atau lebih baru.`), { status: 400 });
   }
   const result = await sendPhotosToBooth({ url: boothUrl(booth), token: hub.token, files, clearExisting, force,
-    from: "Kasir", customerName, onProgress });
+    from: "Kasir", customerName, booking, onProgress });
   return { ...result, target: { id: booth.hostname, name: booth.name },
     message: `${files.length} foto terkirim ke ${booth.name} dan siap dipilih pelanggan.` };
 }
@@ -3498,6 +3533,7 @@ const savePricingHandler = (req, res) => {
     const { activeBranch: _ignored, ...body } = req.body || {};
     updated = withCleanBranchPrices({ ...readPricing(), ...body }, { strict: true });
     updated.session = cleanStudioRates(updated.session, { strict: true });
+    updated = keepBookingPrices(updated, readPricing());
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
   }
@@ -3513,8 +3549,9 @@ app.put("/api/pricing", savePricingHandler);
 app.post("/api/pricing", savePricingHandler);
 
 app.post("/api/pricing/reset", (req, res) => {
-  writePricing(DEFAULT_PRICING);
-  res.json({ success: true, pricing: DEFAULT_PRICING });
+  const pricing = keepBookingPrices(DEFAULT_PRICING, readPricing());
+  writePricing(pricing);
+  res.json({ success: true, pricing });
 });
 
 // ── STUDIO BRANDING & WHITELABEL API ──────────────────────────
@@ -3990,60 +4027,162 @@ app.get("/api/security/pin-status", (req, res) => {
   }
 });
 
+// ── Tagihan sesi: booking web, sisa bayar, dan nota (backend/webBooking.js) ──
+app.get("/api/web-bookings", async (req, res) => {
+  const online = req.query.fresh === "1" ? await webBooking.refresh() : undefined;
+  res.json({ success: true, connected: webBooking.connected(), online, ...webBooking.list() });
+});
+
+/** A session of this kiosk that can still be paid here, or null. */
+function billSession(id) {
+  const s = readSessions().find((x) => x.id === id);
+  return s && s.source === "kiosk" && Date.now() - Date.parse(s.timestamp) < 36 * 3600 * 1000 ? s : null;
+}
+const billAnswer = (s) => ({ success: true, connected: webBooking.connected(), bill: sessionBill(s), payment: publicPayment(s.payment) });
+const noBill = (res) => res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
+/** Admin and staff sessions may take money; the customer screen needs the ticket a staff PIN gave. */
+const mayTakeMoney = (req, id) => Boolean(req.adminRole) || payTickets.valid(req.body?.ticket, id);
+const askPin = (res) => res.status(403).json({ success: false, needPin: true, error: "Masukkan PIN staf dulu." });
+
+app.get("/api/session-bill/:id", (req, res) => {
+  const s = billSession(req.params.id);
+  return s ? res.json(billAnswer(s)) : noBill(res);
+});
+
+// Staff opens the bill: the booking is read again first, so the amount asked is the amount still due.
+app.post("/api/session-bill/:id/open", async (req, res) => {
+  let s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  if (!req.adminRole) {
+    const { role, status, ...problem } = checkPin(req.body?.pin);
+    // 403, not 401: the customer screen has no admin session that could have ended.
+    if (!role) return res.status(status === 401 ? 403 : status).json({ ...problem, error: problem.message });
+  }
+  const online = await webBooking.refresh();
+  let blocked = null;
+  if (s.booking && !s.payment) {
+    const latest = webBooking.find(s.booking.id);
+    if (latest && JSON.stringify(latest) !== JSON.stringify(s.booking)) {
+      updateDriveSession(s.id, bookingPatch(s, latest, branchPricing()));
+      s = billSession(s.id);
+    }
+    if (online && !webBooking.isOpen(s.booking.id)) blocked = "Booking ini sudah punya nota atau dibatalkan di web. Cek di Kasir web, jangan terima uang dua kali.";
+    else if (s.booking.webOnly) blocked = "DP booking ini harus dicek dulu. Buat notanya di Kasir web.";
+  }
+  const { bookings } = webBooking.list();
+  res.json({ ...billAnswer(s), ticket: payTickets.issue(s.id), online, blocked,
+    bookings: s.payment || s.addonsOnly ? [] : bookings.map((b) => ({ id: b.id, time: b.time, name: b.name, product: b.product, due: Math.max(0, b.total - b.paid) })) });
+});
+
+// The booking was not picked at import: staff picks (or removes) it here and the session gets its price.
+app.post("/api/session-bill/:id/booking", (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  if (!mayTakeMoney(req, s.id)) return askPin(res);
+  if (s.payment) return res.status(409).json({ success: false, error: "Sesi ini sudah dibayar." });
+  if (s.addonsOnly) return res.status(400).json({ success: false, error: "Sesi hanya add-on tidak memakai booking." });
+  try {
+    const booking = pickedBooking(req.body?.booking);
+    updateDriveSession(s.id, bookingPatch(s, booking, branchPricing()));
+    res.json({ ...billAnswer(billSession(s.id)), blocked: booking?.webOnly ? "DP booking ini harus dicek dulu. Buat notanya di Kasir web." : null });
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+
+app.post("/api/session-bill/:id/pay", async (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  if (s.payment) return res.json(billAnswer(s)); // tapped twice
+  if (!webBooking.connected()) return res.status(400).json({ success: false, error: "Kiosk belum tersambung ke web booking." });
+  const bill = sessionBill(s);
+  // A booking that is already paid in full needs no staff: there is no money to take.
+  if (bill.due > 0 || !bill.booking) {
+    if (!mayTakeMoney(req, s.id)) return askPin(res);
+    if (!bill.due) return res.status(400).json({ success: false, error: "Tidak ada yang perlu dibayar." });
+    if (!PAY_METHODS.includes(req.body?.method)) return res.status(400).json({ success: false, error: "Pilih cara bayarnya." });
+    if (Number(req.body?.due) !== bill.due) return res.status(409).json({ success: false, error: "Tagihannya baru saja berubah. Tutup lalu buka lagi tagihannya." });
+  }
+  if (s.booking?.webOnly) return res.status(409).json({ success: false, error: "DP booking ini harus dicek dulu. Buat notanya di Kasir web." });
+  const received = Number(req.body?.received);
+  if (bill.due > 0 && req.body?.method === "cash" && req.body?.received != null && !(received >= bill.due)) {
+    return res.status(400).json({ success: false, error: "Uang yang diterima masih kurang." });
+  }
+  const payment = buildPayment(s, { method: req.body?.method, received: req.body?.received == null ? undefined : Math.round(received), branch: activeBranch()?.id, device: boothName() });
+  updateDriveSession(s.id, { payment, ...(payment.method ? { paymentMethod: payment.method, cashReceived: payment.received, cashChange: payment.change } : {}) });
+  await webBooking.flush();
+  res.json(billAnswer(billSession(s.id)));
+});
+
+// The receipt to the customer's WhatsApp, the same way as the softcopy (Admin → Pesan Softcopy).
+app.post("/api/session-bill/:id/whatsapp", async (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  if (!mayTakeMoney(req, s.id)) return askPin(res);
+  if (!s.payment) return res.status(400).json({ success: false, error: "Sesi ini belum dibayar." });
+  try {
+    const phone = normalizePhone(req.body?.phone || s.customerPhone);
+    const flow = readSoftcopyFlow(SOFTCOPY_FLOW_JSON);
+    const message = receiptMessage(s, applyBranchToBranding(readBranding(), activeBranch()).studioName || "studio");
+    if (!s.customerPhone) updateDriveSession(s.id, { customerPhone: phone });
+    if (flow.method === "manual") return res.json({ success: true, phoneMasked: maskPhone(phone), waUrl: waLink(phone, message) });
+    await sendViaGateway(flow, { phone, message });
+    res.json({ success: true, phoneMasked: maskPhone(phone) });
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+
+// A payment the web refused: send it again, or note that staff made the receipt in the web.
+app.post("/api/session-bill/:id/:action", async (req, res) => {
+  const s = readSessions().find((x) => x.id === req.params.id);
+  if (!s?.payment || !["retry", "done"].includes(req.params.action)) return noBill(res);
+  if (s.payment.status !== "sent") {
+    const { error, ...payment } = s.payment;
+    updateDriveSession(s.id, { payment: { ...payment, status: req.params.action === "done" ? "manual" : "pending" } });
+    if (req.params.action === "retry") await webBooking.flush();
+  }
+  res.json(billAnswer(readSessions().find((x) => x.id === s.id)));
+});
+
+/**
+ * The role a PIN opens, or why it does not: { role, record } or { status, success: false, message, … }.
+ * Everything that asks for a PIN shares one count of wrong tries.
+ */
+function checkPin(pin) {
+  const now = Date.now();
+  // Check brute force lockout
+  if (now < pinLockoutUntil) {
+    const waitSec = Math.ceil((pinLockoutUntil - now) / 1000);
+    return { status: 429, success: false, isLockedOut: true, remainingSeconds: waitSec, message: "Terlalu banyak percobaan salah. Coba lagi dalam " + waitSec + " detik." };
+  }
+  if (!pin || typeof pin !== "string") return { status: 400, success: false, message: "PIN wajib diisi." };
+  if (pinLockoutUntil && now >= pinLockoutUntil) { pinFailedAttempts = 0; pinLockoutUntil = 0; }
+  const record = readSecurityRecord();
+  // Owner PIN: every menu. Staff PIN (if the owner set one): the operational menus only.
+  const role = roleForPin(record, hashPin(pin));
+  if (role) {
+    pinFailedAttempts = 0;
+    pinLockoutUntil = 0;
+    return { role, record };
+  }
+  pinFailedAttempts++;
+  if (pinFailedAttempts >= 5) {
+    pinLockoutUntil = now + 30000; // 30 sec lockout
+    return { status: 429, success: false, isLockedOut: true, remainingSeconds: 30, message: "PIN salah 5 kali berturut-turut. Sistem dikunci sementara selama 30 detik." };
+  }
+  return { status: 401, success: false, message: "PIN salah. Sisa percobaan: " + (5 - pinFailedAttempts), attemptsLeft: 5 - pinFailedAttempts };
+}
+
 // POST /api/security/verify-pin
 app.post("/api/security/verify-pin", (req, res) => {
   try {
-    const { pin } = req.body;
-    const now = Date.now();
-
-    // Check brute force lockout
-    if (now < pinLockoutUntil) {
-      const waitSec = Math.ceil((pinLockoutUntil - now) / 1000);
-      return res.status(429).json({
-        success: false,
-        isLockedOut: true,
-        remainingSeconds: waitSec,
-        message: "Terlalu banyak percobaan salah. Coba lagi dalam " + waitSec + " detik.",
-      });
-    }
-
-    if (!pin || typeof pin !== "string") {
-      return res.status(400).json({ success: false, message: "PIN wajib diisi." });
-    }
-
-    if (pinLockoutUntil && now >= pinLockoutUntil) { pinFailedAttempts = 0; pinLockoutUntil = 0; }
-    const record = readSecurityRecord();
-    // Owner PIN: every menu. Staff PIN (if the owner set one): the operational menus only.
-    const role = roleForPin(record, hashPin(pin));
-
-    if (role) {
-      pinFailedAttempts = 0;
-      pinLockoutUntil = 0;
-      const sessionToken = adminSessions.issue(res, role);
-      return res.json({
-        success: true,
-        message: role === STAFF ? "PIN staf benar. Menu operasional dibuka." : "PIN benar. Akses Admin dibuka.",
-        token: sessionToken,
-        role,
-        isDefaultPin: role === OWNER ? record.isDefaultPin : false,
-      });
-    } else {
-      pinFailedAttempts++;
-      if (pinFailedAttempts >= 5) {
-        pinLockoutUntil = now + 30000; // 30 sec lockout
-        return res.status(429).json({
-          success: false,
-          isLockedOut: true,
-          remainingSeconds: 30,
-          message: "PIN salah 5 kali berturut-turut. Sistem dikunci sementara selama 30 detik.",
-        });
-      }
-      return res.status(401).json({
-        success: false,
-        message: "PIN salah. Sisa percobaan: " + (5 - pinFailedAttempts),
-        attemptsLeft: 5 - pinFailedAttempts,
-      });
-    }
+    const { role, record, status, ...problem } = checkPin(req.body.pin);
+    if (!role) return res.status(status).json(problem);
+    const sessionToken = adminSessions.issue(res, role);
+    res.json({
+      success: true,
+      message: role === STAFF ? "PIN staf benar. Menu operasional dibuka." : "PIN benar. Akses Admin dibuka.",
+      token: sessionToken,
+      role,
+      isDefaultPin: role === OWNER ? record.isDefaultPin : false,
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -4359,6 +4498,10 @@ app.listen(SERVER_PORT, () => {
     return changes;
   } };
   configSyncRunner = startConfigSync({ sync: syncWithStamp, getConfig: transactionNotifyConfig });
+  // Studios with the booking web: today's bookings, and payments that could not be sent yet.
+  const bookingRound = () => { if (webBooking.connected()) void webBooking.refresh().then(() => webBooking.flush()); };
+  setTimeout(bookingRound, 5_000).unref();
+  setInterval(bookingRound, BOOKING_REFRESH_MS).unref();
   // Every booth: send its sessions to the owner server (Transaksi online).
   startTransactionSync({
     sync: createTransactionSync(TRANSACTION_SYNC_JSON),

@@ -1,3 +1,5 @@
+import { usePricing } from "../../context/PricingContext";
+import { findService } from "../../utils/sessionRates";
 import { isIllustratedPack } from "../../utils/illustratedTheme";
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -132,10 +134,15 @@ export function PeopleCount() {
   const serviceId = location.state?.serviceId || "photo-box";
   const skipBonus = location.state?.skipBonus;
   const disableModal = location.state?.disableModal;
-  const maxCount = serviceId === "photo-studio" ? 15 : 8;
+  const { pricing } = usePricing();
+  // A service of the booking web has its own limit; ordering prints (disableModal) is not bound by it.
+  const service = disableModal ? undefined : findService(pricing.services, serviceId);
+  // A booked customer (Home) starts with the people of the booking.
+  const booked: { people: number; maxPeople: number } | undefined = disableModal ? undefined : location.state?.booked;
+  const maxCount = booked?.maxPeople ?? service?.maxPeople ?? (serviceId === "photo-studio" ? 15 : 8);
   const returnState = location.state?.returnState;
 
-  // The service picked on the home screen prices the session (Photo Box or Photo Studio). The 4R/A4
+  // The service picked on the home screen prices the session. The 4R/A4
   // count screens (disableModal) reuse this page and keep the choice made at the start.
   useEffect(() => {
     if (!disableModal && location.state?.serviceId) setSessionService(location.state.serviceId);
@@ -143,7 +150,7 @@ export function PeopleCount() {
     if (!disableModal) void startSessionCustomer();
   }, [disableModal, location.state?.serviceId]);
 
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState(booked?.people ?? 1);
   const [showModal, setShowModal] = useState(false);
   const minCount = 1;
 

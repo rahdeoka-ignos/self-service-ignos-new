@@ -25,7 +25,10 @@ const publicRoutes = new Set([
   // reports where it is (so the cashier sees a booth in use).
   "POST /print-hub/photos/begin", "POST /kiosk/screen",
 ]);
-const publicPatterns = [/^PUT \/print-hub\/photos\/[\w-]+\/\d+$/, /^POST \/print-hub\/photos\/[\w-]+\/(commit|abort)$/];
+const publicPatterns = [
+  // The bill of a session just made here: anyone at the kiosk sees it, taking money asks for a staff PIN (server.js).
+  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|pay|whatsapp)$/,
+  /^PUT \/print-hub\/photos\/[\w-]+\/\d+$/, /^POST \/print-hub\/photos\/[\w-]+\/(commit|abort)$/];
 
 // What a staff PIN may call: the operational menus only (Kasir, Pesan Softcopy, Printer & Kertas,
 // Riwayat Cetak, Status Booth, Tarik foto kamera). Everything else needs the owner PIN, so a route
@@ -33,7 +36,9 @@ const publicPatterns = [/^PUT \/print-hub\/photos\/[\w-]+\/\d+$/, /^POST \/print
 const staffRoutes = [
   "GET /security/session", "POST /security/logout",
   // Kasir & E-Receipt (GET /sessions is limited to today for staff in server.js)
-  "GET /sessions", "POST /sessions",
+  "GET /sessions", "POST /sessions", "GET /web-cashier",
+  // Booking web: today's bookings, and payments the web refused
+  "GET /web-bookings", /^POST \/session-bill\/[^/]+\/(retry|done)$/,
   // Pesan Softcopy (connecting or disconnecting Google Drive stays with the owner)
   "GET /gdrive-auth-status", "GET /gdrive-pending-queue", "POST /gdrive-upload-pending",
   "GET /latest-session-drive", "POST /clear-photos",

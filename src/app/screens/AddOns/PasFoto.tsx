@@ -1,9 +1,13 @@
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../../utils/api";
 import { apiFetch as fetch } from "../../../utils/api";
 import { printPhotoUrl } from "../../../utils/printPhotoUrl.js";
-import { sessionPrintQuery } from "../../../utils/sessionTracker";
+import { getSessionCustomer, sessionPrintQuery, trackPrintFile } from "../../../utils/sessionTracker";
+import { findService } from "../../../utils/sessionRates";
+import { nextAfterSoftcopyChoice } from "../../../utils/sessionFinish";
+import { MAX_PHOTOS, PASFOTO_SIZES, SHEET_W, layoutSheets, perSheet, photosPerSheet, sheetsNeeded, sizeLabel, sizeMm, suggestedQuantities } from "../../../utils/pasfotoSheet.js";
+import { usePricing } from "../../../context/PricingContext";
 import { useState, useRef, useCallback, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
 import { BrutalistButton } from "../../components/BrutalistButton";
 import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
@@ -64,6 +68,16 @@ const RATIO_OPTIONS = [
 ];
 
 // ── SlotImage inline (with correct object-cover clamp) ────────
+const SHEET_PX = { w: 2400, h: 3600 }; // 4R at 600 dpi
+
+/** The option for a size; sold as a service, a size is any "width x height" in cm. */
+const ratioFor = (id?: string) => {
+  const option = RATIO_OPTIONS.find((r) => r.id === id);
+  if (option || !id) return option;
+  const [w, h] = sizeMm(id);
+  return { id, label: sizeLabel(id).replace(" cm", ""), desc: "Ukuran lain", canvasW: w * 40, canvasH: h * 40, aspect: w / h, badge: null };
+};
+
 interface SlotImageProps {
   src: string;
   slotW: number;
@@ -201,6 +215,33 @@ function SlotImage({
 // ── Main Page ─────────────────────────────────────────────────
 export function PasFotoPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { pricing, formatPrice } = usePricing();
+  // Sold as a service on the home screen (utils/homeServices.ts): the sheets are counted for the
+  // receipt, and the session goes on to the softcopy. Several photos then share a 4R sheet, by the
+  // rules of the booking web (utils/pasfotoSheet.js). Without it (the shortcut) this page only prints.
+  const service = findService(pricing.services, location.state?.serviceId);
+  const sheetsDone = Number(location.state?.pasfotoSheets) || 0;
+  // A booked customer has the sheets paid in the booking.
+  const [booking] = useState(() => (location.state?.serviceId ? getSessionCustomer().booking : undefined));
+  const sheetsLeft = Math.max(0, (service ? booking?.sheets ?? service.sheets ?? 0 : 0) - sheetsDone);
+  const [finishing, setFinishing] = useState(false);
+  const finishSession = async () => {
+    setFinishing(true);
+    navigate(await nextAfterSoftcopyChoice(), { state: location.state });
+  };
+  // Service only: photos per size ({ "3x4": 10 }), and the size the customer sets themself.
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [quantitiesEdited, setQuantitiesEdited] = useState(false);
+  const [custom, setCustom] = useState({ w: 3.5, h: 4.5 });
+  const customSize = `${custom.w}x${custom.h}`.replace(/\./g, ",");
+  const sheets = service ? sheetsNeeded(quantities, service.perSheet) : 0;
+  const photoCount = Object.values(quantities).reduce((sum, n) => sum + n, 0);
+  const extraSheets = Math.max(0, sheets - sheetsLeft);
+  const chooseSizes = (sizes: string[]) => {
+    const suggested = suggestedQuantities(sizes, sheetsLeft, service?.perSheet);
+    setQuantities(Object.fromEntries(sizes.map((size) => [size, quantitiesEdited ? quantities[size] ?? suggested[size] : suggested[size]])));
+  };
   const [printQty, setPrintQty] = useState<number | null>(null);
   const [tempQty, setTempQty] = useState<number>(1);
   const [selectedRatios, setSelectedRatios] = useState<Record<number, string>>(
@@ -225,7 +266,7 @@ export function PasFotoPage() {
   const [successOpen, setSuccessOpen] = useState(false);
   // Files saved but not printed (no printer profile / printer offline): staff print them later.
   const [printPending, setPrintPending] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const slotRef = useRef<HTMLDivElement>(null);
   const [preloadStatus, setPreloadStatus] = useState<PreloadProgress>({
@@ -234,9 +275,7 @@ export function PasFotoPage() {
     isDone: false,
   });
 
-  const ratio = RATIO_OPTIONS.find(
-    (r) => r.id === selectedRatios[activeArrangeIndex],
-  );
+  const ratio = ratioFor(selectedRatios[activeArrangeIndex]);
   const slotSize = slotSizes[activeArrangeIndex] || null;
   const canPrint =
     printQty !== null &&
@@ -293,29 +332,20 @@ export function PasFotoPage() {
       img.onerror = reject;
     });
 
-  const generateCanvas = async (
-    preview = false,
-    index = 0,
-  ): Promise<string | void> => {
-    const fSlot = filledSlots[index];
-    const rId = selectedRatios[index];
-    const ratioOpt = RATIO_OPTIONS.find((r) => r.id === rId);
-    if (!fSlot || !ratioOpt) return;
-
+  /** The chosen photo as the customer cropped it. */
+  const renderPhoto = async (index: number, slotW: number, slotH: number): Promise<HTMLCanvasElement> => {
     const canvas = document.createElement("canvas");
-    canvas.width = ratioOpt.canvasW;
-    canvas.height = ratioOpt.canvasH;
+    canvas.width = slotW;
+    canvas.height = slotH;
     const ctx = canvas.getContext("2d")!;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
     // White background
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, ratioOpt.canvasW, ratioOpt.canvasH);
+    ctx.fillRect(0, 0, slotW, slotH);
 
-    const img = await loadImage(printPhotoUrl(fSlot));
-    const slotW = ratioOpt.canvasW;
-    const slotH = ratioOpt.canvasH;
+    const img = await loadImage(printPhotoUrl(filledSlots[index]!));
 
     const imgAspect = img.width / img.height;
     const frameAspect = slotW / slotH;
@@ -346,27 +376,63 @@ export function PasFotoPage() {
     ctx.clip();
     ctx.drawImage(img, drawX, drawY, scaledW, scaledH);
     ctx.restore();
+    return canvas;
+  };
 
-    if (preview) {
-      return new Promise((resolve) =>
-        canvas.toBlob(
-          (b) => resolve(b ? URL.createObjectURL(b) : undefined),
-          "image/png",
-          1,
-        ),
-      );
+  /** 4R sheets with all photos in place, and a thin line around each to cut along. */
+  const renderSheets = async (): Promise<HTMLCanvasElement[]> => {
+    const px = SHEET_PX.w / SHEET_W;
+    const photos: Record<string, HTMLCanvasElement> = {};
+    for (const [index, size] of Object.entries(selectedRatios)) {
+      const [w, h] = sizeMm(size);
+      photos[size] = await renderPhoto(Number(index), Math.round(w * px), Math.round(h * px));
     }
+    return layoutSheets(quantities, service?.perSheet).map((sheet) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = SHEET_PX.w;
+      canvas.height = SHEET_PX.h;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "#b5b5b5";
+      ctx.lineWidth = 3;
+      for (const p of sheet) {
+        const [x, y, w, h] = [p.x, p.y, p.w, p.h].map((mm) => Math.round(mm * px));
+        ctx.save();
+        if (p.turned) {
+          ctx.translate(x + w, y);
+          ctx.rotate(Math.PI / 2);
+          ctx.drawImage(photos[p.size], 0, 0, h, w);
+        } else ctx.drawImage(photos[p.size], x, y, w, h);
+        ctx.restore();
+        ctx.strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
+      }
+      return canvas;
+    });
+  };
 
+  const renderSingle = (index: number) => {
+    const option = ratioFor(selectedRatios[index])!;
+    return renderPhoto(index, option.canvasW, option.canvasH);
+  };
+
+  const canvasUrl = (canvas: HTMLCanvasElement) =>
+    new Promise<string>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(URL.createObjectURL(b)) : reject(new Error("Preview gagal dibuat."))), "image/png", 1),
+    );
+
+  const sendPrint = async (canvas: HTMLCanvasElement, label: string) => {
     const blob: Blob = await new Promise((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject("Failed")), "image/png", 1),
     );
 
     const formData = new FormData();
-    const filename = `pasfoto-${ratioOpt.id}-${Date.now()}.png`;
+    const filename = `pasfoto-${label}-${Date.now()}.png`;
     formData.append("file", blob, filename);
+    if (service) trackPrintFile(filename);
 
     await fetch(
-      `http://localhost:5000/api/save-print?label=pasfoto-${ratioOpt.id}&printProfile=pasfoto${sessionPrintQuery()}`,
+      `http://localhost:5000/api/save-print?label=pasfoto-${label}&printProfile=pasfoto${sessionPrintQuery()}`,
       {
         method: "POST",
         body: formData,
@@ -379,13 +445,20 @@ export function PasFotoPage() {
       setPrinting(true);
       const qty = printQty || 1;
       let allSent = true;
-      for (let i = 0; i < qty; i++) {
-        const sent = await printOrKeep(() => generateCanvas(false, i));
+      const sheetCanvases = service ? await renderSheets() : [];
+      for (let i = 0; i < (service ? sheetCanvases.length : qty); i++) {
+        const sent = await printOrKeep(async () =>
+          service ? sendPrint(sheetCanvases[i], "4R") : sendPrint(await renderSingle(i), selectedRatios[i]));
         if (!sent) allSent = false;
       }
       // Printer not set up or offline: the pop-up told the customer; once it is closed the session goes on.
       if (!allSent) await waitForPrintNoticeClosed();
       setPrintPending(!allSent);
+      if (service) {
+        const prints = { ...location.state?.pasfotoPrints };
+        for (const [size, n] of Object.entries(quantities)) prints[size] = (prints[size] ?? 0) + n;
+        navigate("/pasfoto", { replace: true, state: { ...location.state, pasfotoSheets: sheetsDone + sheets, pasfotoPrints: prints } });
+      }
       setSuccessOpen(true);
     } catch (err) {
       console.error("PRINT ERROR:", err);
@@ -396,12 +469,106 @@ export function PasFotoPage() {
   };
 
   const handlePreview = async () => {
-    const url = await generateCanvas(true, activeArrangeIndex);
-    if (url) {
-      setPreviewUrl(url as string);
-      setPreviewOpen(true);
-    }
+    const canvases = service ? await renderSheets() : [await renderSingle(activeArrangeIndex)];
+    previewUrls.forEach((url) => URL.revokeObjectURL(url));
+    setPreviewUrls(await Promise.all(canvases.map(canvasUrl)));
+    setPreviewOpen(true);
   };
+
+  // ── Step 1 (sold as a service): sizes and photos per size ──
+  if (service && printQty === null) {
+    const sizes = Object.keys(quantities);
+    const customOn = sizes.some((size) => !PASFOTO_SIZES.includes(size));
+    const customProblem = PASFOTO_SIZES.includes(customSize) ? "Ukuran ini sudah ada di pilihan. Pilih yang itu saja."
+      : perSheet(customSize) ? "" : "Ukuran ini tidak muat di kertas 4R.";
+    const changeCustom = (next: { w: number; h: number }) => {
+      if (next.w < 1 || next.w > 10 || next.h < 1 || next.h > 15) return;
+      setCustom(next);
+      const size = `${next.w}x${next.h}`.replace(/\./g, ",");
+      const kept = sizes.filter((s) => PASFOTO_SIZES.includes(s));
+      if (customOn) chooseSizes(PASFOTO_SIZES.includes(size) || !perSheet(size) ? kept : [...kept, size]);
+    };
+    const stepper = (label: string, value: string | number, less: () => void, more: () => void, lessOff = false, moreOff = false) => (
+      <div className="flex items-center gap-3">
+        <button data-kiosk-ui="control" type="button" aria-label={`Kurangi ${label}`} disabled={lessOff} onClick={less}
+          className="w-14 h-14 border-4 border-black rounded-xl bg-white flex items-center justify-center disabled:opacity-30"><Minus size={24} strokeWidth={3} /></button>
+        <span className="min-w-[72px] text-center text-3xl font-bold select-none">{value}</span>
+        <button data-kiosk-ui="control" type="button" aria-label={`Tambah ${label}`} disabled={moreOff} onClick={more}
+          className="w-14 h-14 border-4 border-black rounded-xl bg-white flex items-center justify-center disabled:opacity-30"><Plus size={24} strokeWidth={3} /></button>
+      </div>
+    );
+    const setCount = (size: string, n: number) => {
+      setQuantitiesEdited(true);
+      setQuantities((prev) => ({ ...prev, [size]: Math.min(MAX_PHOTOS, Math.max(1, n)) }));
+    };
+    return (
+      <div className="kiosk-screen min-h-screen bg-gray-100 flex flex-col">
+        <Navigation currentStep={1} totalSteps={2} />
+        <div className="flex-1 flex items-center justify-center pt-28 pb-8 px-8">
+          <div data-kiosk-ui="surface" className="max-w-4xl w-full bg-white border-4 border-black rounded-3xl p-10 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
+            <h1 className="text-5xl font-bold mb-2 text-center">Ukuran Pas Foto</h1>
+            <p className="text-xl text-gray-600 mb-8 text-center">Pilih satu ukuran atau lebih, lalu atur jumlah fotonya</p>
+            <div className="space-y-4">
+              {[...PASFOTO_SIZES, "lain"].map((option) => {
+                const other = option === "lain";
+                const size = other ? customSize : option;
+                const active = other ? customOn : sizes.includes(option);
+                const blocked = other && !active && customProblem !== "";
+                return (
+                  <div key={option} data-kiosk-ui="surface" data-kiosk-selected={active}
+                    className={`border-4 border-black rounded-2xl bg-white ${active ? "" : "opacity-80"}`}>
+                    <div className="flex items-center gap-4 p-4 min-h-[88px]">
+                      <button type="button" role="checkbox" aria-checked={active} disabled={blocked}
+                        onClick={() => chooseSizes(active ? sizes.filter((s) => s !== size) : [...sizes, size])}
+                        className="flex-1 flex items-center gap-4 text-left cursor-pointer disabled:cursor-default">
+                        <span data-kiosk-ui="icon" className={`w-9 h-9 flex-shrink-0 rounded-lg border-4 border-black flex items-center justify-center text-xl font-black ${active ? "bg-black text-white" : "bg-white"}`}>{active ? "✓" : ""}</span>
+                        <span>
+                          <span className="block text-2xl font-bold">{other && !active ? "Ukuran lain" : sizeLabel(size)}</span>
+                          <span className="block text-base text-gray-600">{blocked ? customProblem : `1 lembar isi ${photosPerSheet(size, service.perSheet)} foto`}</span>
+                        </span>
+                      </button>
+                      {active && stepper(`foto ${sizeLabel(size)}`, quantities[size], () => setCount(size, quantities[size] - 1), () => setCount(size, quantities[size] + 1), quantities[size] <= 1, quantities[size] >= MAX_PHOTOS)}
+                    </div>
+                    {other && (active || blocked) && (
+                      <div className="flex flex-wrap items-center gap-x-10 gap-y-3 px-4 pb-4 text-lg font-bold">
+                        <span className="flex items-center gap-3">Lebar {stepper("lebar", String(custom.w).replace(".", ","), () => changeCustom({ ...custom, w: custom.w - 0.5 }), () => changeCustom({ ...custom, w: custom.w + 0.5 }), custom.w <= 1, custom.w >= 10)}</span>
+                        <span className="flex items-center gap-3">Tinggi {stepper("tinggi", String(custom.h).replace(".", ","), () => changeCustom({ ...custom, h: custom.h - 0.5 }), () => changeCustom({ ...custom, h: custom.h + 0.5 }), custom.h <= 1, custom.h >= 15)}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-6 text-xl font-bold text-center" aria-live="polite">
+              {!sheets ? (sheetsLeft > 0 ? `Sudah termasuk ${sheetsLeft} lembar kertas 4R. Lembar berikutnya ${formatPrice(service.sheetPrice ?? 0)}.` : `Tiap lembar kertas 4R ${formatPrice(service.sheetPrice ?? 0)}.`)
+                : !extraSheets ? `Perlu ${sheets} lembar kertas 4R, sudah termasuk paket.`
+                : `Perlu ${sheets} lembar kertas 4R${sheetsLeft > 0 ? `, ${sheetsLeft} sudah termasuk` : ""}. Tambahan ${formatPrice(extraSheets * (service.sheetPrice ?? 0))}.`}
+            </p>
+            <div className="mt-6 flex gap-4">
+              <BrutalistButton variant="outline" className="w-full" disabled={finishing}
+                onClick={() => (sheetsDone > 0 ? void finishSession() : navigate(-1))}>
+                {sheetsDone > 0 ? "Selesai mencetak" : "← Kembali"}
+              </BrutalistButton>
+              <BrutalistButton className="w-full" disabled={!sheets}
+                onClick={() => {
+                  // Keep the photo already chosen for a size when the customer comes back to add another.
+                  const before = Object.fromEntries(Object.entries(selectedRatios).map(([i, size]) => [size, Number(i)]));
+                  setFilledSlots(Object.fromEntries(sizes.map((size, i) => [i, filledSlots[before[size]] ?? null])));
+                  setTransforms(Object.fromEntries(sizes.map((size, i) => [i, transforms[before[size]] ?? { scale: 1, x: 0, y: 0 }])));
+                  setSelectedRatios(Object.fromEntries(sizes.map((size, i) => [i, size])));
+                  setSlotSizes({});
+                  setRatiosSelected(true);
+                  setActiveArrangeIndex(0);
+                  setPrintQty(sizes.length);
+                }}>
+                Pilih Foto →
+              </BrutalistButton>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // ── Step 1: Input Jumlah Cetak ─────────────────────────────
   if (printQty === null) {
@@ -659,7 +826,7 @@ export function PasFotoPage() {
   // ── Step 3: Susun Foto ─────────────────────────────────────
   return (
     <div className="kiosk-screen h-[100dvh] overflow-hidden bg-gray-100 flex flex-col">
-      <Navigation currentStep={3} totalSteps={3} />
+      <Navigation currentStep={service ? 2 : 3} totalSteps={service ? 2 : 3} />
 
       <div className="pt-32 px-8 flex-1 overflow-hidden">
         <div className="w-full mx-auto h-full flex flex-col">
@@ -676,7 +843,7 @@ export function PasFotoPage() {
               {Array.from({ length: printQty }, (_, idx) => {
                 const isActive = activeArrangeIndex === idx;
                 const ratioId = selectedRatios[idx];
-                const ratioOpt = RATIO_OPTIONS.find((r) => r.id === ratioId);
+                const ratioOpt = ratioFor(ratioId);
                 const hasPhoto = !!filledSlots[idx];
                 return (
                   <button data-kiosk-selected={isActive} data-kiosk-ui="control"
@@ -694,7 +861,7 @@ export function PasFotoPage() {
                         ✓
                       </span>
                     )}
-                    Cetak {idx + 1} ({ratioOpt?.label || "Pilih Ukuran"})
+                    {service ? `${sizeLabel(ratioId)} · ${quantities[ratioId]} foto` : `Cetak ${idx + 1} (${ratioOpt?.label || "Pilih Ukuran"})`}
                   </button>
                 );
               })}
@@ -767,12 +934,13 @@ export function PasFotoPage() {
             </div>
 
             {/* RIGHT — Preview slot + actions */}
-            <div className="col-span-4 flex flex-col gap-4 h-[80dvh]">
+            <div className="col-span-4 flex flex-col gap-4 h-full min-h-0">
               <div data-kiosk-ui="surface" className="bg-white border-4 border-black rounded-2xl p-5 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] flex flex-col flex-1 overflow-hidden">
                 <div className="flex items-center justify-between mb-3 flex-shrink-0">
                   <h2 className="text-xl font-bold">Preview</h2>
                   <button data-kiosk-ui="control"
                     onClick={() => {
+                      if (service) return setPrintQty(null);
                       setRatiosSelected(false);
                       setRatioSelectIndex(activeArrangeIndex);
                     }}
@@ -863,7 +1031,7 @@ export function PasFotoPage() {
                   <div className="flex gap-3">
                     <BrutalistButton
                       onClick={handlePreview}
-                      disabled={!filledSlots[activeArrangeIndex]}
+                      disabled={service ? !canPrint : !filledSlots[activeArrangeIndex]}
                       variant="outline"
                       size="sm"
                       className="w-full"
@@ -895,13 +1063,17 @@ export function PasFotoPage() {
                     <p className="text-sm font-bold text-gray-500 mb-1">
                       Jumlah Cetak
                     </p>
-                    <p className="text-xl font-black">{printQty} Lembar</p>
+                    <p className="text-xl font-black">{service ? `${photoCount} foto, ${sheets} lembar` : `${printQty} Lembar`}</p>
                   </div>
                 </div>
+                {service ? (
+                  <p className="text-sm text-gray-500 mt-2">Beberapa foto disusun di kertas 4R, lalu dipotong staf.</p>
+                ) : (
                 <p className="text-xs text-gray-400 mt-2 font-mono">
                   {ratio?.canvasW.toLocaleString()} ×{" "}
                   {ratio?.canvasH.toLocaleString()} px
                 </p>
+                )}
               </div>
             </div>
           </div>
@@ -909,17 +1081,23 @@ export function PasFotoPage() {
       </div>
 
       {/* Modal Preview */}
-      {previewOpen && previewUrl && (
+      {previewOpen && previewUrls.length > 0 && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
           <div data-kiosk-ui="dialog" className="bg-white p-6 rounded-xl border-4 border-black max-w-lg w-full mx-4">
             <h2 className="text-2xl font-bold mb-4 text-center">
               Preview Cetak
             </h2>
+            <div className="space-y-3 overflow-y-auto" style={{ maxHeight: "60vh" }}>
+            {previewUrls.map((url, i) => (
             <img data-kiosk-ui="media"
-              src={previewUrl}
+              key={url}
+              src={url}
+              alt={service ? `Lembar ${i + 1}` : "Preview cetak"}
               className="w-full rounded-lg border-4 border-black"
               style={{ maxHeight: "60vh", objectFit: "contain" }}
             />
+            ))}
+            </div>
             <div className="flex gap-4 mt-4">
               <BrutalistButton
                 className="w-full"
@@ -951,6 +1129,7 @@ export function PasFotoPage() {
             <p className="text-xl text-gray-600 mb-8">
               {printPending
                 ? "Pas foto kamu sudah tersimpan. Staf akan mencetaknya untukmu ya kak."
+                : service ? `${photoCount} pas foto di ${sheets} lembar berhasil dikirim ke printer. Staf akan memotongnya untukmu.`
                 : `Semua ${printQty} pas foto berhasil dikirim ke printer.`}
             </p>
             <div className="flex gap-4">
@@ -959,6 +1138,8 @@ export function PasFotoPage() {
                 variant="outline"
                 onClick={() => {
                   setSuccessOpen(false);
+                  setQuantities({});
+                  setQuantitiesEdited(false);
                   setFilledSlots({});
                   setTransforms({});
                   setSelectedRatios({});
@@ -974,11 +1155,13 @@ export function PasFotoPage() {
               <BrutalistButton
                 className="w-full"
                 onClick={() => {
+                  if (service) return void finishSession();
                   setSuccessOpen(false);
                   navigate("/");
                 }}
+                disabled={finishing}
               >
-                Selesai
+                {service ? "Lanjut" : "Selesai"}
               </BrutalistButton>
             </div>
           </div>

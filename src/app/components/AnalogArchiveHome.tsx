@@ -1,10 +1,11 @@
 import { ArrowRight } from "lucide-react";
 import type { KioskThemeConfig } from "../../types/kioskTheme";
+import { homeGrid, type HomeService } from "../../utils/homeServices";
 
-type ServiceId = "photo-studio" | "photo-box";
-export function AnalogArchiveHome({ theme, onSelectService, onStaffImport }: {
+export function AnalogArchiveHome({ theme, extras = [], onSelectService, onStaffImport }: {
   theme: KioskThemeConfig;
-  onSelectService: (service: ServiceId) => void;
+  extras?: HomeService[];
+  onSelectService: (service: string) => void;
   onStaffImport: () => void;
 }) {
   return (
@@ -27,14 +28,15 @@ export function AnalogArchiveHome({ theme, onSelectService, onStaffImport }: {
 
       <section aria-label="Pilih layanan foto" className="relative z-10 mx-auto w-full max-w-[1040px]">
         <h2 className="sr-only">Pilih asal sesi fotomu</h2>
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-7">
+        <div className={`grid grid-cols-1 gap-5 ${homeGrid(2 + extras.length)} ${extras.length ? "" : "md:gap-7"}`}>
             {([
               { id: "photo-studio", title: "Photo Studio", scene: "studio", code: "01", description: "Pilih dan cetak hasil foto dari studio." },
               { id: "photo-box", title: "Photo Box", scene: "booth", code: "02", description: "Lanjutkan hasil sesi photo box kamu." },
-            ] as const).map(item => <button key={item.id} type="button" aria-label={item.title} onClick={() => onSelectService(item.id)} className="analog-home-service group relative flex cursor-pointer min-h-[280px] w-full flex-col items-center justify-center rounded-lg border border-[var(--kiosk-border)] bg-[var(--kiosk-card-bg)] px-6 py-6 text-center text-[var(--kiosk-text)] transition-colors motion-reduce:transition-none lg:min-h-[clamp(320px,40dvh,400px)]">
+              ...extras.map((s, i) => ({ ...s, code: String(i + 3).padStart(2, "0") })),
+            ]).map(item => <button key={item.id} type="button" aria-label={item.title} onClick={() => onSelectService(item.id)} className={`${extras.length ? "min-h-[230px]" : "min-h-[280px] lg:min-h-[clamp(320px,40dvh,400px)]"} analog-home-service group relative flex cursor-pointer w-full flex-col items-center justify-center rounded-lg border border-[var(--kiosk-border)] bg-[var(--kiosk-card-bg)] px-6 py-6 text-center text-[var(--kiosk-text)] transition-colors motion-reduce:transition-none`}>
               <span aria-hidden="true" className="absolute left-5 top-4 font-mono text-[11px] opacity-60">{item.code} / ANALOG ARCHIVE</span>
-              <img src={`/themes/analog-archive/${item.scene}.svg`} alt="" className="mb-1 h-[clamp(100px,14dvh,150px)] w-[180px] select-none object-contain" draggable={false} />
-              <span className="text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]">{item.title}</span>
+              <img src={`/themes/analog-archive/${item.scene}.svg`} alt="" className={`mb-1 select-none object-contain ${extras.length ? "h-[clamp(64px,9dvh,96px)] w-[130px]" : "h-[clamp(100px,14dvh,150px)] w-[180px]"}`} draggable={false} />
+              <span className={`font-semibold leading-tight tracking-tight ${extras.length ? "text-[22px]" : "text-[28px] sm:text-[32px]"}`}>{item.title}</span>
               <span className="mt-2 text-[13px] leading-5 text-[var(--kiosk-text)] opacity-70">{item.description}</span>
               <span aria-hidden="true" className="mt-5 inline-flex items-center gap-5 rounded bg-[var(--kiosk-primary)] px-6 py-2.5 text-[14px] font-medium text-[var(--kiosk-primary-text)]"><span>Yuk lanjut</span><ArrowRight size={18} /></span>
             </button>)}

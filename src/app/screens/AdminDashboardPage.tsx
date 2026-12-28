@@ -1,3 +1,4 @@
+import { fixedSoftcopy, sessionLabel } from "../../utils/sessionRates";
 import { apiFetch as fetch } from "../../utils/api";
 import { notify } from "../../utils/notify";
 import { useEffect, useState, useMemo } from "react";
@@ -18,6 +19,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
+import { useWebCashier, WebCashierNote } from "../components/WebCashierNote";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { AdminReceiptPreviewModal } from "../components/AdminReceiptPreviewModal";
 import { useBranding } from "../../context/BrandingContext";
@@ -61,6 +63,7 @@ function getInitials(name: string): string {
 
 export function AdminDashboardPage() {
   usePageTitle("Dashboard Operasional");
+  const webCashier = useWebCashier();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();
 
@@ -169,14 +172,14 @@ export function AdminDashboardPage() {
     }
     text += `🎁 Softcopy: ${summary.softcopy.storyFree} Story Gratis | ${summary.softcopy.paid} Bayar (+${formatRupiah(summary.softcopy.paidRevenue)})\n`;
     text += `------------------------------------\n`;
-    text += `💰 *TOTAL OMSET: ${formatRupiah(summary.totalOmset)}*\n`;
+    text += `💰 *${webCashier ? "NILAI SESI KIOSK" : "TOTAL OMSET"}: ${formatRupiah(summary.totalOmset)}*\n`;
     text += `------------------------------------\n\n`;
 
     text += `*Rincian Sesi Hari Ini:*\n`;
     sessions.forEach((s, idx) => {
-      const softcopyLabel = s.addonsOnly ? "Tanpa softcopy" : s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`;
+      const softcopyLabel = fixedSoftcopy(s) ?? (s.makeStory ? "Story Gratis" : `Softcopy Bayar (+${formatRupiah(s.softcopyCharge)})`);
       const addonsStr = s.miscAddons?.length > 0 ? `, Addon: ${s.miscAddons.map((a) => `${a.name} (${a.qty}x)`).join(", ")}` : "";
-      text += `${idx + 1}. [${s.time}] ${s.customerName} - ${s.addonsOnly ? "Hanya add-on" : s.coupleMode ? "Couple" : `${s.peopleCount} org`} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
+      text += `${idx + 1}. [${s.time}] ${s.customerName} - ${sessionLabel(s)} (${s.prints.total} lembar 4R, ${softcopyLabel}${addonsStr}) -> ${formatRupiah(s.totalPrice)}\n`;
     });
 
     navigator.clipboard.writeText(text).then(() => {
@@ -248,7 +251,7 @@ export function AdminDashboardPage() {
       pdf.line(margin, y, W - margin, y);
       y += 6;
 
-      drawRow("TOTAL OMSET:", formatRupiah(data.summary.totalOmset), true);
+      drawRow(webCashier ? "NILAI SESI KIOSK:" : "TOTAL OMSET:", formatRupiah(data.summary.totalOmset), true);
       y += 4;
       pdf.line(margin, y, W - margin, y);
       y += 6;
@@ -320,7 +323,7 @@ export function AdminDashboardPage() {
         : [
             // Sesi hanya add-on tidak punya baris sesi foto.
             ...(s.addonsOnly ? [] : [{
-              name: s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`,
+              name: `${s.serviceName ? `${s.serviceName} · ` : ""}${s.coupleMode ? "Sesi Foto Couple" : `Sesi Foto (${s.peopleCount} Orang)`}`,
               qty: 1,
               unitPrice: s.basePrice || s.totalPrice,
               total: s.basePrice || s.totalPrice,
@@ -373,7 +376,7 @@ export function AdminDashboardPage() {
     } else if (packageFilter === "story") {
       list = list.filter((s) => s.makeStory);
     } else if (packageFilter === "paid") {
-      list = list.filter((s) => !s.makeStory && !s.addonsOnly);
+      list = list.filter((s) => !s.makeStory && !fixedSoftcopy(s));
     }
 
     if (!searchQuery.trim()) return list;
@@ -495,6 +498,8 @@ export function AdminDashboardPage() {
           </div>
         </div>
 
+        <WebCashierNote webCashier={webCashier}>Omzet studio dihitung dari nota Kasir web. Angka di bawah hanya nilai sesi di komputer ini.</WebCashierNote>
+
         <section aria-labelledby="overview-heading">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 id="overview-heading" className="text-[16px] font-medium">Ringkasan studio</h2>
@@ -502,7 +507,7 @@ export function AdminDashboardPage() {
           </div>
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4 xl:grid-rows-2">
             <article className="flex min-h-[294px] min-w-0 flex-col justify-between rounded-2xl bg-[#c0d0e7] p-6 text-[#111b23] sm:col-span-2 xl:row-span-2">
-              <div className="flex items-center justify-between gap-3"><span className="text-[13px] font-medium">Total omset</span><span className="flex size-9 items-center justify-center rounded-full border border-[#111b23]/20"><Wallet size={18} strokeWidth={1.8} /></span></div>
+              <div className="flex items-center justify-between gap-3"><span className="text-[13px] font-medium">{webCashier ? "Nilai sesi kiosk" : "Total omset"}</span><span className="flex size-9 items-center justify-center rounded-full border border-[#111b23]/20"><Wallet size={18} strokeWidth={1.8} /></span></div>
               <div className="my-6"><p className="break-words text-[36px] font-normal leading-tight tracking-[-2px] 2xl:text-[40px]">{formatRupiah(data?.summary.totalOmset ?? 0)}</p><p className="mt-2 text-[13px] text-[#273342]">Seluruh paket, cetak foto & add-ons</p></div>
               <div className="grid grid-cols-2 gap-4  border-[#111b23]/20 pt-4"><div><p className="text-[12px] text-[#273342]">Pembayaran tunai</p><p className="mt-1 text-[15px] font-medium">{formatRupiah(data?.summary.paymentSummary?.cash ?? 0)}</p></div><div><p className="text-[12px] text-[#273342]">Pembayaran QRIS</p><p className="mt-1 text-[15px] font-medium">{formatRupiah(data?.summary.paymentSummary?.qris ?? 0)}</p></div></div>
             </article>
@@ -616,7 +621,7 @@ export function AdminDashboardPage() {
                         {latestSession.customerName}
                       </h3>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] truncate">
-                        {latestSession.addonsOnly ? "Hanya Add-on" : latestSession.coupleMode ? "Couple Mode" : `${latestSession.peopleCount} Orang`} · {latestSession.prints.total} lembar 4R
+                        {sessionLabel(latestSession)} · {latestSession.prints.total} lembar 4R
                       </p>
                     </div>
                   </div>
@@ -628,7 +633,7 @@ export function AdminDashboardPage() {
                     </div>
                     <div className="py-2.5 flex justify-between">
                       <span className="text-[var(--admin-muted,#92989d)]">Status Softcopy</span>
-                      <span className="text-[var(--admin-text,#f4f4f5)]">{latestSession.addonsOnly ? "Tanpa softcopy" : latestSession.makeStory ? "Promo Story (Gratis)" : "Softcopy Berbayar"}</span>
+                      <span className="text-[var(--admin-text,#f4f4f5)]">{fixedSoftcopy(latestSession) ?? (latestSession.makeStory ? "Promo Story (Gratis)" : "Softcopy Berbayar")}</span>
                     </div>
                     <div className="py-2.5 flex justify-between">
                       <span className="text-[var(--admin-muted,#92989d)]">Total Tagihan</span>
@@ -773,7 +778,7 @@ export function AdminDashboardPage() {
                       {/* Paket Sesi */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)]">
-                          {s.addonsOnly ? "Hanya Add-on" : s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`}
+                          {sessionLabel(s)}
                         </span>
                       </td>
 
@@ -791,8 +796,7 @@ export function AdminDashboardPage() {
 
                       {/* Softcopy */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {s.addonsOnly ? (
-                          <span className="text-[12px] text-[var(--admin-muted,#92989d)]">Tanpa softcopy</span>
+                        {fixedSoftcopy(s) ? (<span className="text-[12px] text-[var(--admin-muted,#92989d)]">{fixedSoftcopy(s)}</span>
                         ) : s.makeStory ? (
                           <div className="flex items-center gap-1.5 text-[12px] text-[var(--admin-accent-text,#c9d2e1)]">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#c9d2e1]" />

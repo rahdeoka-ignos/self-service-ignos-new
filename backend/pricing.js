@@ -52,7 +52,46 @@ export function cleanStudioRates(session, { strict = false } = {}) {
   return out;
 }
 
-export function priceKioskSession(body, pricing, freeEvent = false) {
+// ── Layanan lain dari web booking ────────────────────────────────────────────
+// Besides Photo Box and Photo Studio, a branch may sell packages of the booking web's Katalog
+// (Photobox Large, Polkadot, Pas Foto, …): bookingPrices[branch].services, applied by
+// applyBranchPrices as pricing.services. Each has its own rates.
+//   kind "photo"   : the usual Photo Box steps.
+//   kind "pasfoto" : one person, softcopy included; `sheets` printed sheets included (0 = no
+//                    printing), each sheet above that costs `sheetPrice`.
+const MAX_SERVICES = 12;
+
+/** Services with everything in range; anything else is dropped (data from the cloud or an older file). */
+export function cleanServices(raw) {
+  const out = [];
+  const int = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max ? v : undefined);
+  for (const s of Array.isArray(raw) ? raw : []) {
+    if (!isPlainObject(s) || typeof s.id !== "string" || !SAFE_KEY.test(s.id) || SERVICE_IDS.includes(s.id) || out.some((o) => o.id === s.id)) continue;
+    const name = typeof s.name === "string" ? s.name.trim().slice(0, 80) : "";
+    const item = {
+      id: s.id, name, kind: s.kind === "pasfoto" ? "pasfoto" : "photo",
+      basePrice: int(s.basePrice, 0, MAX_PRICE), includedPeople: int(s.includedPeople, 1, 50),
+      extraPersonPrice: int(s.extraPersonPrice, 0, MAX_PRICE), maxPeople: int(s.maxPeople, 1, 50),
+    };
+    if (item.kind === "pasfoto") Object.assign(item, { sheets: int(s.sheets, 0, 100), sheetPrice: int(s.sheetPrice, 0, MAX_PRICE) });
+    if (!name || Object.values(item).includes(undefined)) continue;
+    if (item.kind === "pasfoto" && isPlainObject(s.perSheet)) {
+      const perSheet = Object.fromEntries(["2x3", "3x4", "4x6"].map((size) => [size, int(s.perSheet[size], 1, 200)]).filter(([, n]) => n));
+      if (Object.keys(perSheet).length) item.perSheet = perSheet; // otherwise what fits (src/utils/pasfotoSheet.js)
+    }
+    out.push(item);
+    if (out.length >= MAX_SERVICES) break;
+  }
+  return out;
+}
+
+/** The booking web's service with this id in a branch's price list, or null (Photo Box, Photo Studio, unknown). */
+export function findService(pricing, serviceId) {
+  return (Array.isArray(pricing?.services) ? pricing.services : []).find((s) => s.id === serviceId) || null;
+}
+
+/** `booking`: today's booking of this customer from the booking web (backend/webBooking.js); its price replaces the session price. */
+export function priceKioskSession(body, pricing, freeEvent = false, booking = null) {
   // Sesi "hanya add-on" (shortcut Add-ons di Home): tanpa sesi foto, jadi tanpa harga sesi dasar.
   const addonsOnly = body.addonsOnly === true;
   const count = addonsOnly ? 0 : nonNegative(body.peopleCount, 1);
@@ -75,14 +114,26 @@ export function priceKioskSession(body, pricing, freeEvent = false) {
     const price = product.id === "4r-print" ? pricing.prints.print4rPrice : product.price;
     return { ...item, price: nonNegative(price), qty };
   });
-  const serviceId = serviceOf(body.serviceId);
-  const rates = sessionRates(pricing.session, serviceId);
-  const basePrice = freeEvent || addonsOnly ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
+  const service = addonsOnly ? null : findService(pricing, body.serviceId);
+  if (addonsOnly || freeEvent) booking = null;
+  const pasfoto = (booking ?? service)?.kind === "pasfoto";
+  const serviceId = service ? service.id : serviceOf(body.serviceId);
+  const rates = service || sessionRates(pricing.session, serviceId);
+  // Printed Pas Foto sheets above the ones in the package are sold as an add-on line.
+  const includedSheets = (booking ?? service)?.sheets ?? 0;
+  const sheets = pasfoto && includedSheets > 0 ? nonNegative(body.pasfotoSheets) : 0;
+  if (!Number.isInteger(sheets) || sheets > 1000) throw new Error("Jumlah cetak tidak valid.");
+  if (sheets > includedSheets && !freeEvent) {
+    miscAddons.push({ name: "Tambahan lembar pas foto", qty: sheets - includedSheets, price: (booking?.sheetPrice || service?.sheetPrice) ?? 0, kind: "pasfoto" });
+  }
+  const walkInPrice = freeEvent || addonsOnly ? 0 : rates.basePrice + Math.max(0, count - rates.includedPeople) * rates.extraPersonPrice;
+  const basePrice = booking ? booking.total + Math.max(0, count - booking.counted) * booking.personPrice : walkInPrice;
   const addonsTotal = miscAddons.reduce((sum, a) => sum + a.qty * a.price, 0);
   const a4Total = a4Count * nonNegative(pricing.prints.printA4Price, 20000);
-  // Sesi hanya add-on tidak menawarkan softcopy.
-  const softcopyTotal = body.makeStory !== false || freeEvent || addonsOnly ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
-  return { miscAddons, serviceId, addonsOnly, peopleCount: count, basePrice, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
+  // Sesi hanya add-on tidak menawarkan softcopy; paket Pas Foto sudah termasuk softcopy.
+  const softcopyTotal = body.makeStory !== false || freeEvent || addonsOnly || pasfoto ? 0 : nonNegative(pricing.session.softcopyCharge, 25000);
+  const softcopyType = addonsOnly ? "none" : pasfoto ? "included" : body.makeStory !== false ? "story_free" : "paid";
+  return { miscAddons, serviceId, serviceName: service?.name ?? null, softcopyType, addonsOnly, peopleCount: count, basePrice, walkInPrice, pasfotoSheets: sheets, addonsTotal, a4Total, softcopyTotal, totalPrice: basePrice + addonsTotal + a4Total + softcopyTotal };
 }
 
 /** Orang yang difoto di satu sesi; sesi hanya add-on tidak menghitung orang. */
@@ -99,7 +150,7 @@ export function reportPrints(session) {
 }
 
 export function reportSoftcopy(session) {
-  // "none": sesi hanya add-on, softcopy tidak ditawarkan.
+  // "none": sesi hanya add-on, softcopy tidak ditawarkan. "included": termasuk paket (Pas Foto).
   const type = session.softcopyType ?? (session.addonsOnly ? "none" : session.makeStory ? "story_free" : "paid");
   return { free: type === "story_free", paid: type === "paid", revenue: type === "paid" ? nonNegative(session.softcopyCharge, 25000) : 0 };
 }
@@ -191,12 +242,16 @@ export function withCleanBranchPrices(pricing, opts) {
 
 /**
  * Prices as the given branch charges them: base prices with that branch's overrides on top.
- * branchPrices itself is left out. No branch (or no overrides) → the base prices.
+ * branchPrices and bookingPrices themselves are left out; the branch's services from the booking web
+ * come along as `services` (only when it has any). No branch (or no overrides) → the base prices.
  */
 export function applyBranchPrices(pricing, branchId) {
-  const { branchPrices, ...base } = pricing || {};
+  const { branchPrices, bookingPrices, ...base } = pricing || {};
   const own = branchId ? normalizeBranchPrices(branchPrices)?.[branchId] : undefined;
   const out = { ...base };
+  delete out.services;
+  const services = branchId && isPlainObject(bookingPrices) ? cleanServices(bookingPrices[branchId]?.services) : [];
+  if (services.length) out.services = services;
   if (!own) return out;
   if (own.session) out.session = { ...(base.session || {}), ...own.session };
   if (own.prints) out.prints = { ...(base.prints || {}), ...own.prints };
@@ -206,6 +261,42 @@ export function applyBranchPrices(pricing, branchId) {
     out[list] = base[list].map((item) => (item && Object.hasOwn(prices, String(item.id)) ? { ...item, price: prices[String(item.id)] } : item));
   }
   return out;
+}
+
+// ── Harga dari web booking ───────────────────────────────────────────────────
+// A studio with the booking web sets some prices in its Katalog. The owner server puts them in
+// branchPrices (so every kiosk charges them) and lists the same prices in `bookingPrices`: those
+// are locked here. The server restores them after any edit; this keeps the kiosk from charging
+// something else in the meantime.
+
+/** bookingPrices cleaned: per branch the locked prices and the services. Undefined when there are none. */
+export function normalizeBookingPrices(raw) {
+  const out = { ...(normalizeBranchPrices(raw) || {}) };
+  for (const [id, entry] of Object.entries(isPlainObject(raw) ? raw : {})) {
+    const services = SAFE_KEY.test(id) && isPlainObject(entry) ? cleanServices(entry.services) : [];
+    if (services.length) out[id] = { ...(out[id] || {}), services };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** An admin save on top of the stored document: the prices of the booking web stay as they are. */
+export function keepBookingPrices(updated, stored) {
+  const { bookingPrices: _sent, ...out } = updated || {};
+  const web = normalizeBookingPrices(stored?.bookingPrices);
+  if (!web) return out;
+  const branchPrices = { ...(out.branchPrices || {}) };
+  for (const [id, own] of Object.entries(web)) {
+    if (!own.session && !own.prints && !own.items) continue; // only services: nothing to lock
+    const mine = branchPrices[id] || {};
+    const merged = { ...mine };
+    for (const section of ["session", "prints"]) if (own[section]) merged[section] = { ...(mine[section] || {}), ...own[section] };
+    if (own.items) {
+      merged.items = { ...(mine.items || {}) };
+      for (const [list, prices] of Object.entries(own.items)) merged.items[list] = { ...(mine.items?.[list] || {}), ...prices };
+    }
+    branchPrices[id] = merged;
+  }
+  return { ...out, branchPrices, bookingPrices: web };
 }
 
 /** How many prices a branch overrides (for the admin page). */

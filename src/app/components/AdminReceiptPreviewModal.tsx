@@ -56,7 +56,7 @@ export function AdminReceiptPreviewModal({
         ? "TUNAI (CASH)"
         : receiptData.paymentMethod === "qris"
         ? "QRIS (NON-TUNAI)"
-        : "TRANSFER BANK";
+        : receiptData.paymentMethod ? "TRANSFER BANK" : "LUNAS SAAT BOOKING";
 
     const cashDetail =
       receiptData.paymentMethod === "cash" && typeof receiptData.cashReceived === "number"
@@ -75,7 +75,7 @@ Status      : *LUNAS* ✅
 ${itemsSummary}
 ----------------------------------------
 Subtotal    : ${formatRupiah(receiptData.subtotal)}${receiptData.discount ? `\nPotongan    : -${formatRupiah(receiptData.discount)}` : ""}
-*TOTAL BAYAR: ${formatRupiah(receiptData.total)}*
+*TOTAL BAYAR: ${formatRupiah(receiptData.total)}*${receiptData.deposit ? `\nSaat booking: ${formatRupiah(receiptData.deposit)}\nSekarang    : ${formatRupiah(receiptData.total - receiptData.deposit)}` : ""}
 Metode      : ${methodLabel}${cashDetail}
 ----------------------------------------
 _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK_STUDIO_NAME}! Simpan pesan ini sebagai bukti transaksi & pengambilan softcopy/cetakan._`;
@@ -114,7 +114,7 @@ _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK
 
         {/* Modal Body / E-Receipt Paper Preview with generous breathing room */}
         <div className="flex-1 overflow-y-auto p-6 sm:p-8 bg-[var(--admin-canvas,#111114)] flex justify-center">
-          <div className="w-full max-w-[420px] bg-white rounded-xl border border-[#e5e5e5] p-7 sm:p-8 shadow-sm space-y-6 font-sans text-[#171717]">
+          <div className="w-full max-w-[420px] self-start bg-white rounded-xl border border-[#e5e5e5] p-7 sm:p-8 shadow-sm space-y-6 font-sans text-[#171717]">
             {/* Studio Header */}
             <div className="text-center space-y-1.5">
               <h3 className="text-[17px] font-bold tracking-tight text-[#171717]">
@@ -223,6 +223,18 @@ _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK
 
             {/* Payment Details */}
             <div className="bg-[#fafafa] rounded-lg p-3.5 space-y-2 text-[12px] border border-[#eee]">
+              {receiptData.deposit ? (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-[#777]">Dibayar saat booking</span>
+                    <span className="font-mono text-[#444]">{formatRupiah(receiptData.deposit)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#777]">Dibayar sekarang</span>
+                    <span className="font-mono text-[#444]">{formatRupiah(receiptData.total - receiptData.deposit)}</span>
+                  </div>
+                </>
+              ) : null}
               <div className="flex justify-between">
                 <span className="text-[#777]">Metode Pembayaran</span>
                 <span className="font-semibold text-[#222]">
@@ -230,7 +242,7 @@ _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK
                     ? "TUNAI (CASH)"
                     : receiptData.paymentMethod === "qris"
                     ? "QRIS (NON-TUNAI)"
-                    : "TRANSFER BANK"}
+                    : receiptData.paymentMethod ? "TRANSFER BANK" : "LUNAS SAAT BOOKING"}
                 </span>
               </div>
               {receiptData.paymentMethod === "cash" && typeof receiptData.cashReceived === "number" && (

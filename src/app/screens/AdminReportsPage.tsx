@@ -2,6 +2,7 @@ import { apiFetch as fetch } from "../../utils/api";
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Download, FileSpreadsheet, RefreshCw, Wallet } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
+import { useWebCashier, WebCashierNote } from "../components/WebCashierNote";
 import { usePageTitle } from "../../hooks/usePageTitle";
 
 const API = "http://localhost:5000";
@@ -41,6 +42,7 @@ const PRESETS: { id: Exclude<Preset, "custom">; label: string }[] = [
 
 export function AdminReportsPage() {
   usePageTitle("Laporan & Ekspor");
+  const webCashier = useWebCashier();
   const [preset, setPreset] = useState<Preset>("month");
   const [[from, to], setRange] = useState<[string, string]>(() => presetRange("month"));
   const [report, setReport] = useState<ReportResponse | null>(null);
@@ -125,6 +127,8 @@ export function AdminReportsPage() {
         {invalidRange && <p role="alert" className="rounded-xl bg-[var(--admin-alert,#3b2d3c)] px-4 py-3 text-[13px] text-[var(--admin-danger,#f18e9a)]">Tanggal awal harus sebelum atau sama dengan tanggal akhir.</p>}
         {error && <p role="alert" className="rounded-xl bg-[var(--admin-alert,#3b2d3c)] px-4 py-3 text-[13px] text-[var(--admin-danger,#f18e9a)]">{error}</p>}
 
+        <WebCashierNote webCashier={webCashier}>Omzet studio dihitung dari nota Kasir web. Laporan ini hanya nilai sesi di komputer ini.</WebCashierNote>
+
         <section aria-labelledby="report-summary" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="report-summary" className="text-[16px] font-medium">Ringkasan periode</h2>
@@ -132,7 +136,7 @@ export function AdminReportsPage() {
           </div>
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
             <article className="flex flex-col justify-between rounded-2xl bg-[#c0d0e7] p-6 text-[#111b23] sm:col-span-2">
-              <div className="flex items-center justify-between gap-3"><span className="text-[13px] font-medium">Total omset</span><span className="flex size-9 items-center justify-center rounded-full border border-[#111b23]/20"><Wallet size={18} strokeWidth={1.8} /></span></div>
+              <div className="flex items-center justify-between gap-3"><span className="text-[13px] font-medium">{webCashier ? "Nilai sesi kiosk" : "Total omset"}</span><span className="flex size-9 items-center justify-center rounded-full border border-[#111b23]/20"><Wallet size={18} strokeWidth={1.8} /></span></div>
               <p className="my-4 break-words text-[36px] leading-tight tracking-[-2px]">{rupiah(s?.totalOmset ?? 0)}</p>
               <div className="grid grid-cols-3 gap-3 text-[12px] text-[#273342]">
                 <div><p>Tunai</p><p className="mt-1 text-[14px] font-medium text-[#111b23]">{rupiah(s?.paymentSummary.cash ?? 0)}</p></div>

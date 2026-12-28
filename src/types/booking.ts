@@ -1,0 +1,73 @@
+/** One booking of today from the booking web (backend/webBooking.js cleanBooking). */
+export interface WebBooking {
+  id: number;
+  /** "10.00" */
+  time: string;
+  name: string;
+  service: string;
+  product: string;
+  room: string;
+  /** Service on the home screen this package belongs to, when the kiosk sells it. */
+  kioskService: string | null;
+  kind: "photo" | "pasfoto";
+  people: number;
+  /** People the booked price covers. */
+  counted: number;
+  maxPeople: number;
+  personPrice: number;
+  total: number;
+  paid: number;
+  items: BillItem[];
+  sheets: number;
+  sheetPrice: number;
+  notes: string[];
+  /** The deposit is unclear: only Kasir web can make this receipt. */
+  webOnly: boolean;
+}
+
+export interface BillItem {
+  name: string;
+  qty: number;
+  price: number;
+}
+
+export type PayMethod = "cash" | "qris" | "transfer";
+
+export interface SessionBill {
+  booking: { id: number; time: string; name: string; product: string; total: number; notes: string[] } | null;
+  /** The package; `extras` is everything on top of it. */
+  items: BillItem[];
+  extras: BillItem[];
+  total: number;
+  /** Paid with the booking. */
+  paid: number;
+  due: number;
+}
+
+export interface SessionPayment {
+  /** pending: waits for the internet · sent: the web has the receipt · refused: staff must look · manual: made in Kasir web */
+  status: "pending" | "sent" | "refused" | "manual";
+  /** null: nothing was left to pay. */
+  method: PayMethod | null;
+  amount: number;
+  received: number | null;
+  change: number;
+  paidAt: string;
+  number: string;
+  error: string | null;
+}
+
+export interface BillAnswer {
+  success: boolean;
+  connected: boolean;
+  bill: SessionBill;
+  payment: SessionPayment | null;
+}
+
+export interface OpenBill extends BillAnswer {
+  ticket: string;
+  /** Did the web answer just now? Otherwise the last known booking is shown. */
+  online: boolean;
+  blocked: string | null;
+  bookings: { id: number; time: string; name: string; product: string; due: number }[];
+}
