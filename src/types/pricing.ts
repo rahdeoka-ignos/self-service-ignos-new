@@ -24,6 +24,8 @@ export interface ServicePricing {
   id: string;
   name: string;
   kind: "photo" | "pasfoto";
+  /** The home card it belongs to; without it Photo Box. */
+  parent?: "photo-studio";
   basePrice: number;
   includedPeople: number;
   extraPersonPrice: number;

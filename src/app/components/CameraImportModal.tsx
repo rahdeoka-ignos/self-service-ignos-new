@@ -16,8 +16,6 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertTriangle,
-  Sparkles,
-  ArrowRight,
 } from "lucide-react";
 
 interface SendTarget {
@@ -488,8 +486,8 @@ function AuthenticatedCameraImportModal({
 
             setImportSuccessData({
               count: draggedFiles.length,
-              folder: "Upload Drag & Drop",
-              sourceName: "Tarik & Lepas File",
+              folder: "",
+              sourceName: "Tarik & lepas file",
               timestamp: timeStr,
               targetName: res.target?.name,
               customerName: res.customerName || customerName.trim(),
@@ -713,84 +711,51 @@ function AuthenticatedCameraImportModal({
 
         <div className="p-6 overflow-y-auto space-y-5 bg-white">
           {importSuccessData ? (
-            <div className="py-6 px-4 flex flex-col items-center justify-center text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
-              <div className="relative">
-                <div className="w-20 h-20 rounded-full bg-[#ecfdf5] border-2 border-[#a7f3d0] flex items-center justify-center text-[#059669] shadow-sm">
-                  <CheckCircle2 size={44} strokeWidth={2.2} />
-                </div>
-                <div className="absolute -bottom-1 -right-1 bg-[#10b981] text-white p-1 rounded-full shadow">
-                  <Sparkles size={14} />
-                </div>
-              </div>
-
-              <div className="space-y-1.5 max-w-md">
-                <h3 className="text-xl font-bold text-[#171717] tracking-tight">
-                  Semua Foto Selesai Di-Import!
+            <div className="space-y-6">
+              <div>
+                <h3 className="text-[20px] font-semibold text-[#171717] tracking-tight">
+                  {importSuccessData.count} foto sudah masuk
                 </h3>
-                <p className="text-[13px] text-[#666] leading-relaxed">
-                  Sebanyak <strong className="text-[#171717] font-semibold">{importSuccessData.count} foto</strong> dari <strong>{importSuccessData.sourceName}</strong> {importSuccessData.targetName
-                    ? <>telah terkirim ke <strong>{importSuccessData.targetName}</strong> dan siap dipilih customer di booth itu.</>
-                    : "telah berhasil disalin dan siap dipilih customer di galeri Kiosk."}
+                <p className="mt-1 text-[13px] text-[#777]">
+                  {importSuccessData.targetName
+                    ? `Siap dipilih customer di ${importSuccessData.targetName}.`
+                    : "Siap dipilih customer di kiosk."}
                 </p>
               </div>
 
-              {/* Summary Details Box */}
-              <div className="w-full max-w-md bg-[#fafafa] border border-[#e8e8e8] rounded-[12px] p-4 text-left text-[12px] space-y-2.5">
-                {importSuccessData.customerName && (
-                  <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
-                    <span className="text-[#777]">Nama Customer</span>
-                    <span className="font-semibold text-[#171717]">{importSuccessData.customerName}</span>
+              <dl className="border-y border-[#eee] divide-y divide-[#eee] text-[13px]">
+                {[
+                  ["Customer", importSuccessData.customerName],
+                  ["Asal", [importSuccessData.sourceName, importSuccessData.folder].filter(Boolean).join(" · ")],
+                  ["Waktu", `${importSuccessData.timestamp} WITA`],
+                ].map(([label, value]) => value && (
+                  <div key={label} className="flex items-baseline justify-between gap-6 py-3">
+                    <dt className="shrink-0 text-[#888]">{label}</dt>
+                    <dd className="min-w-0 break-words text-right font-medium text-[#171717]">{value}</dd>
                   </div>
-                )}
-                <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
-                  <span className="text-[#777]">Folder Kamera</span>
-                  <span className="font-mono font-medium text-[#171717] bg-white px-2 py-0.5 rounded border border-[#e4e4e7]">
-                    📁 {importSuccessData.folder}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
-                  <span className="text-[#777]">Total Foto Baru</span>
-                  <span className="font-semibold text-[#059669] bg-[#ecfdf5] px-2 py-0.5 rounded border border-[#a7f3d0]">
-                    ✓ {importSuccessData.count} Foto Siap Cetak
-                  </span>
-                </div>
-                <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f0]">
-                  <span className="text-[#777]">Waktu Selesai</span>
-                  <span className="font-mono text-[#555]">{importSuccessData.timestamp} WITA</span>
-                </div>
-                <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-[#777]">{importSuccessData.targetName ? `Galeri ${importSuccessData.targetName}` : "Status Galeri Kiosk"}</span>
-                  <span className="text-[#059669] font-medium flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#10b981] animate-pulse"></span>
-                    Terupdate & Siap Pakai
-                  </span>
-                </div>
-              </div>
+                ))}
+              </dl>
 
-              {/* Quick Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full max-w-md pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImportSuccessData(null);
-                    onClose();
-                  }}
-                  className="w-full py-2.5 px-4 bg-[#171717] hover:bg-[#333] text-white rounded-[8px] text-[13px] font-medium transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <span>{importSuccessData.targetName ? "Selesai" : "Lihat Foto di Galeri Kiosk"}</span>
-                  {!importSuccessData.targetName && <ArrowRight size={14} />}
-                </button>
-
+              <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setImportSuccessData(null);
                     handleScan(selectedPresetId, timeFilter);
                   }}
-                  className="w-full py-2.5 px-4 bg-white border border-[#e0e0e0] text-[#555] hover:text-[#171717] hover:bg-[#fafafa] rounded-[8px] text-[13px] font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                  className="h-10 px-4 rounded-[8px] border border-[#e0e0e0] bg-white text-[13px] font-medium text-[#555] hover:bg-[#fafafa] hover:text-[#171717] transition-colors cursor-pointer"
                 >
-                  <RefreshCw size={13} />
-                  <span>Import Sesi Lain</span>
+                  Import Sesi Lain
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportSuccessData(null);
+                    onClose();
+                  }}
+                  className="h-10 px-6 rounded-[8px] bg-[#171717] hover:bg-[#333] text-[13px] font-medium text-white transition-colors cursor-pointer"
+                >
+                  Selesai
                 </button>
               </div>
             </div>

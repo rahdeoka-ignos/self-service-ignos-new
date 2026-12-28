@@ -48,6 +48,9 @@ test("an admin save keeps the services; broken ones are dropped", () => {
   const { maxPeople, ...noLimit } = polkadot;
   assert.deepEqual(cleanServices([polkadot, { ...polkadot }, { ...polkadot, id: "photo-box" }, { ...polkadot, id: "x", basePrice: -1 }, { ...noLimit, id: "y" }, null, "z"]), [polkadot]);
   assert.deepEqual(cleanServices("x"), []);
+  const own = { ...polkadot, parent: "photo-studio" };
+  assert.deepEqual(cleanServices([own, { ...pasfoto, parent: "photo-studio" }]), [own, pasfoto]);
+  assert.deepEqual(cleanServices([{ ...polkadot, parent: "lain" }]), [polkadot]);
   assert.deepEqual(cleanServices([{ ...pasfoto, perSheet: { "2x3": 21, "3x4": 4, "4x6": 0, lain: 9 } }]), [{ ...pasfoto, perSheet: { "2x3": 21, "3x4": 4 } }]);
   assert.deepEqual(cleanServices([{ ...pasfoto, perSheet: "x" }, { ...polkadot, perSheet: { "3x4": 4 } }]), [pasfoto, polkadot]);
 });

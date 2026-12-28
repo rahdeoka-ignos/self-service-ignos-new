@@ -130,7 +130,7 @@
   line-height: 1.15;
 }
 :is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-product-card p {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
 }
 :is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) button:focus-visible {
@@ -224,14 +224,14 @@
   font-size: 16px;
 }
 :is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-template-layout {
-  grid-template-columns: 132px minmax(0, 1fr) 260px;
+  grid-template-columns: 132px minmax(0, 1fr) clamp(340px, 22vw, 400px);
 }
 :is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-template-layout > div {
   grid-column: auto;
   min-width: 0;
   overflow-x: hidden;
 }
-:is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-template-layout > div > h2 {
+:is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-template-layout > div h2 {
   font-size: 20px;
   line-height: 24px;
 }
@@ -310,9 +310,8 @@
   background-color: #a25b6526;
   color: #8d3949;
 }
-:is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-product-card img {
-  object-fit: contain;
-  padding: 16px;
+:is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) button.woset-product-card:hover {
+  border-color: var(--kiosk-primary);
 }
 :is([data-kiosk-assets="woset-play"], [data-kiosk-assets="riso-zine"], [data-kiosk-assets="analog-archive"], [data-kiosk-assets="studio-cats"], [data-kiosk-assets="pocip-vector"]) .woset-product-card [data-kiosk-ui="divider"] {
   border-width: 0;

@@ -1,7 +1,7 @@
 // Add-on preview media (the looping videos and pictures the customer sees when picking an add-on).
 //
-// The build carries the pictures, but not the videos (about 60 MB each, too big for the app and its
-// updates). A studio puts its own files in the data folder, public/addons/<name>, under the same
+// The build carries the pictures and small copies of the videos (640 px, no sound, about 1 MB each;
+// the originals are about 60 MB, too big for the app and its updates). A studio puts its own files in the data folder, public/addons/<name>, under the same
 // name the add-on already points at (/addons/cetak4r.mp4 …). The server serves that folder before
 // the build, so nothing in the pricing document changes: the files belong to this computer only and
 // never travel with the settings sync.

@@ -1,6 +1,7 @@
 import { isIllustratedPack } from "../../utils/illustratedTheme";
 import { apiFetch as fetch } from "../../utils/api";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { useNavigate, useLocation } from "react-router";
 import { BrutalistCard } from "../components/BrutalistCard";
 import { BrutalistButton } from "../components/BrutalistButton";
@@ -17,8 +18,41 @@ import { toArrangeTemplate } from "../../utils/arrangeSlots.js";
 import { useKioskTheme } from "../../context/KioskThemeContext";
 import { WosetArtwork } from "../components/WosetArtwork";
 
+/** One chosen template in the right panel of the illustrated themes: nothing overlaps the name. */
+function IllustratedChoiceRow({ badge, template, detail, emptyText, onRemove }: {
+  badge: ReactNode;
+  template?: TemplateEntry;
+  detail: string;
+  emptyText: string;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex min-h-[84px] items-center gap-3">
+      <div data-kiosk-ui="icon" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-base font-semibold">
+        {badge}
+      </div>
+      {template ? (
+        <>
+          <ImageWithFallback src={template.previewTemplate} alt="" className="h-[84px] w-14 shrink-0 rounded-md object-cover" />
+          <div className="min-w-0 flex-1">
+            <p className="break-words text-lg font-semibold leading-tight">{template.name}</p>
+            <p className="mt-1 text-sm opacity-70">{detail}</p>
+          </div>
+          <button data-kiosk-ui="control" data-kiosk-tone="danger" type="button" aria-label={`Hapus ${template.name}`} onClick={onRemove}
+            className="flex h-11 w-11 shrink-0 items-center justify-center border">
+            <X size={18} />
+          </button>
+        </>
+      ) : (
+        <p className="min-w-0 flex-1 text-base opacity-60">{emptyText}</p>
+      )}
+    </div>
+  );
+}
+
 export function TemplateSelection() {
   const { theme } = useKioskTheme();
+  const illustrated = isIllustratedPack(theme.assetPack);
   const navigate = useNavigate();
   const location = useLocation();
   const peopleCount =
@@ -161,11 +195,7 @@ export function TemplateSelection() {
                       className="w-full h-24 object-cover rounded-lg mb-2 border-2 border-black"
                     />
                     <p
-                      className={`text-lg font-bold text-center ${
-                        selectedCategory === category.id && !isIllustratedPack(theme.assetPack)
-                          ? "text-white"
-                          : "text-black"
-                      }`}
+                      className="text-lg font-bold text-center"
                     >
                       {category.name}
                     </p>
@@ -213,7 +243,7 @@ export function TemplateSelection() {
                             } transition-none! hover:!translate-x-0 hover:!translate-y-0 active:!translate-x-0 active:!translate-y-0 hover:!scale-100`}
                           >
                             {isSelected && (
-                              <div data-kiosk-ui="icon" className="absolute top-3 right-3 w-8 h-8 bg-yellow-300 text-black border-2 border-black rounded-full flex items-center justify-center font-black text-sm shadow-[2px_2px_0px_0px_#000] z-10">
+                              <div data-kiosk-ui="icon" style={illustrated ? { backgroundColor: "var(--kiosk-primary)", color: "var(--kiosk-primary-text)", boxShadow: "none" } : undefined} className="absolute top-3 right-3 w-8 h-8 bg-yellow-300 text-black border-2 border-black rounded-full flex items-center justify-center font-black text-sm shadow-[2px_2px_0px_0px_#000] z-10">
                                 ✓
                               </div>
                             )}
@@ -225,9 +255,7 @@ export function TemplateSelection() {
                               />
                             </div>
                             <p
-                              className={`text-xl font-bold text-center ${
-                                isSelected && !isIllustratedPack(theme.assetPack) ? "text-white" : "text-black"
-                              }`}
+                              className="text-xl font-bold text-center"
                             >
                               {template.name}
                             </p>
@@ -257,43 +285,54 @@ export function TemplateSelection() {
                     <BrutalistCard data-kiosk-ui="surface"
                       key={userNum}
                       className={`p-4 ${userNum === currentUser ? "border-8" : ""}`}
+                      data-kiosk-selected={illustrated && userNum === currentUser}
                     >
-                      <div className="flex items-center gap-4">
-                        <div data-kiosk-ui="icon" className="w-12 h-12 bg-black text-white rounded-full flex items-center justify-center text-xl font-bold flex-shrink-0">
-                          {userNum}
-                        </div>
-                        <div className="flex-1">
-                          {userTemplates[userNum] ? (
-                            <div className="flex items-center gap-3 relative">
-                              <button data-kiosk-ui="control" data-kiosk-tone="danger"
-                                onClick={() => handleRemoveTemplate(userNum)}
-                                className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white font-bold rounded-full border-2 border-black hover:scale-110"
-                              >
-                                ✕
-                              </button>
-                              <div data-kiosk-ui="surface" className="w-16 h-16 border-4 border-black rounded-lg overflow-hidden">
-                                <ImageWithFallback
-                                  src={userTemplates[userNum].previewTemplate}
-                                  alt={userTemplates[userNum].name}
-                                  className="w-full h-full object-cover"
-                                />
+                      {illustrated ? (
+                        <IllustratedChoiceRow
+                          badge={userNum}
+                          template={userTemplates[userNum]}
+                          detail={`Template #${userTemplates[userNum]?.id}`}
+                          emptyText={t("templateSelection.rightPanel.notSelected")}
+                          onRemove={() => handleRemoveTemplate(userNum)}
+                        />
+                      ) : (
+                        <div className="flex items-center gap-4">
+                          <div data-kiosk-ui="icon" className="w-12 h-12 bg-black text-white rounded-full flex items-center justify-center text-xl font-bold flex-shrink-0">
+                            {userNum}
+                          </div>
+                          <div className="flex-1">
+                            {userTemplates[userNum] ? (
+                              <div className="flex items-center gap-3 relative">
+                                <button data-kiosk-ui="control" data-kiosk-tone="danger"
+                                  onClick={() => handleRemoveTemplate(userNum)}
+                                  className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white font-bold rounded-full border-2 border-black hover:scale-110"
+                                >
+                                  ✕
+                                </button>
+                                <div data-kiosk-ui="surface" className="w-16 h-16 border-4 border-black rounded-lg overflow-hidden">
+                                  <ImageWithFallback
+                                    src={userTemplates[userNum].previewTemplate}
+                                    alt={userTemplates[userNum].name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div>
+                                  <p className="font-bold text-lg">
+                                    {userTemplates[userNum].name}
+                                  </p>
+                                  <p className="text-sm text-gray-600">
+                                    Template #{userTemplates[userNum].id}
+                                  </p>
+                                </div>
                               </div>
-                              <div>
-                                <p className="font-bold text-lg">
-                                  {userTemplates[userNum].name}
-                                </p>
-                                <p className="text-sm text-gray-600">
-                                  Template #{userTemplates[userNum].id}
-                                </p>
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="text-gray-400 font-bold">
-                              {t("templateSelection.rightPanel.notSelected")}
-                            </p>
-                          )}
+                            ) : (
+                              <p className="text-gray-400 font-bold">
+                                {t("templateSelection.rightPanel.notSelected")}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </BrutalistCard>
                   ))}
                 </div>
@@ -319,48 +358,59 @@ export function TemplateSelection() {
                       <BrutalistCard data-kiosk-ui="surface"
                         key={slotNum}
                         className={`p-4 ${slotNum === currentUser ? "border-8" : ""}`}
+                        data-kiosk-selected={illustrated && slotNum === currentUser}
                       >
-                        <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 bg-pink-500 text-white rounded-full flex items-center justify-center text-xl font-bold">
-                            🎁
-                          </div>
-                          <div className="flex-1">
-                            {userTemplates[slotNum] ? (
-                              <div className="flex items-center gap-3 relative">
-                                <button data-kiosk-ui="control" data-kiosk-tone="danger"
-                                  onClick={() => handleRemoveTemplate(slotNum)}
-                                  className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white font-bold rounded-full border-2 border-black hover:scale-110"
-                                >
-                                  ✕
-                                </button>
-                                <div data-kiosk-ui="surface" className="w-16 h-16 border-4 border-black rounded-lg overflow-hidden">
-                                  <ImageWithFallback
-                                    src={userTemplates[slotNum].previewTemplate}
-                                    alt={userTemplates[slotNum].name}
-                                    className="w-full h-full object-cover"
-                                  />
+                        {illustrated ? (
+                            <IllustratedChoiceRow
+                              badge="🎁"
+                              template={userTemplates[slotNum]}
+                              detail={t("templateSelection.bonus.bonusTemplate", { id: userTemplates[slotNum]?.id })}
+                              emptyText={t("templateSelection.bonus.notSelected")}
+                              onRemove={() => handleRemoveTemplate(slotNum)}
+                            />
+                          ) : (
+                            <div className="flex items-center gap-4">
+                            <div className="w-12 h-12 bg-pink-500 text-white rounded-full flex items-center justify-center text-xl font-bold">
+                              🎁
+                            </div>
+                            <div className="flex-1">
+                              {userTemplates[slotNum] ? (
+                                <div className="flex items-center gap-3 relative">
+                                  <button data-kiosk-ui="control" data-kiosk-tone="danger"
+                                    onClick={() => handleRemoveTemplate(slotNum)}
+                                    className="absolute -top-2 -right-2 w-8 h-8 bg-red-500 text-white font-bold rounded-full border-2 border-black hover:scale-110"
+                                  >
+                                    ✕
+                                  </button>
+                                  <div data-kiosk-ui="surface" className="w-16 h-16 border-4 border-black rounded-lg overflow-hidden">
+                                    <ImageWithFallback
+                                      src={userTemplates[slotNum].previewTemplate}
+                                      alt={userTemplates[slotNum].name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                  <div>
+                                    <p className="font-bold text-lg">
+                                      {userTemplates[slotNum].name}
+                                    </p>
+                                    <p className="text-sm text-gray-600">
+                                      {t(
+                                        "templateSelection.bonus.bonusTemplate",
+                                        {
+                                          id: userTemplates[slotNum].id,
+                                        },
+                                      )}
+                                    </p>
+                                  </div>
                                 </div>
-                                <div>
-                                  <p className="font-bold text-lg">
-                                    {userTemplates[slotNum].name}
-                                  </p>
-                                  <p className="text-sm text-gray-600">
-                                    {t(
-                                      "templateSelection.bonus.bonusTemplate",
-                                      {
-                                        id: userTemplates[slotNum].id,
-                                      },
-                                    )}
-                                  </p>
-                                </div>
-                              </div>
-                            ) : (
-                              <p className="text-gray-400 font-bold">
-                                {t("templateSelection.bonus.notSelected")}
-                              </p>
-                            )}
+                              ) : (
+                                <p className="text-gray-400 font-bold">
+                                  {t("templateSelection.bonus.notSelected")}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                          )}
                       </BrutalistCard>
                     ))}
                 </div>
