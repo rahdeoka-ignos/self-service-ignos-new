@@ -27,6 +27,18 @@ export function findSessionFolder(queueDir, sessionId) {
   return null;
 }
 
+/** Id semua sesi yang masih punya folder di antrean. */
+export function queuedSessionIds(queueDir) {
+  const ids = new Set();
+  let entries = [];
+  try { entries = fs.readdirSync(queueDir, { withFileTypes: true }).filter((e) => e.isDirectory()); } catch { return ids; }
+  for (const { name } of entries) {
+    ids.add(name);
+    try { ids.add(JSON.parse(fs.readFileSync(path.join(queueDir, name, "session_info.json"), "utf8")).id); } catch { /* folder tanpa catatan sesi */ }
+  }
+  return ids;
+}
+
 /** Folder antrean untuk sesi yang akan disimpan. */
 export function sessionFolderName({ queueDir, sessionId, customerName, startedAt, standalone }) {
   const existing = findSessionFolder(queueDir, sessionId);
