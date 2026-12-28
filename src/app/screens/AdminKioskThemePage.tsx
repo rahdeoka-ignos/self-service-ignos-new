@@ -798,10 +798,10 @@ export function AdminKioskThemePage() {
                   <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
                     <div className="pr-4">
                       <strong className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                        Shortcut Add-ons di Beranda
+                        Add-ons di Menu Beranda
                       </strong>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                        Ikon samar (seperti ikon kunci staf) di pojok kiri bawah beranda untuk langsung membeli add-on tanpa sesi foto (harga sesi tidak ditagih). Tersembunyi bila langkah Add-ons mati atau tidak ada add-on yang dijual.
+                        Menu samar di pojok kiri bawah beranda. Add-ons dibeli tanpa sesi foto, jadi harga sesi tidak ditagih. Tersembunyi bila langkah Add-ons mati atau tidak ada add-on yang dijual.
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">
@@ -819,10 +819,10 @@ export function AdminKioskThemePage() {
                   <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
                     <div className="pr-4">
                       <strong className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
-                        Shortcut Pas Foto di Beranda
+                        Pas Foto di Menu Beranda
                       </strong>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                        Ikon samar (seperti ikon kunci staf) di pojok kiri bawah beranda untuk langsung membuka halaman Pas Foto.
+                        Menu samar di pojok kiri bawah beranda. Harga dan struknya ikut web booking kalau Pas Foto dijual di sana; kalau tidak, halamannya langsung mencetak tanpa struk.
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">

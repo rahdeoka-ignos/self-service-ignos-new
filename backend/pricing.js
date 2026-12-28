@@ -73,6 +73,7 @@ export function cleanServices(raw) {
       basePrice: int(s.basePrice, 0, MAX_PRICE), includedPeople: int(s.includedPeople, 1, 50),
       extraPersonPrice: int(s.extraPersonPrice, 0, MAX_PRICE), maxPeople: int(s.maxPeople, 1, 50),
     };
+    if (item.kind === "photo" && s.parent === "photo-studio") item.parent = s.parent; // under which home card; otherwise Photo Box
     if (item.kind === "pasfoto") Object.assign(item, { sheets: int(s.sheets, 0, 100), sheetPrice: int(s.sheetPrice, 0, MAX_PRICE) });
     if (!name || Object.values(item).includes(undefined)) continue;
     if (item.kind === "pasfoto" && isPlainObject(s.perSheet)) {

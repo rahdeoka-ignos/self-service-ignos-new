@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { homeShortcuts, addonsOnlyStartState, hasAddonPurchases } from "../src/utils/homeShortcuts.js";
+import { homeShortcuts, addonsOnlyStartState, hasAddonPurchases, pasFotoForSale, serviceChoices } from "../src/utils/homeShortcuts.js";
 import { priceKioskSession, reportPeople } from "../backend/pricing.js";
 import { summarizeSessions } from "../backend/reports.js";
 import { applyBranchTheme, splitThemeSave } from "../backend/branchTheme.js";
@@ -117,4 +117,20 @@ test("sesi hanya add-on tidak menagih softcopy dan tidak dihitung sebagai Story 
   // Sesi biasa tidak berubah.
   assert.equal(priceKioskSession({ peopleCount: 1, makeStory: false }, pricing).softcopyTotal, 25000);
   assert.equal(reportSoftcopy({ makeStory: false, softcopyCharge: 25000 }).paid, true);
+});
+
+test("other kinds are asked after Photo Box or Photo Studio, Pas Foto is in the menu", () => {
+  const services = [{ id: "a", kind: "photo" }, { id: "b", kind: "photo", parent: "photo-studio" }, { id: "c", kind: "pasfoto" }];
+  const ids = (list) => list.map((s) => s.id);
+  assert.deepEqual(ids(serviceChoices(services, "photo-box")), ["a"]);
+  assert.deepEqual(ids(serviceChoices(services, "photo-studio")), ["b"]);
+  assert.deepEqual(ids(pasFotoForSale({}, services)), ["c"]);
+  assert.deepEqual(pasFotoForSale({ enableHomePasFotoShortcut: false }, services), []);
+  assert.deepEqual([serviceChoices(undefined, "photo-box"), pasFotoForSale(undefined, undefined)], [[], []]);
+});
+
+test("Pas Foto without a price is not offered when it is sold", () => {
+  assert.equal(homeShortcuts({}, forSale, [{ id: "c", kind: "pasfoto" }]).pasFoto, false);
+  assert.equal(homeShortcuts({}, forSale, [{ id: "a", kind: "photo" }]).pasFoto, true);
+  assert.equal(homeShortcuts({}, forSale).pasFoto, true);
 });
