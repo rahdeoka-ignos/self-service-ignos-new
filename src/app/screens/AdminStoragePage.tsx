@@ -594,10 +594,10 @@ export function AdminStoragePage() {
                 <div className="py-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <div className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">
-                      Antrian Upload Tersangkut (Stale Queue)
+                      Sisa antrean upload
                     </div>
                     <div className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">
-                      Sesi yang terputus atau telah selesai diunggah. Folder yang sedang aktif diupload tetap aman.
+                      Hanya sesi yang sudah ada di Google Drive yang dihapus. Yang belum terunggah tetap disimpan; unggah dari Pesan Softcopy.
                     </div>
                   </div>
                   <div className="flex items-center gap-4 shrink-0">
@@ -608,10 +608,10 @@ export function AdminStoragePage() {
                       onClick={() => {
                         setModalConfig({
                           isOpen: true,
-                          title: "Bersihkan Antrian Upload Gantung?",
+                          title: "Bersihkan Sisa Antrean Upload?",
                           category: "Konfirmasi Pembersihan",
-                          description: "Folder antrian yang sudah selesai atau terputus akan dibersihkan. Folder yang sedang aktif diupload saat ini tidak disentuh.",
-                          confirmText: "Bersihkan Antrian",
+                          description: "Sesi yang sudah ada di Google Drive dihapus dari antrean komputer ini. Sesi yang belum terunggah tidak dihapus.",
+                          confirmText: "Bersihkan",
                           cancelText: "Batal",
                           variant: "warning",
                           onConfirm: () => handleClean({ action: "queue_stale" }),

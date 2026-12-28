@@ -10,16 +10,21 @@ const DRIVE_PENDING = new Set(["queued", "offline_pending", "upload_failed", "ar
 const str = (v, max = 80) => (v === undefined || v === null ? null : String(v).slice(0, max));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
 
-/** Today's sessions of this computer: count, revenue, last time, Drive uploads still pending. */
-export function summarizeBoothSessions(sessions, today) {
+/**
+ * Today's sessions of this computer: count, revenue, last time, Drive uploads still pending.
+ * inQueue: ids of the sessions that still have a folder in the upload queue. One without a folder cannot be
+ * uploaded anymore, so it must not be reported as a failed upload every day.
+ */
+export function summarizeBoothSessions(sessions, today, inQueue) {
+  const waiting = inQueue ? sessions.filter((s) => inQueue.has(s.id)) : sessions;
   const todays = sessions.filter((s) => s.date === today);
   const latest = sessions[0];
   return {
     sessionsToday: todays.length,
     revenueToday: todays.reduce((sum, s) => sum + (Number(s.totalPrice) || 0), 0),
     lastSessionAt: latest?.timestamp || null,
-    drivePending: sessions.filter((s) => DRIVE_PENDING.has(s.driveStatus)).length,
-    driveFailed: sessions.filter((s) => s.driveStatus === "upload_failed").length,
+    drivePending: waiting.filter((s) => DRIVE_PENDING.has(s.driveStatus)).length,
+    driveFailed: waiting.filter((s) => s.driveStatus === "upload_failed").length,
   };
 }
 

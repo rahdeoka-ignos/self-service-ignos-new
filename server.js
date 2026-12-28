@@ -45,7 +45,8 @@ import { createSessionReceipts, isWorkSheet, MAX_RECEIPT_BYTES, sessionPhotosDir
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
 import { createQueueUploader, WAITS_FOR_FIRST } from "./backend/uploadQueue.js";
-import { sessionFolderName } from "./backend/sessionFolder.js";
+import { cleanQueue } from "./backend/queueClean.js";
+import { queuedSessionIds, sessionFolderName } from "./backend/sessionFolder.js";
 import { createQueueJob, uploadErrorReason, AUTO_EVERY_MS } from "./backend/queueJob.js";
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
@@ -1554,6 +1555,7 @@ app.post("/api/storage-clean", (req, res) => {
     const { action, days, date } = req.body;
     let freedBytes = 0;
     let deletedCount = 0;
+    let note = "";
 
     if (action === "archive_by_days") {
       const thresholdDays = Number(days) || 7;
@@ -1601,27 +1603,14 @@ app.post("/api/storage-clean", (req, res) => {
         }
       }
     } else if (action === "queue_stale") {
-      // Bersihkan folder di upload_queue yang TIDAK sedang diupload
-      if (fs.existsSync(UPLOAD_QUEUE_DIR)) {
-        const entries = fs.readdirSync(UPLOAD_QUEUE_DIR, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.isDirectory()) {
-            // Lindungi folder yang sedang disiapkan atau diupload saat ini
-            if (preparingFolders.has(entry.name) || uploadQueuedSession.isActive(entry.name)) {
-              continue;
-            }
-            const target = path.join(UPLOAD_QUEUE_DIR, entry.name);
-            const stats = getDirectoryStats(target);
-            try {
-              fs.rmSync(target, { recursive: true, force: true });
-              freedBytes += stats.bytes;
-              deletedCount++;
-            } catch (err) {
-              console.error(`[Storage] Gagal hapus queue ${entry.name}:`, err);
-            }
-          }
-        }
-      }
+      // Sesi yang belum ada di Google Drive tidak dihapus: fotonya mungkin hanya ada di sini.
+      const result = cleanQueue(UPLOAD_QUEUE_DIR, {
+        isBusy: (name) => preparingFolders.has(name) || uploadQueuedSession.isActive(name),
+        sizeOf: (dir) => getDirectoryStats(dir).bytes,
+      });
+      freedBytes += result.freedBytes;
+      deletedCount += result.deletedCount;
+      if (result.keptCount) note = ` ${result.keptCount} sesi belum terunggah dan tidak dihapus. Unggah dari Admin → Pesan Softcopy.`;
     } else if (action === "camera_cache") {
       // Kosongkan seluruh cache foto kamera MTP
       if (fs.existsSync(CAMERA_CACHE_DIR)) {
@@ -1710,7 +1699,7 @@ app.post("/api/storage-clean", (req, res) => {
       freedBytes,
       freedFormatted: formatBytes(freedBytes),
       deletedCount,
-      message: `Berhasil membersihkan ${formatBytes(freedBytes)} (${deletedCount} item dihapus).`,
+      message: `Berhasil membersihkan ${formatBytes(freedBytes)} (${deletedCount} item dihapus).${note}`,
       stats: getFullStorageStats(),
     });
   } catch (err) {
@@ -2806,7 +2795,7 @@ function collectBoothReport() {
     disk: disk ? { freeBytes: disk.freeBytes, usedPercent: disk.usedPercent } : {},
     uploadQueue,
     uploading: !!uploadProgress?.isUploading,
-    ...summarizeBoothSessions(readSessions(), today),
+    ...summarizeBoothSessions(readSessions(), today, queuedSessionIds(UPLOAD_QUEUE_DIR)),
     lastPrint: lastPrint ? { at: lastPrint.at, status: lastPrint.status, productType: lastPrint.productType } : null,
     failedPrintsToday: prints.filter((p) => p.status === "failed" && localDate(new Date(p.at)) === today).length,
     printerAlert: hub.role !== "kiosk" ? status?.alert?.title || null : null,
