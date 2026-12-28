@@ -45,7 +45,7 @@ test('the report carries booth status and printer problems, without customer dat
     source: { hostname: 'macbook', role: 'hub', platform: 'darwin' },
     booths: [
       { hostname: 'macbook', name: 'Pusat Print', role: 'hub', online: true, sessionsToday: 0, camera: { supported: false } },
-      { hostname: 'mini-1', name: 'Booth 1', role: 'kiosk', online: false, lastSeenAgoSec: 300, sessionsToday: 4, revenueToday: 260000, ip: '192.168.1.11', lastPrint: { at: 'x' } },
+      { hostname: 'mini-1', name: 'Booth 1', role: 'kiosk', online: false, lastSeenAgoSec: 300, appVersion: '1.0.34', sessionsToday: 4, revenueToday: 260000, ip: '192.168.1.11', lastPrint: { at: 'x' } },
     ],
     printerStatus: {
       alert: { type: 'paper_out', title: 'Kertas Printer 4R Habis', customerMessage: 'Mohon tunggu', adminMessage: 'Kertas pada printer "EPSON" habis!' },
@@ -56,6 +56,7 @@ test('the report carries booth status and printer problems, without customer dat
   assert.equal(report.source.role, 'hub');
   assert.deepEqual(report.booths.map((b) => [b.name, b.online]), [['Pusat Print', true], ['Booth 1', false]]);
   assert.equal('ip' in report.booths[1], false);
+  assert.deepEqual(report.booths.map((b) => b.appVersion), [null, '1.0.34']);
   assert.deepEqual(report.printer.alert, { type: 'paper_out', title: 'Kertas Printer 4R Habis', message: 'Kertas pada printer "EPSON" habis!' });
   assert.equal(report.printer.warnings[0].message, 'Tinta Cyan tinggal 12%.');
   assert.equal(JSON.stringify(report).includes('Mohon tunggu'), false);

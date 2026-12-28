@@ -98,6 +98,7 @@ export function buildOwnerReport({ source, booths, printerStatus, licenseExp = n
       name: b.name,
       role: b.role,
       platform: b.platform,
+      appVersion: b.appVersion || null,
       online: b.online !== false,
       lastSeenAgoSec: b.lastSeenAgoSec ?? 0,
       camera: { supported: !!b.camera?.supported, connected: !!b.camera?.connected },
