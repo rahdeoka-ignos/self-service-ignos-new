@@ -72,6 +72,8 @@ export function buildTransaction(s, { booth = null } = {}) {
     softcopyCharge: softcopy?.revenue || 0,
     // Only for services of the booking web, for the same reason.
     ...(s.serviceName ? { serviceName: String(s.serviceName).slice(0, 80) } : {}),
+    // An addition to a finished session: the panel shows both as one visit.
+    ...(s.extraOf ? { extraOf: String(s.extraOf) } : {}),
     ...(instagram.length ? { instagramUsernames: instagram } : {}),
     prints: { regular: prints.regular, bonus: prints.bonus },
     a4Count: nonNegative(s.a4Count),

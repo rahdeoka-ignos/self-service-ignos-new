@@ -5,11 +5,12 @@ import { useKioskTheme } from "../../context/KioskThemeContext";
 import { usePricing } from "../../context/PricingContext";
 import { DEFAULT_PRICING, type ServicePricing } from "../../types/pricing";
 import { addonsOnlyStartState, homeShortcuts } from "../../utils/homeShortcuts.js";
+import { CustomerExtraDialog } from "./CustomerExtraDialog";
 import { HomeChoiceDialog, type HomeChoice } from "./HomeChoiceDialog";
 
 /**
  * Pojok kiri bawah Home: satu ikon samar (seperti tombol kunci staf di pojok kanan bawah) yang membuka
- * menu Add-ons (sesi hanya add-on, tanpa harga sesi) dan Pas Foto. Isinya menurut sakelar di
+ * menu Add-ons (sesi hanya add-on, tanpa harga sesi), Pas Foto, dan Tambahan customer (staf). Isinya menurut sakelar di
  * Admin → Tema & Alur Kiosk, add-on yang dijual, dan Pas Foto dari web booking (utils/homeShortcuts.js).
  */
 export function HomeShortcuts({ pasFoto, onPickService }: {
@@ -21,6 +22,7 @@ export function HomeShortcuts({ pasFoto, onPickService }: {
   const { theme } = useKioskTheme();
   const { pricing, formatPrice } = usePricing();
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const addons = pricing?.addons && pricing.addons.length > 0 ? pricing.addons : DEFAULT_PRICING.addons;
   const show = homeShortcuts(theme, addons, pricing.services);
   const choices: HomeChoice[] = [
@@ -30,12 +32,14 @@ export function HomeShortcuts({ pasFoto, onPickService }: {
       price: theme.freeEventMode ? undefined : formatPrice(s.basePrice),
     })),
     ...(show.pasFoto ? [{ id: "pas-foto", name: "Pas Foto", detail: "Pilih ukuran, lalu cetak pas fotomu." }] : []),
+    ...(show.extra ? [{ id: "extra", name: "Tambahan customer", detail: "Untuk yang sesinya sudah selesai. Dibuka staf." }] : []),
   ];
   if (!choices.length) return null;
 
   const pick = (id: string) => {
     setOpen(false);
-    if (id === "add-ons") navigate("/add-ons", { state: addonsOnlyStartState() });
+    if (id === "extra") setAdding(true);
+    else if (id === "add-ons") navigate("/add-ons", { state: addonsOnlyStartState() });
     else if (id === "pas-foto") navigate("/pasfoto");
     else onPickService(id);
   };
@@ -56,6 +60,7 @@ export function HomeShortcuts({ pasFoto, onPickService }: {
         </button>
       </nav>
       {open && <HomeChoiceDialog title="Menu lain" choices={choices} onPick={pick} onClose={() => setOpen(false)} />}
+      {adding && <CustomerExtraDialog onClose={() => setAdding(false)} />}
     </>
   );
 }

@@ -26,6 +26,9 @@ export interface SessionRecord {
   peopleCount: number;
   /** Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih. */
   addonsOnly?: boolean;
+  /** Tambahan customer: the finished session (id, time) this one belongs to. */
+  extraOf?: string;
+  extraOfTime?: string;
   /** Layanan dari web booking (Polkadot, Pas Foto, …); kosong untuk Photo Box dan Photo Studio. */
   serviceName?: string;
   coupleMode: boolean;

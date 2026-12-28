@@ -8,13 +8,13 @@ import { applyBranchTheme, splitThemeSave } from "../backend/branchTheme.js";
 const forSale = [{ id: "keychain", enabled: true }, { id: "id-card", enabled: false }];
 
 test("kedua shortcut tampil pada tema lama yang belum punya sakelarnya", () => {
-  assert.deepEqual(homeShortcuts({ enableAddonsStep: true }, forSale), { addons: true, pasFoto: true });
-  assert.deepEqual(homeShortcuts(undefined, forSale), { addons: true, pasFoto: true });
+  assert.deepEqual(homeShortcuts({ enableAddonsStep: true }, forSale), { addons: true, extra: true, pasFoto: true });
+  assert.deepEqual(homeShortcuts(undefined, forSale), { addons: true, extra: true, pasFoto: true });
 });
 
 test("sakelar di Tema & Alur Kiosk menyembunyikan masing-masing shortcut", () => {
-  assert.deepEqual(homeShortcuts({ enableHomeAddonsShortcut: false }, forSale), { addons: false, pasFoto: true });
-  assert.deepEqual(homeShortcuts({ enableHomePasFotoShortcut: false }, forSale), { addons: true, pasFoto: false });
+  assert.deepEqual(homeShortcuts({ enableHomeAddonsShortcut: false }, forSale), { addons: false, extra: true, pasFoto: true });
+  assert.deepEqual(homeShortcuts({ enableHomePasFotoShortcut: false }, forSale), { addons: true, extra: true, pasFoto: false });
 });
 
 test("shortcut Add-ons ikut mati bila langkah Add-ons mati atau tidak ada add-on yang dijual", () => {

@@ -43,7 +43,7 @@ function receiptOf(bill: SessionBill, payment: SessionPayment | null, number: st
     timeStr: paidAt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
     customerName: customer.name || bill.booking?.name || "Pelanggan",
     customerPhone: customer.phone,
-    notes: bill.booking ? `Booking jam ${bill.booking.time}` : undefined,
+    notes: bill.booking ? `Booking jam ${bill.booking.time}` : bill.extraOf ? `Tambahan sesi jam ${bill.extraOf.time}` : undefined,
     items,
     subtotal: bill.total,
     total: bill.total,

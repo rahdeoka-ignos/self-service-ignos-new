@@ -61,12 +61,13 @@ export function trackPrintFile(filenameOrUrl: string) {
 // Google Drive "IGNOS STUDIO - 14.32 (Dewi)" and Hasil Booth on the print hub "Dewi 14.32".
 const SESSION_CUSTOMER_KEY = "ignos_session_customer";
 /** `booking`: the booking staff picked at import (studios with the booking web). */
-export type SessionCustomer = { name: string; startedAt: string; booking?: WebBooking };
+/** `extraOf`: this is an addition to a finished session, the one that ended at `time` (Tambahan customer). */
+export type SessionCustomer = { name: string; startedAt: string; booking?: WebBooking; extraOf?: { id: string; time: string } };
 
 function readSessionCustomer(): SessionCustomer | null {
   try {
     const data = JSON.parse(sessionStorage.getItem(SESSION_CUSTOMER_KEY) || "null");
-    return data && typeof data.startedAt === "string" ? { name: String(data.name || ""), startedAt: data.startedAt, ...(data.booking ? { booking: data.booking } : {}) } : null;
+    return data && typeof data.startedAt === "string" ? { name: String(data.name || ""), startedAt: data.startedAt, ...(data.booking ? { booking: data.booking } : {}), ...(data.extraOf ? { extraOf: data.extraOf } : {}) } : null;
   } catch {
     return null;
   }
@@ -100,6 +101,15 @@ export async function startSessionCustomer(fetchImpl: typeof fetch = fetch): Pro
   } catch {}
   // Another caller may have started the session while we waited.
   return readSessionCustomer() || storeSessionCustomer({ name, startedAt, ...(booking ? { booking } : {}) });
+}
+
+/**
+ * An addition to a finished session: same name and same start, so prints and photos land in the
+ * folders this customer already has. The gallery now holds the photos of that session.
+ */
+export function startExtraSession(first: { id: string; time: string; name: string; startedAt: string }) {
+  sessionStorage.removeItem("gallery");
+  storeSessionCustomer({ name: first.name, startedAt: first.startedAt, extraOf: { id: first.id, time: first.time } });
 }
 
 /** "&customer=Dewi&sessionAt=…" for /api/save-print: the hub files the print in this customer's folder. */

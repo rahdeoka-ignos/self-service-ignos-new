@@ -9,6 +9,7 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
   const { effectiveBranding } = useBranding();
   const [answer, setAnswer] = useState<BillAnswer | null>(null);
   const [paying, setPaying] = useState(false);
+  const [payingFirst, setPayingFirst] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -38,10 +39,12 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
   }, []);
 
   if (!answer?.connected && !answer?.payment) return null;
-  const { bill, payment } = answer;
+  const { bill, payment, first } = answer;
   if (!bill.total) return null;
   const extras = bill.extras.reduce((sum, i) => sum + i.qty * i.price, 0);
   const row = "flex items-baseline justify-between gap-6 py-1 text-lg font-bold text-gray-700";
+
+  const refresh = () => billRequest<BillAnswer>(sessionId).then(setAnswer).catch(() => {});
 
   return (
     <section data-kiosk-ui="surface" aria-label="Pembayaran" className="w-full rounded-3xl border-4 border-black bg-white px-8 py-6 [@media(max-height:950px)]:py-4 text-left text-black shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
@@ -56,8 +59,10 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
       )}
       {payment && <button data-kiosk-ui="control" type="button" onClick={() => setPaying(true)} className="mt-4 w-full cursor-pointer rounded-xl border-2 border-black px-6 py-3 text-lg font-bold">Struk lagi</button>}
       {payment?.status === "refused" && <p role="alert" className="mt-4 text-base font-medium text-red-700">Panggil staf untuk mengecek notanya.</p>}
+      {first && <button data-kiosk-ui="control" type="button" onClick={() => setPayingFirst(true)} className="mt-3 w-full cursor-pointer rounded-xl border-2 border-black px-6 py-3 text-lg font-bold">Sesi {first.time} belum dibayar · {rupiah(first.due)}</button>}
       {error && <p role="alert" className="mt-4 text-base font-medium text-red-700">{error}</p>}
       {paying && <SessionPayDialog sessionId={sessionId} customerName={customerName} askPin onClose={() => setPaying(false)} onChange={setAnswer} />}
+      {payingFirst && first && <SessionPayDialog sessionId={first.id} customerName={first.name} askPin onClose={() => { setPayingFirst(false); void refresh(); }} onChange={() => {}} />}
     </section>
   );
 }

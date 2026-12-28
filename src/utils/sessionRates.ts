@@ -19,10 +19,11 @@ export function soldServices(pricing: PricingConfig): { id: ServiceId; name: str
   ];
 }
 
-type SoldSession = { addonsOnly?: boolean; coupleMode?: boolean; peopleCount?: number; serviceName?: string; softcopyType?: string; makeStory?: boolean };
+type SoldSession = { addonsOnly?: boolean; extraOf?: string; extraOfTime?: string; coupleMode?: boolean; peopleCount?: number; serviceName?: string; softcopyType?: string; makeStory?: boolean };
 
-/** "Hanya Add-on", "Couple Mode", "3 Orang", "Polkadot · 2 Orang". */
+/** "Tambahan sesi 14.32", "Hanya Add-on", "Couple Mode", "3 Orang", "Polkadot · 2 Orang". */
 export function sessionLabel(s: SoldSession): string {
+  if (s.extraOf) return `Tambahan sesi ${s.extraOfTime ?? ""}`.trim();
   if (s.addonsOnly) return "Hanya Add-on";
   return [s.serviceName, s.coupleMode ? "Couple Mode" : `${s.peopleCount} Orang`].filter(Boolean).join(" · ");
 }

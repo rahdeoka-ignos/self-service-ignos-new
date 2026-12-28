@@ -36,6 +36,8 @@ export interface SessionSummary {
   peopleCount: number;
   /** Dari shortcut Add-ons di Home: tanpa sesi foto, harga sesi tidak ditagih. */
   addonsOnly: boolean;
+  /** Tambahan customer: the finished session this one belongs to. */
+  extraOf?: { id: string; time: string };
   coupleMode: boolean;
   joinedBonus: boolean;
   totalPrint: number;
@@ -107,6 +109,7 @@ export function buildSessionSummary(state: any, { studioName, softcopyCharge, se
     makeStory,
     peopleCount,
     addonsOnly,
+    extraOf: addonsOnly ? getSessionCustomer().extraOf : undefined,
     coupleMode: addonsOnly ? false : s.coupleMode ?? false,
     joinedBonus,
     totalPrint,
@@ -186,7 +189,8 @@ export async function saveSessionReceipt(sum: SessionSummary): Promise<void> {
   drawSectionHeader("Sesi");
   if (sum.addonsOnly) {
     // Shortcut Add-ons di Home: tidak ada sesi foto, template, atau print reguler.
-    drawRow("Jenis", "Hanya Add-on");
+    drawRow("Jenis", sum.extraOf ? `Tambahan sesi ${sum.extraOf.time}` : "Hanya Add-on");
+    if (sum.extraOf && sum.customerName) drawRow("Nama Customer", sum.customerName);
     y += 2;
   } else {
     if (sum.serviceName) drawRow("Layanan", sum.serviceName);
@@ -324,12 +328,13 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
   if (cached) return cached;
 
   // Ambil SEMUA foto dari galeri jepretan studio sesi ini
+  // (tambahan customer: galerinya pinjaman dari sesi pertama, yang sudah punya foto-foto itu).
   let allGalleryPhotos: string[] = [];
   try {
-    const cachedGallery = sessionStorage.getItem("gallery");
+    const cachedGallery = sum.extraOf ? null : sessionStorage.getItem("gallery");
     if (cachedGallery) allGalleryPhotos = JSON.parse(cachedGallery).map((item: any) => item.full);
   } catch {}
-  const rawPhotos = Array.from(new Set([...allGalleryPhotos, ...getSessionRawPhotos()]));
+  const rawPhotos = sum.extraOf ? [] : Array.from(new Set([...allGalleryPhotos, ...getSessionRawPhotos()]));
 
   const res = await fetch("http://localhost:5000/api/upload-session-gdrive", {
     method: "POST",
@@ -345,6 +350,7 @@ export async function uploadSessionToDrive(sum: SessionSummary): Promise<DriveRe
       printFiles: getSessionPrintFiles(),
       peopleCount: sum.peopleCount,
       ...(sum.addonsOnly ? { addonsOnly: true } : {}),
+      ...(sum.extraOf ? { extraOf: sum.extraOf.id } : {}),
       coupleMode: sum.coupleMode,
       joinedBonus: sum.joinedBonus,
       makeStory: sum.makeStory,

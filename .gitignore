@@ -70,6 +70,9 @@ data/print-log.json
 # Where the print hub keeps its backup of the booths' prints (Admin → Riwayat Cetak)
 data/booth-results.json
 data/current-customer.json
+# Tambahan customer: photos of a finished session lent to the gallery, and what waited there
+data/session-extra.json
+storage/session-extra/
 # Paper stock counted on this computer (Admin → Printer)
 data/paper-stock.json
 # Owner notification server URL + branch token (Admin → Status Booth → Laporan ke Owner)

@@ -4,6 +4,7 @@ import { Loader2, X } from "lucide-react";
 import { useBranding } from "../../context/BrandingContext";
 import { inDesktopKiosk } from "../../utils/desktopApp.js";
 import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive } from "../../utils/sessionBill";
+import { StaffPinForm, staffField as field, staffPrimary as primary, staffSecondary as secondary } from "./StaffPinForm";
 import type { BillAnswer, BillItem, OpenBill, PayMethod } from "../../types/booking";
 
 interface Props {
@@ -16,11 +17,6 @@ interface Props {
   /** After every change: another booking, or paid. */
   onChange: (answer: BillAnswer) => void;
 }
-
-const button = "h-12 rounded-[10px] px-4 text-[15px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171717]";
-const primary = `${button} bg-[#171717] text-white hover:bg-[#333]`;
-const secondary = `${button} border border-[#d4d4d4] bg-white text-[#171717] hover:bg-[#f5f5f5]`;
-const field = "h-12 w-full rounded-[10px] border border-[#d4d4d4] bg-white px-3 text-[16px] text-[#171717] outline-none focus:border-[#171717]";
 
 function Line({ label, value, strong }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
   return (
@@ -42,7 +38,6 @@ function cashChoices(due: number): number[] {
 export function SessionPayDialog({ sessionId, customerName, customerPhone, askPin, onClose, onChange }: Props) {
   const { effectiveBranding } = useBranding();
   const [open, setOpen] = useState<OpenBill | null>(null);
-  const [pin, setPin] = useState("");
   const [method, setMethod] = useState<PayMethod>("cash");
   const [received, setReceived] = useState("");
   const [phone, setPhone] = useState(customerPhone || "");
@@ -60,7 +55,6 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
   }, []);
 
   const openBill = useCallback((withPin?: string) => run(async () => {
-    setPin("");
     setOpen(await billRequest<OpenBill>(sessionId, "open", { pin: withPin }));
   }), [run, sessionId]);
 
@@ -122,18 +116,7 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
           <button type="button" onClick={onClose} disabled={busy} aria-label="Tutup" className="-m-2 flex size-11 items-center justify-center rounded-full hover:bg-[#f5f5f5] cursor-pointer disabled:opacity-40"><X size={20} /></button>
         </div>
 
-        {!open && askPin && (
-          <form onSubmit={(e) => { e.preventDefault(); if (pin.length >= 4) void openBill(pin); }}>
-            <label htmlFor="pay-pin" className="mb-1.5 block text-[14px] font-medium">PIN staf</label>
-            <input id="pay-pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} disabled={busy} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} className={`${field} text-center tracking-[0.4em]`} />
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {["1", "2", "3", "4", "5", "6", "7", "8", "9", "Hapus", "0", "Buka"].map((k) => (
-                <button key={k} type={k === "Buka" ? "submit" : "button"} disabled={busy || (k === "Buka" && pin.length < 4)} className={k === "Buka" ? primary : secondary}
-                  onClick={k === "Buka" ? undefined : () => setPin((p) => (k === "Hapus" ? p.slice(0, -1) : (p + k).slice(0, 8)))}>{k}</button>
-              ))}
-            </div>
-          </form>
-        )}
+        {!open && askPin && <StaffPinForm busy={busy} onSubmit={(pin) => void openBill(pin)} />}
         {!open && !askPin && !error && <p className="flex items-center gap-2 py-6 text-[15px] text-[#525252]"><Loader2 size={18} className="animate-spin" />Membuka tagihan…</p>}
 
         {open && bill && (
