@@ -6,7 +6,7 @@ import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { AddonMediaControl, AddonMediaList, addonMediaSlot, fetchAddonMedia } from "../components/AddonMediaControl";
 import { usePricing } from "../../context/PricingContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { BranchPriceOverride, PricingConfig, PricingItemList } from "../../types/pricing";
+import { BranchPriceOverride, BranchSold, PricingConfig, PricingItemList } from "../../types/pricing";
 
 const API = "http://localhost:5000";
 
@@ -66,6 +66,22 @@ function withOverride(doc: PricingConfig, branchId: string, p: PricePath, value:
   else delete all[branchId];
   const next = { ...doc, branchPrices: all };
   if (!Object.keys(all).length) delete next.branchPrices;
+  return next;
+}
+
+const countSold = (entry: BranchSold | undefined) => ITEM_LISTS.reduce((s, l) => s + Object.keys(entry?.[l] || {}).length, 0);
+
+/** The document with one item sold or not in one branch only (undefined → follows the base list). Empty parts are dropped. */
+function withSold(doc: PricingConfig, branchId: string, list: PricingItemList, id: string, on: boolean | undefined): PricingConfig {
+  const part = { ...(doc.branchSold?.[branchId]?.[list] || {}) };
+  if (on === undefined) delete part[id];
+  else part[id] = on;
+  const entry: BranchSold = { ...(doc.branchSold?.[branchId] || {}), [list]: part };
+  if (!Object.keys(part).length) delete entry[list];
+  const all = { ...(doc.branchSold || {}), [branchId]: entry };
+  if (!Object.keys(entry).length) delete all[branchId];
+  const next = { ...doc, branchSold: all };
+  if (!Object.keys(all).length) delete next.branchSold;
   return next;
 }
 
@@ -151,7 +167,7 @@ export function AdminPricingPage() {
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name || id;
   const scopeName = scope ? branchName(scope) : "";
   const scopeEntry = scope ? doc?.branchPrices?.[scope] : undefined;
-  const scopeCount = countOverrides(scopeEntry);
+  const scopeCount = countOverrides(scopeEntry) + countSold(doc?.branchSold?.[scope]);
   // Prices of the booking web's Katalog: locked in the branch; in the base list only when every branch has one (then no kiosk uses the base price).
   const webPrices = doc?.bookingPrices || {};
   const fromWeb = (p: PricePath) =>
@@ -163,7 +179,7 @@ export function AdminPricingPage() {
     if (!doc) return;
     const result = await savePricing(doc);
     if (result.success) {
-      if (result.pricing) setDoc({ ...doc, ...result.pricing, branchPrices: result.pricing.branchPrices, bookingPrices: result.pricing.bookingPrices });
+      if (result.pricing) setDoc({ ...doc, ...result.pricing, branchPrices: result.pricing.branchPrices, branchSold: result.pricing.branchSold, bookingPrices: result.pricing.bookingPrices });
       setDirty(false);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
@@ -179,7 +195,7 @@ export function AdminPricingPage() {
         isOpen: true,
         title: `Samakan ${scopeName} dengan Harga Dasar?`,
         category: "Harga Khusus Cabang",
-        description: `${scopeOwnCount} harga khusus ${scopeName} dihapus sehingga cabang ini kembali memakai harga dasar. Perubahan berlaku setelah Anda menekan Simpan Perubahan.`,
+        description: `${scopeOwnCount} pengaturan khusus ${scopeName} dihapus sehingga cabang ini kembali memakai harga dasar. Perubahan berlaku setelah Anda menekan Simpan Perubahan.`,
         confirmText: "Ya, Samakan",
         cancelText: "Batal",
         variant: "warning",
@@ -189,6 +205,9 @@ export function AdminPricingPage() {
           if (webPrices[scope]) next.branchPrices[scope] = webPrices[scope];
           else delete next.branchPrices[scope];
           if (!Object.keys(next.branchPrices).length) delete next.branchPrices;
+          const { [scope]: _dropped, ...sold } = doc.branchSold || {};
+          next.branchSold = sold;
+          if (!Object.keys(sold).length) delete next.branchSold;
           setDoc(next);
           setDirty(true);
         },
@@ -320,10 +339,22 @@ export function AdminPricingPage() {
     </div>
   );
 
-  const toggleTitle = scope ? "Aktif/nonaktif berlaku untuk semua cabang. Ubah di Harga dasar." : undefined;
+  /** Sold here: in a branch its own choice, otherwise that of the base list. */
+  const isSold = (list: PricingItemList, item: { id: string; enabled: boolean }) =>
+    (scope ? doc.branchSold?.[scope]?.[list]?.[item.id] : undefined) ?? item.enabled;
   const setEnabled = (list: PricingItemList, id: string, enabled: boolean) => {
-    setDoc({ ...doc, [list]: (doc[list] as { id: string }[]).map((i) => (i.id === id ? { ...i, enabled } : i)) });
+    const items = doc[list] as { id: string; enabled: boolean }[];
+    if (scope) setDoc(withSold(doc, scope, list, id, enabled === items.find((i) => i.id === id)?.enabled ? undefined : enabled));
+    else setDoc({ ...doc, [list]: items.map((i) => (i.id === id ? { ...i, enabled } : i)) });
     setDirty(true);
+  };
+  /** Where this differs from the base list: this branch, or (in the base list) the branches that do it differently. */
+  const soldHint = (list: PricingItemList, id: string) => {
+    const text = scope
+      ? doc.branchSold?.[scope]?.[list]?.[id] === undefined ? "" : `Khusus ${scopeName}`
+      : Object.entries(doc.branchSold || {}).filter(([, e]) => e?.[list]?.[id] !== undefined)
+          .map(([b, e]) => `${branchName(b)} ${e[list]![id] ? "aktif" : "nonaktif"}`).join(" · ");
+    return text ? <p className="mt-1.5 text-[11px] leading-[1.5] text-[var(--admin-muted,#92989d)]">{text}</p> : null;
   };
 
   const includedOptions = (p: PricePath) => Array.from(new Set([1, 2, 3, 4, valueOf(p)])).sort((a, b) => a - b);
@@ -380,21 +411,22 @@ export function AdminPricingPage() {
       {doc[list].map((k) => (
         <div
           key={k.id}
-          className={`border rounded-2xl p-4 space-y-3 transition-all border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] ${k.enabled ? "" : "opacity-50"}`}
+          className={`border rounded-2xl p-4 space-y-3 transition-all border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] ${isSold(list, k) ? "" : "opacity-50"}`}
         >
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] truncate">{k.name}</span>
-            <label className={`select-none ${scope ? "cursor-not-allowed" : "cursor-pointer"}`} title={toggleTitle}>
-              <input type="checkbox" checked={k.enabled} disabled={Boolean(scope)} onChange={(e) => setEnabled(list, k.id, e.target.checked)} className="sr-only peer" />
+            <label className="select-none cursor-pointer">
+              <input type="checkbox" aria-label={`${k.name} ${k.subtitle || ""} aktif`} checked={isSold(list, k)} onChange={(e) => setEnabled(list, k.id, e.target.checked)} className="sr-only peer" />
               <div className="w-7 h-4 bg-[var(--admin-tab,#343638)] rounded-full peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#c0d0e7] relative" />
             </label>
           </div>
 
           <p className="text-[12px] text-[var(--admin-muted,#92989d)]">{k.subtitle || fallbackSubtitle}</p>
+          {soldHint(list, k.id)}
 
           <div>
             <span className="text-[12px] tracking-[0.06em] text-[var(--admin-muted,#92989d)] uppercase font-medium block mb-1">Harga Satuan</span>
-            {moneyInput({ p: { kind: "item", list, id: k.id }, step: 5000, compact: true, disabled: !k.enabled, label: `Harga ${k.name} ${k.subtitle || ""}`.trim() })}
+            {moneyInput({ p: { kind: "item", list, id: k.id }, step: 5000, compact: true, disabled: !isSold(list, k), label: `Harga ${k.name} ${k.subtitle || ""}`.trim() })}
           </div>
         </div>
       ))}
@@ -462,14 +494,14 @@ export function AdminPricingPage() {
               <span className="text-[11px] text-[var(--admin-muted,#92989d)]">Semua cabang</span>
             </button>
             {branches.map((b) => {
-              const count = countOverrides(doc.branchPrices?.[b.id]);
+              const count = countOverrides(doc.branchPrices?.[b.id]) + countSold(doc.branchSold?.[b.id]);
               return (
                 <button key={b.id} type="button" onClick={() => setScope(b.id)} className={scopePill(scope === b.id)} aria-pressed={scope === b.id}>
                   <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">
                     {b.name}
                     {b.id === activeBranchId && <span className="ml-1.5 text-[11px] font-normal text-[var(--admin-muted,#92989d)]">· komputer ini</span>}
                   </span>
-                  <span className="text-[11px] text-[var(--admin-muted,#92989d)]">{count ? `${count} harga khusus` : "Mengikuti harga dasar"}</span>
+                  <span className="text-[11px] text-[var(--admin-muted,#92989d)]">{count ? `${count} pengaturan khusus` : "Mengikuti harga dasar"}</span>
                 </button>
               );
             })}
@@ -598,7 +630,7 @@ export function AdminPricingPage() {
                 </h2>
                 <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
                   {scope
-                    ? "Atur harga jual per item untuk cabang ini. Produk aktif/nonaktif berlaku untuk semua cabang."
+                    ? "Atur harga jual per item dan matikan produk yang tidak dijual di cabang ini."
                     : "Atur harga jual per item dan matikan produk yang tidak tersedia di studio Anda."}
                 </p>
                 <p className="text-[12px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
@@ -606,7 +638,7 @@ export function AdminPricingPage() {
                 </p>
               </div>
               <span className="text-[12px] text-[var(--admin-muted,#92989d)] shrink-0 font-normal">
-                {doc.addons.filter((a) => a.enabled).length} dari {doc.addons.length} item aktif
+                {doc.addons.filter((a) => isSold("addons", a)).length} dari {doc.addons.length} item aktif
               </span>
             </div>
 
@@ -614,7 +646,7 @@ export function AdminPricingPage() {
               {doc.addons.map((addon) => (
                 <div
                   key={addon.id}
-                  className={`py-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity ${addon.enabled ? "opacity-100" : "opacity-40"}`}
+                  className={`py-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity ${isSold("addons", addon) ? "opacity-100" : "opacity-40"}`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">{addon.title}</div>
@@ -633,21 +665,24 @@ export function AdminPricingPage() {
 
                   <div className="flex items-start gap-6 shrink-0 self-end sm:self-auto">
                     <div className="w-44">
-                      {moneyInput({ p: { kind: "item", list: "addons", id: addon.id }, step: 5000, compact: true, disabled: !addon.enabled, label: `Harga ${addon.title}` })}
+                      {moneyInput({ p: { kind: "item", list: "addons", id: addon.id }, step: 5000, compact: true, disabled: !isSold("addons", addon), label: `Harga ${addon.title}` })}
                     </div>
 
                     {/* Minimalist Switch Toggle */}
-                    <label className={`flex items-center gap-2 select-none pt-1 ${scope ? "cursor-not-allowed" : "cursor-pointer"}`} title={toggleTitle}>
+                    <div>
+                    <label className="flex items-center gap-2 select-none pt-1 cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={addon.enabled}
-                        disabled={Boolean(scope)}
+                        aria-label={`${addon.title} aktif`}
+                        checked={isSold("addons", addon)}
                         onChange={(e) => setEnabled("addons", addon.id, e.target.checked)}
                         className="sr-only peer"
                       />
                       <div className="w-8 h-4.5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-[#c0d0e7] relative" />
-                      <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] w-14">{addon.enabled ? "Aktif" : "Nonaktif"}</span>
+                      <span className="text-[12px] text-[var(--admin-secondary,#c3c7ca)] w-14">{isSold("addons", addon) ? "Aktif" : "Nonaktif"}</span>
                     </label>
+                    {soldHint("addons", addon.id)}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -668,7 +703,7 @@ export function AdminPricingPage() {
                     Atur harga dan tipe frame gantungan kunci yang dapat dipilih pengunjung.
                   </p>
                 </div>
-                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.keychains.filter((k) => k.enabled).length} aktif</span>
+                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.keychains.filter((k) => isSold("keychains", k)).length} aktif</span>
               </div>
               {variantCards("keychains", "Full Foto")}
             </div>
@@ -681,7 +716,7 @@ export function AdminPricingPage() {
                   </h3>
                   <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">Atur harga dan layout orientasi kartu ID custom.</p>
                 </div>
-                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.idCards.filter((c) => c.enabled).length} aktif</span>
+                <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.idCards.filter((c) => isSold("idCards", c)).length} aktif</span>
               </div>
               {variantCards("idCards", "Custom ID Card")}
             </div>

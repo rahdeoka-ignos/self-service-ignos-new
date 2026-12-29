@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { applyBranchPrices, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates, keepBookingPrices } from "../backend/pricing.js";
+import { applyBranchPrices, normalizeBranchSold, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates, keepBookingPrices } from "../backend/pricing.js";
 import { mergeSettings, hashOf } from "../backend/configSync.js";
 import { needsPrices, keepPictures, starterPricing } from "../backend/starter.js";
 
@@ -171,4 +171,41 @@ test("a computer without a branch charges the base prices", () => {
   const body = api.call("GET /api/pricing").body;
   assert.equal(body.session.basePrice, 100000);
   assert.equal(body.activeBranch, null);
+});
+
+test("a branch can stop selling an item, or sell one the others do not", () => {
+  const pricing = { ...base(), branchPrices: { tabanan: { items: { addons: { "bingkai-4r": 30000 } } } }, branchSold: { tabanan: { addons: { "bingkai-4r": false }, keychains: { "kotak-metal": true } } } };
+  pricing.keychains[1].enabled = false;
+  const enabled = (id) => Object.fromEntries([...applyBranchPrices(pricing, id).addons, ...applyBranchPrices(pricing, id).keychains].map((i) => [i.id, i.enabled]));
+  assert.deepEqual(enabled("tabanan"), { "4r-print": true, "bingkai-4r": false, "kotak-plastik": true, "kotak-metal": true });
+  assert.deepEqual(enabled("abiansemal"), { "4r-print": true, "bingkai-4r": true, "kotak-plastik": true, "kotak-metal": false });
+  const tabanan = applyBranchPrices(pricing, "tabanan");
+  assert.equal(tabanan.addons[1].price, 30000); // its price stays for when it is sold again
+  assert.equal("branchSold" in tabanan, false);
+  assert.equal(pricing.addons[1].enabled, true); // the stored document is never changed
+
+  // Works without any price of its own, too.
+  assert.equal(applyBranchPrices({ ...base(), branchSold: { tabanan: { addons: { "4r-print": false } } } }, "tabanan").addons[0].enabled, false);
+});
+
+test("a card whose whole list is not sold is hidden", () => {
+  const pricing = base();
+  pricing.addons.push({ id: "keychain", title: "Gantungan Kunci", price: 15000, enabled: true }, { id: "id-card", title: "ID Card", price: 35000, enabled: true });
+  pricing.branchSold = { tabanan: { keychains: { "kotak-plastik": false, "kotak-metal": false } } };
+  const card = (branch, id) => applyBranchPrices(pricing, branch).addons.find((a) => a.id === id).enabled;
+  assert.deepEqual([card("tabanan", "keychain"), card("tabanan", "id-card"), card(null, "keychain")], [false, true, true]);
+  assert.equal(applyBranchPrices({ ...pricing, keychains: [] }, "tabanan").addons.find((a) => a.id === "keychain").enabled, true); // empty: the app's own list is used
+});
+
+test("branchSold is cleaned, survives saving and merges per item", () => {
+  assert.equal(normalizeBranchSold([]), undefined);
+  assert.equal(normalizeBranchSold({ tabanan: { addons: { a: "ya" } }, "../x": { addons: { a: true } } }), undefined);
+  const sold = { tabanan: { addons: { "bingkai-4r": false } } };
+  assert.deepEqual(withCleanBranchPrices({ ...base(), branchSold: { ...sold, abiansemal: { keychains: [] } } }).branchSold, sold);
+  assert.equal("branchSold" in withCleanBranchPrices({ ...base(), branchSold: {} }), false);
+  assert.deepEqual(keepBookingPrices({ ...base(), branchSold: sold }, { bookingPrices: { tabanan: { session: { basePrice: 80000 } } } }).branchSold, sold);
+  // One computer switches an item off while the panel switches another one off: both stay.
+  const b = { ...base(), branchSold: { tabanan: { addons: { "4r-print": false } } } };
+  const merged = mergeSettings(b, { ...base(), branchSold: { tabanan: { addons: { "4r-print": false, "bingkai-4r": false } } } }, { ...base(), branchSold: { tabanan: { addons: { "4r-print": false }, keychains: { "kotak-metal": false } } } }, true);
+  assert.deepEqual(merged.branchSold, { tabanan: { addons: { "4r-print": false, "bingkai-4r": false }, keychains: { "kotak-metal": false } } });
 });
