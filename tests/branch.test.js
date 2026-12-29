@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {
-  normalizeBranch, normalizeBranchInput, seedBranches, readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
+  normalizeBranch, normalizeBranchInput, legacyBranches, restoreMissingBranches, readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding,
 } from '../backend/branch.js';
+import { createConfigSync } from '../backend/configSync.js';
 import { createQueueUploader } from '../backend/uploadQueue.js';
 import { sessionFolderPlan } from '../backend/driveCloud.js';
 
@@ -44,18 +45,113 @@ test('branch form fields are validated and Instagram gets its @', () => {
   assert.throws(() => normalizeBranchInput({ name: 'X', addressLine1: 'a'.repeat(81) }), /80/);
 });
 
-test('first run seeds Abiansemal from the current branding and an empty Tabanan', (t) => {
-  const file = path.join(tmp(t), 'branches.json');
-  const { branches } = readBranches(file, BRANDING);
-  assert.deepEqual(branches.map((b) => b.id), ['abiansemal', 'tabanan']);
-  assert.equal(branches[0].addressLine1, 'Jl. Raya Abiansemal No. 12');
-  assert.equal(branches[0].phone, '081234567890');
-  assert.equal(branches[1].addressLine1, '');
-  assert.equal(fs.existsSync(file), false); // nothing written until the admin saves
+test('a new installation has no branches, and everything works without one', (t) => {
+  const dir = tmp(t);
+  const f = { branchesFile: path.join(dir, 'branches.json'), activeFile: path.join(dir, 'branch.json'), syncStateFile: path.join(dir, 'config-sync.json') };
+  assert.equal(restoreMissingBranches({ ...f, branding: BRANDING }), null);
+  assert.deepEqual(readBranches(f.branchesFile), { version: 1, branches: [] });
+  assert.deepEqual(fs.readdirSync(dir), []); // nothing written until the admin saves
+  const active = resolveActiveBranch(f.activeFile, f.branchesFile);
+  assert.equal(active, null);
+  const shown = applyBranchToBranding(BRANDING, active);
+  assert.equal(shown.branch, null);
+  assert.deepEqual(shown.receipt, BRANDING.receipt);
+  assert.deepEqual(sessionFolderPlan({ settings: {}, branch: active?.name || null, studioName: 'Lumen', now: new Date(2026, 11, 5) }).parents.map((p) => p.name).slice(0, 1), ['desember']);
+  assert.throws(() => writeActiveBranch(f.activeFile, 'tabanan', []), /tidak ditemukan/);
+
+  // The first branch the studio adds.
+  const { data, branch } = createBranch(readBranches(f.branchesFile), { name: 'Denpasar' });
+  writeBranches(f.branchesFile, data);
+  writeActiveBranch(f.activeFile, branch.id, data.branches);
+  assert.equal(resolveActiveBranch(f.activeFile, f.branchesFile).name, 'Denpasar');
+  assert.deepEqual(readBranches(f.branchesFile).branches.map((b) => b.id), ['denpasar']);
+});
+
+test('a computer from before 1.0.34 without branches.json keeps its branch', (t) => {
+  for (const [saved, id] of [[{ branch: 'Tabanan' }, 'tabanan'], [{ branch: 'abiansemal' }, 'abiansemal'], [{ branchId: 'tabanan' }, 'tabanan']]) {
+    const dir = tmp(t);
+    const f = { branchesFile: path.join(dir, 'branches.json'), activeFile: path.join(dir, 'branch.json'), syncStateFile: path.join(dir, 'config-sync.json') };
+    fs.writeFileSync(f.activeFile, JSON.stringify(saved));
+    restoreMissingBranches({ ...f, branding: BRANDING });
+    assert.deepEqual(readBranches(f.branchesFile), legacyBranches(BRANDING)); // the list it had
+    assert.equal(resolveActiveBranch(f.activeFile, f.branchesFile).id, id);
+    assert.equal(resolveActiveBranch(f.activeFile, f.branchesFile).name, id === 'tabanan' ? 'Tabanan' : 'Abiansemal');
+    assert.deepEqual(JSON.parse(fs.readFileSync(f.activeFile, 'utf8')), saved); // its own choice untouched
+    assert.equal(restoreMissingBranches({ ...f, branding: BRANDING }), null); // once
+  }
+
+  // No branch chosen: nothing to keep.
+  const dir = tmp(t);
+  const f = { branchesFile: path.join(dir, 'branches.json'), activeFile: path.join(dir, 'branch.json'), syncStateFile: path.join(dir, 'config-sync.json') };
+  fs.writeFileSync(f.activeFile, JSON.stringify({ branchId: null }));
+  assert.equal(restoreMissingBranches({ ...f, branding: BRANDING }), null);
+
+  // An existing list is never touched, not even one the studio emptied.
+  fs.writeFileSync(f.activeFile, JSON.stringify({ branch: 'Tabanan' }));
+  writeBranches(f.branchesFile, { branches: [] });
+  assert.equal(restoreMissingBranches({ ...f, branding: BRANDING }), null);
+  assert.deepEqual(readBranches(f.branchesFile).branches, []);
+});
+
+test('a synced computer without branches.json never empties the list on the server', async (t) => {
+  const dir = tmp(t);
+  const f = { branchesFile: path.join(dir, 'branches.json'), activeFile: path.join(dir, 'branch.json'), syncStateFile: path.join(dir, 'config-sync.json') };
+  const server = { docs: {}, puts: [] };
+  const api = {
+    get: async () => ({ docs: structuredClone(server.docs), assets: [] }),
+    put: async (key, { data, baseVersion }) => {
+      server.puts.push(data);
+      server.docs[key] = { version: baseVersion + 1, data, updatedAt: '2026-12-20T00:00:00Z', updatedBy: 'Kiosk' };
+      return { status: 200, version: baseVersion + 1 };
+    },
+  };
+  const syncWith = (read) => createConfigSync({ stateFile: f.syncStateFile, log: { log() {} }, assets: {}, docs: { branches: {
+    read, write: (data) => writeBranches(f.branchesFile, data), mtime: () => { try { return fs.statSync(f.branchesFile).mtimeMs; } catch { return 0; } },
+  } } });
+  await syncWith(() => legacyBranches(BRANDING)).syncOnce(api); // the old version sent its built-in list, without a file
+  assert.equal(fs.existsSync(f.branchesFile), false);
+
+  restoreMissingBranches({ ...f, branding: { ...BRANDING, phone: '0800' } }); // the update; what was synced counts
+  const sync = syncWith(() => readBranches(f.branchesFile));
+  await sync.syncOnce(api);
+  assert.equal(server.puts.length, 1); // nothing sent
+  assert.deepEqual(server.docs.branches.data, legacyBranches(BRANDING));
+
+  // State of an even older version, without the synced data itself: a change in the panel still wins.
+  const state = JSON.parse(fs.readFileSync(f.syncStateFile, 'utf8'));
+  delete state.docs.branches.base;
+  fs.writeFileSync(f.syncStateFile, JSON.stringify(state));
+  fs.rmSync(f.branchesFile);
+  server.docs.branches = { version: 2, data: { version: 1, branches: [{ id: 'tabanan', name: 'Tabanan' }] }, updatedAt: '2026-12-21T00:00:00Z', updatedBy: 'Owner: X' };
+  restoreMissingBranches({ ...f, branding: { ...BRANDING, phone: '0800' } });
+  await sync.syncOnce(api);
+  assert.equal(server.puts.length, 1);
+  assert.deepEqual(readBranches(f.branchesFile).branches.map((b) => b.id), ['tabanan']);
+});
+
+test('a new kiosk sends an empty list, and takes the studio list when there is one', async (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, 'branches.json');
+  const server = { docs: {} };
+  const api = {
+    get: async () => ({ docs: structuredClone(server.docs), assets: [] }),
+    put: async (key, { data, baseVersion }) => { server.docs[key] = { version: baseVersion + 1, data }; return { status: 200, version: baseVersion + 1 }; },
+  };
+  const make = (name) => createConfigSync({ stateFile: path.join(dir, name), log: { log() {} }, assets: {}, docs: { branches: { read: () => readBranches(file), write: (d) => writeBranches(file, d), mtime: () => 0 } } });
+  const sync = make('a.json');
+  await sync.syncOnce(api);
+  assert.deepEqual(server.docs.branches.data, { version: 1, branches: [] }); // the panel needs the document to add branches
+  server.docs.branches = { version: 2, data: { version: 1, branches: [{ id: 'denpasar', name: 'Denpasar' }] } };
+  await sync.syncOnce(api);
+  assert.equal(readBranches(file).branches[0].name, 'Denpasar');
+  fs.rmSync(file);
+  await make('b.json').syncOnce(api); // a second new computer
+  assert.equal(readBranches(file).branches[0].name, 'Denpasar');
+  assert.equal(server.docs.branches.version, 2);
 });
 
 test('create, rename and delete branches with guards', () => {
-  let data = seedBranches(BRANDING);
+  let data = legacyBranches(BRANDING);
   const created = createBranch(data, { name: 'Denpasar', phone: '0811' });
   data = created.data;
   assert.equal(created.branch.id, 'denpasar');
@@ -75,7 +171,7 @@ test('this computer remembers its branch by id, and reads the older name-only fi
   const dir = tmp(t);
   const active = path.join(dir, 'branch.json');
   const branchesFile = path.join(dir, 'branches.json');
-  const { branches } = seedBranches(BRANDING);
+  const { branches } = legacyBranches(BRANDING);
   assert.equal(readActiveBranchId(active, branches), null);
   fs.writeFileSync(active, JSON.stringify({ branch: 'tabanan' })); // format saved by the previous version
   assert.equal(readActiveBranchId(active, branches), 'tabanan');
@@ -86,8 +182,8 @@ test('this computer remembers its branch by id, and reads the older name-only fi
   assert.equal(readActiveBranchId(active, branches), null);
 
   writeActiveBranch(active, 'tabanan', branches);
-  writeBranches(branchesFile, updateBranch(seedBranches(BRANDING), 'tabanan', { name: 'Tabanan', phone: '0899' }).data);
-  assert.equal(resolveActiveBranch(active, branchesFile, BRANDING).phone, '0899');
+  writeBranches(branchesFile, updateBranch(legacyBranches(BRANDING), 'tabanan', { name: 'Tabanan', phone: '0899' }).data);
+  assert.equal(resolveActiveBranch(active, branchesFile).phone, '0899');
 });
 
 test('active branch overrides address, phone and Instagram; empty fields keep the studio values', () => {
