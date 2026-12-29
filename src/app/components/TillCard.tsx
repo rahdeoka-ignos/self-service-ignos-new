@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { rupiah } from "../../utils/sessionBill";
-import { tillRequest, tillTime, type Till } from "../../utils/till";
+import { lateLabel, tillRequest, tillTime, type Till } from "../../utils/till";
 import { TillDialog, type TillStep } from "./TillDialog";
 
 const button = "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--admin-border-interactive,#34373b)] px-3.5 py-2 text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] hover:bg-[var(--admin-raised,#292b2f)]";
@@ -20,8 +20,7 @@ export function TillCard() {
   }, [load]);
 
   if (!till?.enabled) return null;
-  const { shift, last } = till;
-  const forgotten = shift && new Date(shift.at).toDateString() !== new Date().toDateString();
+  const { shift, last, late } = till;
   const sum = (kind: "in" | "out") => (shift?.moves ?? []).filter((m) => m.kind === kind).reduce((n, m) => n + m.amount, 0);
   const details = shift
     ? [`${tillTime(shift.at)} · ${shift.by}`, `Uang awal ${rupiah(shift.amount)}`, sum("in") && `Masuk ${rupiah(sum("in"))}`, sum("out") && `Keluar ${rupiah(sum("out"))}`]
@@ -32,8 +31,8 @@ export function TillCard() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-[15px] font-semibold text-[var(--admin-text,#f4f4f5)]">
-            <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${!shift || forgotten ? "bg-[#d9a441]" : "bg-[#5d9471]"}`} />
-            {!shift ? "Kasir belum dibuka" : forgotten ? "Kasir kemarin belum ditutup" : "Kasir buka"}
+            <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${!shift || late ? "bg-[#d9a441]" : "bg-[#5d9471]"}`} />
+            {!shift ? "Kasir belum dibuka" : late ? lateLabel(late) : "Kasir buka"}
           </p>
           <p className="mt-0.5 text-[13px] tabular-nums text-[var(--admin-muted,#92989d)]">{details.filter(Boolean).join(" · ")}</p>
         </div>
@@ -41,7 +40,7 @@ export function TillCard() {
           {shift ? (
             <>
               <button type="button" onClick={() => setStep("move")} className={button}>Uang masuk / keluar</button>
-              <button type="button" onClick={() => setStep("close")} className={forgotten ? primary : button}>Tutup kasir</button>
+              <button type="button" onClick={() => setStep("close")} className={late ? primary : button}>Tutup kasir</button>
             </>
           ) : <button type="button" onClick={() => setStep("open")} className={primary}>Buka kasir</button>}
         </div>
