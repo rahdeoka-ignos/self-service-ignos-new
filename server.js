@@ -51,7 +51,7 @@ import { createQueueJob, uploadErrorReason, AUTO_EVERY_MS } from "./backend/queu
 import { createAdminSessions, roleForPin, staffPinProblem, OWNER, STAFF } from "./backend/security.js";
 import { childPath, writeJsonAtomic } from "./backend/safety.js";
 import { printReadyPhoto } from "./backend/printColor.js";
-import { DATA_ROOT, APP_DIR, seedDataRoot } from "./backend/paths.js";
+import { DATA_ROOT, APP_DIR, seedDataRoot, starterTemplatesDir } from "./backend/paths.js";
 import { priceKioskSession, reportPrints, reportSoftcopy, nonNegative, applyBranchPrices, withCleanBranchPrices, keepBookingPrices, cleanStudioRates } from "./backend/pricing.js";
 import { cleanInstagram, createTransactionSync, startTransactionSync } from "./backend/transactionSync.js";
 import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSync.js";
@@ -59,6 +59,7 @@ import { presetCatalog } from "./backend/themePresetRequest.js";
 import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./backend/branchTheme.js";
 import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createAddonPanel } from "./backend/addonPanel.js";
+import { createTemplateFiles, createTemplateSync } from "./backend/templateSync.js";
 import { isStarter, starterPricing, keepPictures, needsPrices } from "./backend/starter.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
@@ -90,7 +91,7 @@ app.use(cors({ origin: (origin, done) => done(null, !origin || allowedOrigins.ha
 app.use(express.json({ limit: "30mb" }));
 app.use("/api", adminSessions.middleware);
 app.use("/api", (req, res, next) => {
-  if (req.method !== "GET" && /^\/(pricing|branding|kiosk-theme|branches|softcopy-flow)(\/|$)/.test(req.path)) {
+  if (req.method !== "GET" && /^\/(pricing|branding|kiosk-theme|branches|softcopy-flow|templates|categories)(\/|$)/.test(req.path)) {
     res.on("finish", () => { if (res.statusCode < 400) configSyncRunner?.runSoon(); });
   }
   next();
@@ -106,7 +107,7 @@ app.get("/api/web-cashier", (req, res) => {
 });
 // Admin: when this computer last matched the studio's settings on the owner server.
 app.get("/api/config-sync/status", (req, res) => {
-  res.json({ connected: Boolean(transactionNotifyConfig()), ...(configSync ? configSync.status() : { lastSyncAt: null, lastError: null, versions: {} }) });
+  res.json({ connected: Boolean(transactionNotifyConfig()), ...(configSync ? configSync.status() : { lastSyncAt: null, lastError: null, versions: {} }), templates: templateSync.status() });
 });
 
 let cameraImporter;
@@ -250,7 +251,7 @@ function readTemplates() {
   return JSON.parse(fs.readFileSync(TEMPLATES_JSON, "utf-8"));
 }
 function writeTemplates(data) {
-  fs.writeFileSync(TEMPLATES_JSON, JSON.stringify(data, null, 2), "utf-8");
+  writeJsonAtomic(TEMPLATES_JSON, data);
 }
 
 function readPrinters() {
@@ -531,6 +532,16 @@ usePanelTokens(panelTokens);
 const driveExtrasCache = createExtrasCache({ dir: path.join(DATA_ROOT, "storage/drive-files") });
 // The studio's own add-on pictures, chosen in the owner panel (backend/addonPanel.js).
 const addonPanel = createAddonPanel({ file: path.join(DATA_ROOT, "data/addon-panel.json"), dir: path.join(DATA_ROOT, "storage/addon-media") });
+// The studio's print templates, the same on every booth (backend/templateSync.js).
+const templateWork = path.join(DATA_ROOT, "storage/template-sync");
+const starterTemplates = isStarter(DATA_ROOT) ? starterTemplatesDir() : null;
+const templateSync = createTemplateSync({
+  files: createTemplateFiles({ dir: TEMPLATES_DIR, work: templateWork }),
+  stateFile: path.join(DATA_ROOT, "data/template-sync.json"),
+  starter: async () => starterTemplates && createTemplateFiles({ dir: starterTemplates, work: path.join(templateWork, "starter") }).read(),
+  isBusy: () => screenPresence.state().busy,
+  onChange: () => { settingsStamp = Date.now(); },
+});
 const driveExtras = createDriveExtras({
   jobsFile: path.join(DATA_ROOT, "data/drive-extras.json"),
   getFiles: () => driveCloud().files, getPath: (file) => driveExtrasCache.path(file),
@@ -2141,7 +2152,12 @@ app.post("/api/upload-photos", (req, res) => {
 // ── Kirim ke booth: photos from the cashier (print hub) to one booth (backend/photoSend.js) ──
 // Booth side: the customer screen reports where it is, so the hub can see a booth in use.
 const screenPresence = createScreenPresence();
-app.post("/api/kiosk/screen", (req, res) => { screenPresence.report(req.body?.path); res.json({ success: true }); });
+app.post("/api/kiosk/screen", (req, res) => {
+  screenPresence.report(req.body?.path);
+  res.json({ success: true });
+  // New templates waited for this customer; a busy booth is on Home only for a moment.
+  if (templateSync.waiting() && !screenPresence.state().busy) void configSyncRunner?.runNow();
+});
 
 const photoInbox = createPhotoInbox({ dir: path.join(DATA_ROOT, "storage", "photo-inbox") });
 let photoInboxBusy = false;
@@ -4635,6 +4651,7 @@ app.listen(SERVER_PORT, () => {
         .then((changed) => { if (changed) settingsStamp = Date.now(); }) // the customer screen reloads on Home
         .catch((err) => console.warn("[Add-on] Gambar dari panel:", err.message));
     },
+    templates: templateSync,
     docs: {
       pricing: { read: readPricing, write: writePricing, mtime: () => fileTime(PRICING_JSON) },
       branding: { read: readBranding, write: writeBranding, mtime: () => fileTime(BRANDING_JSON) },

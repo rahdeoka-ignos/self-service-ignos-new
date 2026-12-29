@@ -5,6 +5,7 @@ import { Plus, Pencil, Trash2, RefreshCw, Search } from "lucide-react";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
+import { TemplateSyncLine } from "../components/ConfigSyncStatus";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import type {
   TemplateEntry,
@@ -108,6 +109,7 @@ export function AdminTemplatePage() {
             <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.8] mt-1 max-w-2xl">
               Atur desain frame grafis, slot penempatan foto, serta layout cetak yang tersedia untuk customer di bilik foto.
             </p>
+            <TemplateSyncLine />
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
@@ -363,7 +365,7 @@ export function AdminTemplatePage() {
           onConfirm={() => deleteConfirm && handleDelete(deleteConfirm)}
           title={`Hapus Template "${deleteConfirm?.name}"?`}
           category="Konfirmasi Hapus Template"
-          description={`Template foto ini akan dihapus dari daftar pilihan Kiosk untuk kategori "${currentCategoryObj?.name || activeCategory}". File template master di server tidak akan terhapus fisik.`}
+          description={`Template foto ini akan dihapus dari daftar pilihan Kiosk untuk kategori "${currentCategoryObj?.name || activeCategory}", juga di booth lain yang tersambung ke panel. File gambarnya tetap ada di komputer ini.`}
           confirmText="Hapus Template"
           cancelText="Batal"
           isDangerous={true}

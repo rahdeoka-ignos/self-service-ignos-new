@@ -30,6 +30,12 @@ export const SEED_ENTRIES = [
 const isNewDataRoot = (dataRoot) => !fs.existsSync(path.join(dataRoot, "public/templates"))
   && !(fs.existsSync(path.join(dataRoot, "data")) && fs.readdirSync(path.join(dataRoot, "data")).some((f) => f.endsWith(".json")));
 
+// A git checkout has public/; the desktop app only ships the build, where Vite put the same files at the top of dist/.
+const inApp = (appDir, sources) => sources.flatMap((s) => [path.join(appDir, s), path.join(appDir, "dist", s.replace(/^public\//, ""))]).find((p) => fs.existsSync(p));
+
+/** The neutral templates as this app version ships them, or undefined. */
+export const starterTemplatesDir = (appDir = APP_DIR) => inApp(appDir, [STARTER_TEMPLATES]);
+
 /**
  * Give a fresh data folder the default templates and kiosk theme. Never
  * overwrites: anything already in the data folder is the studio's own. No-op when the data
@@ -42,10 +48,8 @@ export function seedDataRoot({ appDir = APP_DIR, dataRoot = DATA_ROOT, entries =
   fs.mkdirSync(path.join(dataRoot, "data"), { recursive: true });
   const copied = [];
   for (const entry of entries) {
-    // A git checkout has public/; the desktop app only ships the build, where Vite put the same
-    // files at the top of dist/.
     const sources = isNew && entry === "public/templates" ? [STARTER_TEMPLATES, entry] : [entry];
-    const from = sources.flatMap((s) => [path.join(appDir, s), path.join(appDir, "dist", s.replace(/^public\//, ""))]).find((p) => fs.existsSync(p));
+    const from = inApp(appDir, sources);
     const to = path.join(dataRoot, entry);
     if (!from || fs.existsSync(to)) continue;
     fs.mkdirSync(path.dirname(to), { recursive: true });
