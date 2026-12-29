@@ -68,6 +68,7 @@ import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSes
 import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, cancelReason, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
 import { createTill } from "./backend/till.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
+import { normalizeReviewInvite } from "./backend/reviewInvite.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS, afterLinkChange, waitsForStaff } from "./backend/softcopySend.js";
 
 const app = express();
@@ -777,8 +778,10 @@ app.post("/api/softcopy-flow/test", async (req, res) => {
 });
 
 function softcopyMessageFor(session, link) {
+  const branding = applyBranchToBranding(readBranding(), activeBranch());
   return buildSoftcopyMessage({
-    branding: applyBranchToBranding(readBranding(), activeBranch()),
+    // Who joined the bonus was already asked for a review before the session.
+    branding: session?.joinedBonus ? { ...branding, reviewInvite: null } : branding,
     customerName: session?.customerName === "Customer" ? "" : session?.customerName,
     link,
   });
@@ -3644,7 +3647,8 @@ const DEFAULT_BRANDING = {
   instagram: "",
   tiktok: "",
   website: "",
-  reviewUrl: "", // Google review link shown as a QR on the bonus screen (a branch may set its own)
+  reviewUrl: "", // Google review link: QR on the bonus screen, invitation after a session (a branch may set its own)
+  reviewInvite: { screen: false, message: false, text: "" }, // backend/reviewInvite.js
   receipt: {
     headerTitle: "NAMA STUDIO",
     headerSub: "Self-Service Photobooth Station",
@@ -3739,6 +3743,7 @@ const saveBrandingHandler = (req, res) => {
       receipt: { ...current.receipt, ...(req.body.receipt || {}) },
       whatsapp: { ...current.whatsapp, ...(req.body.whatsapp || {}) },
       watermark: { ...current.watermark, ...(req.body.watermark || {}) },
+      reviewInvite: normalizeReviewInvite(req.body.reviewInvite ?? current.reviewInvite),
       lastUpdated: new Date().toISOString(),
     };
     writeBranding(updated);

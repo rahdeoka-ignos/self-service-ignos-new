@@ -6,6 +6,7 @@
 //                sees the studio's WhatsApp. Failed or early sends wait in an outbox and retry.
 //
 // Settings live in data/softcopy-flow.json (git-ignored: it holds the gateway token).
+import { reviewInviteAt } from "./reviewInvite.js";
 import fs from "fs";
 import { writeJsonAtomic } from "./safety.js";
 
@@ -121,6 +122,8 @@ export function buildSoftcopyMessage({ branding, customerName, link, now = new D
   const lines = [`${greeting} ${greetingFor(now)}✨`, intro, "", link, ""];
   if (igTag) lines.push(`Jangan lupa tag kami yaa kak ${igTag}`);
   lines.push("Kami meminta izin kedepannya jika kita posting foto kakak yaa🙏😊", disclaimer);
+  const review = reviewInviteAt(branding, "message");
+  if (review) lines.push("", review.text, review.url);
   return lines.join("\n").normalize("NFC");
 }
 

@@ -8,6 +8,7 @@ import { buildSessionSummary, cachedDriveResult, finishSession, LAYOUT_LABELS, t
 import { useLocation, useNavigate } from "react-router";
 import { Navigation } from "../../components/Navigation";
 import { SessionBillCard } from "../../components/SessionBillCard";
+import { ReviewInviteCard } from "../../components/ReviewInviteCard";
 import {
   MapPin,
   ArrowRight,
@@ -300,6 +301,8 @@ export function CompletePage() {
             )}
             {/* Tagihan dari web booking: baru ada setelah sesinya tersimpan. */}
             {!driveLoading && !completionError && <SessionBillCard sessionId={sessionId} customerName={customerName} />}
+            {/* Yang ikut bonus sudah diajak di awal sesi; pembelian add-on saja tidak. */}
+            {!addonsOnly && !joinedBonus && <ReviewInviteCard />}
             </div>
 
             {/* ── KOLOM 2: STRUK KASIR ── */}

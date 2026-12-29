@@ -7,6 +7,8 @@ import {
   normalizePhone, maskPhone, buildSoftcopyMessage, waLink, parseSoftcopyFlow, readSoftcopyFlow,
   writeSoftcopyFlow, publicSoftcopyFlow, sendViaFonnte, createSoftcopyOutbox, OUTBOX_MAX_AGE_MS,
 } from "../backend/softcopySend.js";
+import { applyBranchToBranding } from "../backend/branch.js";
+import { normalizeReviewInvite, reviewInviteAt, REVIEW_TEXT, REVIEW_TEXT_MAX } from "../backend/reviewInvite.js";
 
 const tmpFile = (name) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "softcopy-")), name);
 
@@ -94,4 +96,23 @@ test("outbox waits for the link, retries failures and drops old messages", async
   clock += OUTBOX_MAX_AGE_MS + 1;
   assert.deepEqual(await run(), { sent: 0, waiting: 0, dropped: 1 });
   assert.deepEqual(done.at(-1), ["c", "expired"]);
+});
+
+test("review invitation: off at first, only with a link, the same for every customer", () => {
+  const message = (branding) => buildSoftcopyMessage({ branding, customerName: "Dewi", link: "https://drive.google.com/x" });
+  const url = "https://maps.app.goo.gl/T";
+  assert.equal(message({ reviewUrl: url }), message({}));
+  assert.equal(message({ reviewInvite: { message: true } }), message({}));
+  assert.equal(message({ reviewUrl: url, reviewInvite: { message: true } }), `${message({})}\n\n${REVIEW_TEXT}\n${url}`);
+  assert.ok(message({ reviewUrl: url, reviewInvite: { message: true, text: "Cerita dong" } }).endsWith(`\n\nCerita dong\n${url}`));
+
+  assert.equal(reviewInviteAt({ reviewUrl: url, reviewInvite: { message: true } }, "screen"), null);
+  assert.deepEqual(reviewInviteAt({ reviewUrl: ` ${url} `, reviewInvite: { screen: true } }, "screen"), { text: REVIEW_TEXT, url });
+  // The branch's own Maps place wins over the studio's.
+  const branch = applyBranchToBranding({ reviewUrl: url, reviewInvite: { screen: true } }, { id: "ubud", name: "Ubud", reviewUrl: "https://maps.app.goo.gl/U" });
+  assert.equal(reviewInviteAt(branch, "screen").url, "https://maps.app.goo.gl/U");
+
+  assert.deepEqual(normalizeReviewInvite({ screen: "ya", message: true, text: "  a\n b " }), { screen: false, message: true, text: "a b" });
+  assert.equal(normalizeReviewInvite({ text: "x".repeat(300) }).text.length, REVIEW_TEXT_MAX);
+  assert.deepEqual(normalizeReviewInvite(null), { screen: false, message: false, text: "" });
 });

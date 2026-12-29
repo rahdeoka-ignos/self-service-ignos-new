@@ -23,6 +23,12 @@ export interface WatermarkBrandingConfig {
   opacity: number;
 }
 
+export interface ReviewInviteConfig {
+  screen: boolean;
+  message: boolean;
+  text: string;
+}
+
 export interface StudioBrandingConfig {
   studioName: string;
   tagline: string;
@@ -33,8 +39,10 @@ export interface StudioBrandingConfig {
   instagram: string;
   tiktok: string;
   website: string;
-  /** Google review link shown as a QR on the bonus screen; a branch may set its own (Cabang). */
+  /** Google review link: QR on the bonus screen and the invitation after a session; a branch may set its own (Cabang). */
   reviewUrl?: string;
+  /** Invitation after a session (backend/reviewInvite.js). */
+  reviewInvite?: ReviewInviteConfig;
   receipt: ReceiptBrandingConfig;
   whatsapp: WhatsAppBrandingConfig;
   watermark: WatermarkBrandingConfig;
@@ -52,6 +60,7 @@ export const DEFAULT_BRANDING: StudioBrandingConfig = {
   tiktok: "",
   website: "",
   reviewUrl: "",
+  reviewInvite: { screen: false, message: false, text: "" },
   receipt: {
     headerTitle: "NAMA STUDIO",
     headerSub: "Self-Service Photobooth Station",
