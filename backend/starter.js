@@ -12,22 +12,19 @@ import { writeJsonAtomic } from "./safety.js";
 export const STARTER_FILE = "data/starter.json";
 export const STARTER_TEMPLATES = "public/starter/templates";
 
-const PICTURES = {
-  addons: {
-    "4r-print": "cetak-4r", "10r-print": "cetak-a4", "bingkai-4r": "bingkai-4r", "bingkai-a4": "bingkai-a4",
-    "flower-hotwheels": "flower-hotwheels", "cetak-bingkai3d-10r": "bingkai-3d", "boneka-tabung": "boneka-tabung", "puzzle-foto": "puzzle-foto",
-    "photo-calender": "photo-calender", "cermin-foto-3d": "cermin-foto-3d",
-  },
+const PICTURES = { "4r-print": "cetak-4r", "10r-print": "cetak-a4", "bingkai-4r": "bingkai-4r", "bingkai-a4": "bingkai-a4" };
+/** The first client's own products (its own idea, not part of Pocip): card → its list of variants, or null. A studio has
+ * them only when its price list names them; a new one starts without, and nothing offers to add them. */
+const CLIENT_ONLY = {
+  keychain: "keychains", "id-card": "idCards",
+  "flower-hotwheels": null, "cetak-bingkai3d-10r": null, "boneka-tabung": null, "puzzle-foto": null, "photo-calender": null, "cermin-foto-3d": null,
 };
-/** The first client's own products (its own idea, not part of Pocip): card → list of variants. A studio has them only
- * when its price list names them; a new one starts without, and nothing offers to add them. */
-const CLIENT_ONLY = { keychain: "keychains", "id-card": "idCards" };
 
 /** The usual price list with neutral pictures, every amount 0 and nothing for sale yet; without the first client's own products. */
 export function starterPricing(defaults) {
   const zero = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "includedPeople" ? v : 0]));
-  const addons = defaults.addons.filter((item) => !CLIENT_ONLY[item.id])
-    .map((item) => ({ ...item, price: 0, enabled: false, image: `/addons/awal-${PICTURES.addons[item.id]}.jpg` }));
+  const addons = defaults.addons.filter((item) => !(item.id in CLIENT_ONLY))
+    .map((item) => ({ ...item, price: 0, enabled: false, image: `/addons/awal-${PICTURES[item.id]}.jpg` }));
   return { ...defaults, session: zero(defaults.session), prints: zero(defaults.prints), addons, keychains: [], idCards: [] };
 }
 
@@ -38,8 +35,9 @@ export function starterPricing(defaults) {
 export function resetFor(defaults, current) {
   const out = { ...defaults };
   for (const [card, list] of Object.entries(CLIENT_ONLY)) {
-    if (!Array.isArray(current?.[list]) || current[list].length > 0) continue;
-    out[list] = [];
+    const named = list ? current?.[list] : current?.addons?.filter?.((item) => item?.id === card);
+    if (!Array.isArray(named) || named.length > 0) continue;
+    if (list) out[list] = [];
     out.addons = out.addons.filter((item) => item.id !== card);
   }
   for (const key of ["addons", "keychains", "idCards"]) {
