@@ -822,7 +822,7 @@ export function AdminKioskThemePage() {
                         Langkah Penawaran Merchandise / Add-Ons
                       </strong>
                       <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
-                        Menampilkan opsi pembelian gantungan kunci, cetak ekstra, dan bingkai foto sebelum checkout.
+                        Menampilkan opsi pembelian cetak ekstra, bingkai, dan tambahan lain sebelum checkout.
                       </p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">

@@ -513,7 +513,7 @@ export function AdminPricingPage() {
           <button type="button" onClick={() => setActiveTab("session")} className={tabClass("session")}>Sesi Foto Dasar</button>
           <button type="button" onClick={() => setActiveTab("prints")} className={tabClass("prints")}>Cetak Tambahan</button>
           <button type="button" onClick={() => setActiveTab("addons")} className={tabClass("addons")}>Katalog Add-Ons</button>
-          <button type="button" onClick={() => setActiveTab("variants")} className={tabClass("variants")}>Varian Produk</button>
+          {(doc.keychains.length > 0 || doc.idCards.length > 0) && <button type="button" onClick={() => setActiveTab("variants")} className={tabClass("variants")}>Varian Produk</button>}
         </div>
 
         {/* ── TAB 1: SESI FOTO DASAR ── */}
@@ -693,7 +693,7 @@ export function AdminPricingPage() {
         {/* ── TAB 4: VARIAN GANTUNGAN KUNCI & ID CARD ── */}
         {activeTab === "variants" && (
           <div className="space-y-8">
-            <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-6">
+            {doc.keychains.length > 0 && <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-6">
               <div className="pb-4  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
@@ -706,9 +706,9 @@ export function AdminPricingPage() {
                 <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.keychains.filter((k) => isSold("keychains", k)).length} aktif</span>
               </div>
               {variantCards("keychains", "Full Foto")}
-            </div>
+            </div>}
 
-            <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-6">
+            {doc.idCards.length > 0 && <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-8 sm:p-10 space-y-6">
               <div className="pb-4  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)] tracking-[-0.02em]">
@@ -719,7 +719,7 @@ export function AdminPricingPage() {
                 <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-normal">{doc.idCards.filter((c) => isSold("idCards", c)).length} aktif</span>
               </div>
               {variantCards("idCards", "Custom ID Card")}
-            </div>
+            </div>}
           </div>
         )}
 

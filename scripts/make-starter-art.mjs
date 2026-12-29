@@ -45,25 +45,6 @@ const print = (w, h, scene, n, m = 14) => shadow(rect(0, 0, w, h, "#fff", 3)) + 
 const gridPrint = (w, h) => shadow(rect(0, 0, w, h, "#fff", 3)) + [0, 1, 2, 3].map((i) => photo(14 + (i % 2) * ((w - 34) / 2 + 6), 14 + Math.floor(i / 2) * ((h - 70) / 2 + 6), (w - 34) / 2, (h - 70) / 2, i, 1 + (i % 2))).join("");
 const frame = (w, h, color, scene, n) => shadow(rect(0, 0, w, h, color, 4)) + rect(20, 20, w - 40, h - 40, "#fff") + photo(38, 38, w - 76, h - 76, scene, n);
 const HEART = (x, y, s) => `M${x} ${y + s * 0.3} C${x} ${y - s * 0.05} ${x + s * 0.42} ${y - s * 0.06} ${x + s * 0.5} ${y + s * 0.2} C${x + s * 0.58} ${y - s * 0.06} ${x + s} ${y - s * 0.05} ${x + s} ${y + s * 0.3} C${x + s} ${y + s * 0.6} ${x + s * 0.68} ${y + s * 0.8} ${x + s * 0.5} ${y + s * 0.98} C${x + s * 0.32} ${y + s * 0.8} ${x} ${y + s * 0.6} ${x} ${y + s * 0.3} Z`;
-const ring = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#8b9097" stroke-width="${r * 0.16}"/><circle cx="${x}" cy="${y}" r="${r * 1.02}" fill="none" stroke="#c9cdd2" stroke-width="${r * 0.05}"/>`;
-const chain = (x, y, len, s = 1) => Array.from({ length: len }, (_, i) => `<ellipse cx="${x}" cy="${y + i * 20 * s}" rx="${(i % 2 ? 4 : 8) * s}" ry="${13 * s}" fill="none" stroke="#8b9097" stroke-width="${4 * s}"/>`).join("");
-/** Key ring at the top of a box `w` wide, the pendant below it. */
-const hanging = (w, inner, s = 1) => ring(w / 2, 60 * s, 52 * s) + chain(w / 2, 122 * s, 3, s) + `<g transform="translate(0 ${180 * s})">${inner}</g>`;
-const METAL = "#5b6068";
-const key = {
-  plastik: (w, h, sc) => shadow(rect(0, 0, w, h, "#e9eef2", w * 0.08, 'stroke="#c4ccd3" stroke-width="4"')) + photo(w * 0.09, w * 0.09, w * 0.82, h - w * 0.18, sc, 1),
-  metal: (w, sc) => shadow(rect(0, 0, w, w, METAL, w * 0.1)) + rect(w * 0.07, w * 0.07, w * 0.86, w * 0.86, "#c9cdd2", w * 0.05) + photo(w * 0.1, w * 0.1, w * 0.8, w * 0.8, sc, 2),
-  oval: (w, h, sc) => shadow(rect(0, 0, w, h, METAL, w / 2)) + rect(w * 0.06, w * 0.06, w * 0.88, h - w * 0.12, "#c9cdd2", w * 0.44) + photo(w * 0.1, w * 0.1, w * 0.8, h - w * 0.2, sc, 1, `<rect x="${w * 0.1}" y="${w * 0.1}" width="${w * 0.8}" height="${h - w * 0.2}" rx="${w * 0.4}"/>`),
-  love: (s, sc) => shadow(`<path d="${HEART(0, 0, s)}" fill="${METAL}"/>`) + `<path d="${HEART(s * 0.05, s * 0.05, s * 0.9)}" fill="#c9cdd2"/>` + photo(s * 0.09, s * 0.06, s * 0.82, s * 0.86, sc, 2, `<path d="${HEART(s * 0.09, s * 0.085, s * 0.82)}"/>`),
-};
-const CARD = { biru: "#2447c9", merah: "#b3202c" };
-const lines = (x, y, w, gap, n, color, t = 6) => Array.from({ length: n }, (_, i) => rect(x, y + i * gap, w * (i % 2 ? 0.78 : 1), t, color, t / 2)).join("");
-const idCard = {
-  foto: (w, h, sc, n) => shadow(rect(0, 0, w, h, "#e9eef2", 18, 'stroke="#c4ccd3" stroke-width="4"')) + rect(w / 2 - 34, 14, 68, 12, "#b9c2ca", 6) + photo(20, 40, w - 40, h - 60, sc, n, `<rect x="20" y="40" width="${w - 40}" height="${h - 60}" rx="8"/>`),
-  data: (w, h, color, sc) => shadow(rect(0, 0, w, h, "#e9eef2", 18, 'stroke="#c4ccd3" stroke-width="4"')) + rect(w / 2 - 34, 14, 68, 12, "#b9c2ca", 6) + rect(20, 40, w - 40, h - 60, "#fff", 8)
-    + `<path d="M20 48 a8 8 0 0 1 8 -8 h${w - 56} a8 8 0 0 1 8 8 v${h * 0.13} h${-(w - 40)} z" fill="${color}"/>` + photo(42, h * 0.36, w * 0.27, h * 0.48, sc, 1, `<rect x="42" y="${h * 0.36}" width="${w * 0.27}" height="${h * 0.48}" rx="12"/>`) + lines(w * 0.27 + 78, h * 0.42, w * 0.73 - 130, h * 0.105, 4, color, 7),
-};
-const strapped = (w, inner) => `<path d="M${w / 2} 0 v64" stroke="#8b9097" stroke-width="9"/>` + ring(w / 2, 20, 30) + `<g transform="translate(0 56)">${inner}</g>`;
 const flower = (x, y, r, color) => Array.from({ length: 6 }, (_, i) => `<circle cx="${x + Math.cos((i * Math.PI) / 3) * r}" cy="${y + Math.sin((i * Math.PI) / 3) * r}" r="${r * 0.62}" fill="${color}"/>`).join("") + `<circle cx="${x}" cy="${y}" r="${r * 0.5}" fill="#f4c95d"/>`;
 const car = `<path d="M20 74 q4 -30 40 -32 l28 -30 q6 -8 18 -8 h64 q14 0 24 12 l22 26 q44 4 46 32 v14 h-242 z" fill="#d5503f"/><path d="M98 18 h34 v24 h-56 z M142 18 h26 q8 0 14 8 l14 16 h-54 z" fill="#d7e8f1"/><circle cx="74" cy="88" r="24" fill="#2b2f36"/><circle cx="74" cy="88" r="11" fill="#c9cdd2"/><circle cx="206" cy="88" r="24" fill="#2b2f36"/><circle cx="206" cy="88" r="11" fill="#c9cdd2"/>`;
 const bear = `<g fill="#d9b48a"><circle cx="-46" cy="-62" r="24"/><circle cx="46" cy="-62" r="24"/><ellipse cx="0" cy="92" rx="76" ry="84"/><ellipse cx="-76" cy="70" rx="24" ry="46" transform="rotate(24 -76 70)"/><ellipse cx="76" cy="70" rx="24" ry="46" transform="rotate(-24 76 70)"/><circle cx="-50" cy="164" r="32"/><circle cx="50" cy="164" r="32"/></g><circle cx="0" cy="-16" r="70" fill="#e2c19b"/><ellipse cx="0" cy="8" rx="30" ry="24" fill="#f5e6d2"/><circle cx="-26" cy="-24" r="8" fill="#3b2a1e"/><circle cx="26" cy="-24" r="8" fill="#3b2a1e"/><ellipse cx="0" cy="0" rx="10" ry="7" fill="#3b2a1e"/><path d="M-36 52 l30 16 l-30 16 z M36 52 l-30 16 l30 16 z" fill="#c4574a"/><circle cx="0" cy="68" r="9" fill="#a8443a"/>`;
@@ -83,8 +64,6 @@ function calendar(w, h, sc) {
 const PICTURES = {
   "cetak-4r": group(print(210, 315, 1, 1), { x: 110, y: 270, turn: -13 }) + group(print(210, 315, 0, 2), { x: 480, y: 262, turn: 12 }) + group(gridPrint(230, 345), { x: 285, y: 215 }),
   "cetak-a4": group(print(315, 445, 2, 3, 18), { x: 120, y: 205, turn: -8 }) + group(print(315, 445, 0, 2, 18), { x: 372, y: 178, turn: 7 }),
-  "gantungan-kunci": group(hanging(150, key.oval(150, 210, 1), 0.72), { x: 140, y: 80 }) + group(hanging(190, key.love(190, 0), 0.72), { x: 460, y: 84 }) + group(hanging(170, key.metal(170, 2), 0.72), { x: 125, y: 430 }) + group(hanging(140, key.plastik(140, 200, 4), 0.72), { x: 490, y: 418 }),
-  "id-card": group(strapped(400, idCard.data(400, 262, CARD.biru, 1)), { x: 80, y: 350, turn: -7 }) + group(strapped(236, idCard.foto(236, 352, 0, 2)), { x: 470, y: 130, turn: 8 }),
   "bingkai-4r": group(frame(230, 320, "#2f3238", 5, 1), { x: 100, y: 262, turn: -10 }) + group(frame(230, 320, "#c99a62", 2, 2), { x: 470, y: 262, turn: 10 }) + group(frame(250, 350, "#f7f7f5", 1, 2), { x: 275, y: 215 }),
   "bingkai-a4": group(frame(320, 440, "#2f3238", 3, 2), { x: 115, y: 200, turn: -7 }) + group(frame(320, 440, "#c99a62", 0, 3), { x: 375, y: 172, turn: 6 }),
   "flower-hotwheels": group(shadow(rect(0, 0, 380, 560, "#eef3f6", 34, 'stroke="#c4ccd3" stroke-width="6"')) + rect(150, -20, 80, 46, "#dfe6eb", 20) + rect(34, 44, 312, 250, "#fff", 12) + photo(50, 60, 280, 218, 4, 2) + flower(82, 344, 26, "#e58fa0") + flower(172, 328, 22, "#a98fd0") + flower(262, 350, 28, "#f0a868") + flower(326, 322, 16, "#e58fa0") + `<g fill="#7d9558"><ellipse cx="126" cy="366" rx="24" ry="9" transform="rotate(-24 126 366)"/><ellipse cx="216" cy="366" rx="24" ry="9" transform="rotate(20 216 366)"/></g>` + group(car, { x: 50, y: 410 }), { x: 210, y: 130 }),
@@ -93,21 +72,8 @@ const PICTURES = {
   "puzzle-foto": group(shadow(rect(-16, -16, 552, 412, "#fff", 10)) + photo(0, 0, 520, 380, 1, 3) + puzzle(520, 380, 5, 4), { x: 140, y: 190, turn: -4, cx: 260, cy: 190 }),
   "photo-calender": group(calendar(270, 400, 2), { x: 105, y: 225, turn: -9 }) + group(calendar(270, 400, 5), { x: 425, y: 225, turn: 9 }) + group(calendar(290, 430, 1), { x: 255, y: 185 }),
   "cermin-foto-3d": `<ellipse cx="400" cy="676" rx="190" ry="26" fill="#00000018"/>` + `<path d="M330 600 h140 l26 70 h-192 z" fill="#c99a62"/><rect x="378" y="540" width="44" height="70" fill="#b5854e"/>` + shadow(`<circle cx="400" cy="340" r="232" fill="#f7f7f5"/>`) + photo(190, 130, 420, 420, 1, 2, `<circle cx="400" cy="340" r="208"/>`) + `<path d="M262 300 a150 150 0 0 1 90 -108 M258 344 v-8" stroke="#fff" stroke-width="16" stroke-linecap="round" fill="none" opacity=".75"/>`,
-  "kunci-kotak-plastik": group(hanging(260, key.plastik(260, 370, 4), 1.05), { x: 270, y: 90 }),
-  "kunci-kotak-metal": group(hanging(340, key.metal(340, 2), 1.05), { x: 230, y: 110 }),
-  "kunci-oval-metal": group(hanging(270, key.oval(270, 370, 1), 1.05), { x: 265, y: 90 }),
-  "kunci-love-metal": group(hanging(370, key.love(370, 0), 1.05), { x: 215, y: 100 }),
-  "kartu-portrait": group(strapped(350, idCard.foto(350, 520, 0, 2)), { x: 225, y: 90 }),
-  "kartu-landscape": group(strapped(560, idCard.foto(560, 370, 1, 3)), { x: 120, y: 170 }),
-  "kartu-biru": group(strapped(560, idCard.data(560, 370, CARD.biru, 1)), { x: 120, y: 170 }),
-  "kartu-merah": group(strapped(560, idCard.data(560, 370, CARD.merah, 5)), { x: 120, y: 170 }),
 };
 const scene = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f2f4"/><stop offset="1" stop-color="#d9dce1"/></linearGradient><filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#1e2530" flood-opacity=".22"/></filter></defs><rect width="800" height="800" fill="url(#wall)"/>${inner}</svg>`;
-
-// ── Card backgrounds to print on (1004 × 626, the places Printidcard.ts writes and draws at) ──
-// The studio's own name is written on the coloured band by the kiosk.
-const cardBackground = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="1004" height="626" font-family="Arial, Helvetica, sans-serif"><rect width="1004" height="626" fill="#fff"/><rect width="1004" height="112" fill="${color}"/><rect y="596" width="1004" height="30" fill="${color}"/>`
-  + ["Name", "Date Of Birth", "Current Age", "Address", "Date"].map((label, i) => `<text x="400" y="${206 + i * 74}" font-size="25" font-weight="700" fill="${color}">${label}</text><rect x="400" y="${222 + i * 74}" width="502" height="3" fill="${color}"/>`).join("") + `</svg>`;
 
 // ── Print templates (2400 × 3600 = 4R) ───────────────────────────────────────
 const slot = (x, y, width, height, borderRadius = 0) => ({ x, y, width, height, rotation: 0, borderRadius });
@@ -148,5 +114,4 @@ fs.writeFileSync(path.join(TEMPLATES, "templates.json"), JSON.stringify({
 }, null, 2) + "\n");
 
 for (const [name, inner] of Object.entries(PICTURES)) await writeJpg(scene(inner), path.join(ADDONS, `awal-${name}.jpg`), 800);
-for (const [name, color] of Object.entries(CARD)) await writeJpg(cardBackground(color), path.join(ADDONS, `idcard/polos-${name}.jpg`), 1004);
-console.log(`${TEMPLATE_LIST.length} template, ${Object.keys(PICTURES).length} gambar add-on, ${Object.keys(CARD).length} latar ID card.`);
+console.log(`${TEMPLATE_LIST.length} template, ${Object.keys(PICTURES).length} gambar add-on.`);

@@ -15,6 +15,7 @@ import {
 import { AdminLayout } from "../components/AdminLayout";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { PrintHubSettings } from "../components/PrintHubSettings";
+import { usePricing } from "../../context/PricingContext";
 import { useSecurity } from "../../context/SecurityContext";
 import { SuppliesPanel } from "../components/SuppliesPanel";
 import { usePageTitle } from "../../hooks/usePageTitle";
@@ -75,6 +76,10 @@ const formatMm = (n: number) => String(n).replace(".", ",");
 export function AdminPrinterPage() {
   // Staff PIN: watch the queue and refill paper; printer profiles, print hub and the alert test are the owner's.
   const isStaff = useSecurity().role === "staff";
+  const { pricing } = usePricing();
+  /** Products this studio does not have at all are no choice; one already ticked stays visible. */
+  const isOffered = (type: ProductType) =>
+    type.startsWith("keychain") ? pricing.keychains?.length > 0 : type === "idcard" ? pricing.idCards?.length > 0 : true;
   usePageTitle("Printer & Kertas");
 
   const [data, setData] = useState<PrintersData | null>(null);
@@ -516,7 +521,7 @@ export function AdminPrinterPage() {
               </p>
             </div>
             <div className="pt-2  border-[var(--admin-border,#2a2d2f)] flex items-center justify-between text-[12px] text-[var(--admin-muted,#92989d)]">
-              <span>4R, A4, Keychain, Struk</span>
+              <span>4R, A4, Pas Foto, Struk</span>
             </div>
           </div>
 
@@ -915,7 +920,7 @@ export function AdminPrinterPage() {
                     Berlaku Untuk Jenis Produk
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {PRODUCT_TYPE_OPTIONS.map((opt) => (
+                    {PRODUCT_TYPE_OPTIONS.filter((opt) => isOffered(opt.value) || form.appliesTo.includes(opt.value)).map((opt) => (
                       <button
                         key={opt.value}
                         type="button"

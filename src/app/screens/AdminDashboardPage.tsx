@@ -580,7 +580,7 @@ export function AdminDashboardPage() {
                   <div className="py-10 text-center space-y-1">
                     <p className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Belum ada add-ons terjual</p>
                     <p className="text-[12px] text-[var(--admin-muted,#92989d)]">
-                      Penjualan gantungan kunci, cetak ekstra, dan bingkai akan tercatat di sini.
+                      Penjualan cetak ekstra, bingkai, dan tambahan lain akan tercatat di sini.
                     </p>
                   </div>
                 )}
