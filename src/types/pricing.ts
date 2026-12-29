@@ -67,6 +67,8 @@ export interface PricingConfig {
   // Harga khusus per cabang di atas harga dasar (backend/pricing.js). Hanya ada di dokumen
   // lengkap (GET /api/pricing?base=1); GET /api/pricing sudah menerapkannya.
   branchPrices?: Record<string, BranchPriceOverride>;
+  // Yang dijual atau tidak di satu cabang saja (backend/pricing.js normalizeBranchSold); sisanya ikut `enabled`. Hanya di dokumen lengkap.
+  branchSold?: Record<string, BranchSold>;
   // Harga dari Katalog web booking (backend/pricing.js keepBookingPrices): terkunci di sini.
   bookingPrices?: Record<string, BranchPriceOverride & { services?: ServicePricing[] }>;
   // Layanan web booking yang dijual cabang komputer ini. Hanya di GET /api/pricing.
@@ -80,6 +82,8 @@ export interface PricingConfig {
 }
 
 export type PricingItemList = "keychains" | "idCards" | "addons";
+
+export type BranchSold = Partial<Record<PricingItemList, Record<string, boolean>>>;
 
 export interface BranchPriceOverride {
   session?: Partial<PricingConfig["session"]>;

@@ -234,33 +234,60 @@ export function normalizeBranchPrices(raw, { strict = false } = {}) {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** The pricing document with branchPrices cleaned (and removed when empty). */
+// ── Dijual atau tidak per cabang ─────────────────────────────────────────────
+//   "branchSold": { "tabanan": { "addons": { "puzzle-foto": false }, "keychains": { "love-metal": true } } }
+// Next to `branchPrices`, not inside it: kiosks before 1.0.34 keep keys they do not know, but clean
+// branchPrices down to the prices. An item that is not listed follows `enabled` of the base list.
+
+/** branchSold cleaned: known lists, booleans only, empty parts removed. Undefined when nothing is set. */
+export function normalizeBranchSold(raw) {
+  const out = {};
+  for (const [branchId, entry] of Object.entries(isPlainObject(raw) ? raw : {})) {
+    if (!SAFE_KEY.test(branchId) || !isPlainObject(entry)) continue;
+    const lists = {};
+    for (const list of BRANCH_ITEM_LISTS) {
+      const part = Object.entries(isPlainObject(entry[list]) ? entry[list] : {}).filter(([id, on]) => SAFE_KEY.test(id) && typeof on === "boolean");
+      if (part.length) lists[list] = Object.fromEntries(part);
+    }
+    if (Object.keys(lists).length) out[branchId] = lists;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// The add-on card that opens a list of its own: with nothing in that list for sale there is no card either.
+const GROUP_CARDS = { keychain: "keychains", "id-card": "idCards" };
+
+/** The pricing document with branchPrices and branchSold cleaned (and removed when empty). */
 export function withCleanBranchPrices(pricing, opts) {
-  const { branchPrices, ...rest } = pricing || {};
-  const clean = normalizeBranchPrices(branchPrices, opts);
-  return clean ? { ...rest, branchPrices: clean } : rest;
+  const { branchPrices, branchSold, ...rest } = pricing || {};
+  const prices = normalizeBranchPrices(branchPrices, opts);
+  const sold = normalizeBranchSold(branchSold);
+  return { ...rest, ...(prices ? { branchPrices: prices } : {}), ...(sold ? { branchSold: sold } : {}) };
 }
 
 /**
  * Prices as the given branch charges them: base prices with that branch's overrides on top.
- * branchPrices and bookingPrices themselves are left out; the branch's services from the booking web
+ * and what it does not sell switched off. branchPrices, branchSold and bookingPrices themselves are left out; the branch's services from the booking web
  * come along as `services` (only when it has any). No branch (or no overrides) → the base prices.
  */
 export function applyBranchPrices(pricing, branchId) {
-  const { branchPrices, bookingPrices, ...base } = pricing || {};
+  const { branchPrices, branchSold, bookingPrices, ...base } = pricing || {};
   const own = branchId ? normalizeBranchPrices(branchPrices)?.[branchId] : undefined;
   const out = { ...base };
   delete out.services;
   const services = branchId && isPlainObject(bookingPrices) ? cleanServices(bookingPrices[branchId]?.services) : [];
   if (services.length) out.services = services;
-  if (!own) return out;
-  if (own.session) out.session = { ...(base.session || {}), ...own.session };
-  if (own.prints) out.prints = { ...(base.prints || {}), ...own.prints };
+  if (own?.session) out.session = { ...(base.session || {}), ...own.session };
+  if (own?.prints) out.prints = { ...(base.prints || {}), ...own.prints };
+  const sold = branchId ? normalizeBranchSold(branchSold)?.[branchId] : undefined;
   for (const list of BRANCH_ITEM_LISTS) {
-    const prices = own.items?.[list];
-    if (!prices || !Array.isArray(base[list])) continue;
-    out[list] = base[list].map((item) => (item && Object.hasOwn(prices, String(item.id)) ? { ...item, price: prices[String(item.id)] } : item));
+    for (const [field, values] of [["price", own?.items?.[list]], ["enabled", sold?.[list]]]) {
+      if (!values || !Array.isArray(out[list])) continue;
+      out[list] = out[list].map((item) => (item && Object.hasOwn(values, String(item.id)) ? { ...item, [field]: values[String(item.id)] } : item));
+    }
   }
+  const empty = (list) => Array.isArray(out[list]) && out[list].length > 0 && out[list].every((item) => item?.enabled === false);
+  if (Array.isArray(out.addons)) out.addons = out.addons.map((card) => (card?.enabled !== false && empty(GROUP_CARDS[card?.id]) ? { ...card, enabled: false } : card));
   return out;
 }
 
