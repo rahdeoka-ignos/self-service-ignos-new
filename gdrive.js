@@ -374,6 +374,16 @@ export async function uploadExtraFile(folderId, file, localPath, { again = false
   return created.data.id;
 }
 
+/** A file of uploadExtraFile leaves the folder: to the trash, from where the owner can still take it back. */
+export async function trashExtraFile(folderId, id) {
+  const drive = await getDriveClient();
+  const found = await drive.files.list({
+    q: `'${folderId}' in parents and appProperties has { key='pocipFile' and value='${id}' } and trashed = false`,
+    fields: "files(id)", supportsAllDrives: true, includeItemsFromAllDrives: true,
+  });
+  for (const f of found.data.files || []) await drive.files.update({ fileId: f.id, requestBody: { trashed: true }, supportsAllDrives: true });
+}
+
 /** Whoever has the link may comment on this one file, also in a folder they may only view. */
 export async function allowFileComments(fileId) {
   const drive = await getDriveClient();

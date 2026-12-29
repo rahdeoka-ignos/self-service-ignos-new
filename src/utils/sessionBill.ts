@@ -1,4 +1,4 @@
-// Tagihan satu sesi dan struknya, untuk studio yang memakai web booking (backend/webBooking.js).
+// Tagihan satu sesi dan struknya (backend/webBooking.js).
 import { apiFetch } from "./api";
 import { generateReceiptPdf, type ReceiptData } from "./generateReceiptPdf";
 import { FALLBACK_STUDIO_NAME } from "./studioIdentity";

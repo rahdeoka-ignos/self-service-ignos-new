@@ -82,6 +82,10 @@ export function buildTransaction(s, { booth = null } = {}) {
     addonsTotal: nonNegative(s.totalAddonsPrice),
     totalPrice: nonNegative(s.totalPrice),
     paymentMethod: ["cash", "qris", "transfer"].includes(s.paymentMethod) ? s.paymentMethod : null,
+    // When the cash went into the drawer (Buka & tutup kasir). Only for payments taken here, for the same reason.
+    ...(s.payment?.method && s.payment.paidAt ? { paidAt: s.payment.paidAt } : {}),
+    // Payments that were taken back, for the owner. Only when there are any, for the same reason.
+    ...(s.paymentVoids?.length ? { paymentVoids: s.paymentVoids.map((v) => ({ at: v.at, ...(v.paidAt ? { paidAt: v.paidAt } : {}), method: v.method ?? null, amount: nonNegative(v.amount), reason: String(v.reason || "").slice(0, 160) })) } : {}),
     driveStatus: isKiosk ? DRIVE_STATUS[s.driveStatus] || null : null,
     driveLink: s.driveWebViewLink || null,
   };

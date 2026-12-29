@@ -59,6 +59,23 @@ export function createPaperStock({ file, now = () => new Date() }) {
         return null;
       }
     },
+    /**
+     * Sheets of a print that was cancelled before it reached the paper. Not when the stock was counted
+     * again after that print (`since`): then they are already in the new number. Never throws.
+     */
+    giveBack(profileId, sheets, since) {
+      try {
+        const stocks = read();
+        const entry = stocks[profileId];
+        if (!entry || !Number.isInteger(sheets) || sheets < 1 || !(Date.parse(since) >= Date.parse(entry.refilledAt))) return null;
+        entry.sheets = Math.min(entry.refilledSheets ?? MAX_SHEETS, entry.sheets + sheets);
+        write(stocks);
+        return entry;
+      } catch (err) {
+        console.error("[paper-stock] Gagal mengembalikan hitungan kertas:", err.message);
+        return null;
+      }
+    },
   };
 }
 

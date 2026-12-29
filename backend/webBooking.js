@@ -5,7 +5,10 @@
 // reads today's bookings (kept in data/web-booking.json, so a short outage changes nothing) and sends
 // every payment staff took here. A payment lives on its session in data/sessions.json (`payment`) and
 // is sent until the web answers; the same token never makes a second receipt.
-// Without a key nothing here is active and the kiosk works as it always did.
+// Cancelling one (`cancelPayment`) voids the receipt in the web too, and one voided there opens the
+// session here again.
+// Without a key nothing is read or sent: a studio with only kiosks takes payments too, and they stay
+// on the session with status "local".
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { writeJsonAtomic } from "./safety.js";
@@ -84,23 +87,33 @@ export function sessionBill(s) {
   return { ...(s.extraOf ? { extraOf: { id: s.extraOf, time: s.extraOfTime || "" } } : {}), booking: b && { id: b.id, time: b.time, name: b.name, product: b.product, total: b.total, notes: b.notes }, items, extras, total, paid, due: Math.max(0, total - paid) };
 }
 
-/** A payment staff took for this session. `body` is what the web gets, fixed at this moment. */
-export function buildPayment(session, { method, received, branch, device, now = new Date() }) {
+/** A payment staff took for this session. `body` is what the web gets, fixed at this moment; `web: false`: there is no web to tell. */
+export function buildPayment(session, { method, received, branch, device, web = true, now = new Date() }) {
   const bill = sessionBill(session);
   const token = crypto.randomUUID();
   const paidWith = bill.due > 0 ? method : null;
   const cash = paidWith === "cash" ? { received: Math.max(bill.due, nonNegative(received, bill.due)) } : null;
   const name = session.customerName && session.customerName !== "Customer" ? session.customerName : bill.booking?.name;
   return {
-    status: "pending", method: paidWith, amount: bill.due, ...(cash ? { received: cash.received, change: cash.received - bill.due } : {}),
+    status: web ? "pending" : "local", method: paidWith, amount: bill.due, ...(cash ? { received: cash.received, change: cash.received - bill.due } : {}),
     paidAt: now.toISOString(), number: `KIOSK-${token.slice(0, 8).toUpperCase()}`,
-    body: {
+    ...(web ? { body: {
       token, branch: session.branchId || branch || "", booking: bill.booking?.id ?? null, service: session.addonsOnly ? null : session.serviceId || "photo-box", name: name ? String(name).slice(0, 100) : null,
       people: nonNegative(session.peopleCount), session: session.id, device: String(device || "").slice(0, 40) || null,
       items: bill.booking ? bill.extras : [...bill.items, ...bill.extras], total: bill.total,
       payments: paidWith ? { [paidWith]: bill.due } : {}, received: cash?.received ?? null, at: now.toISOString(),
-    },
+    } } : {}),
   };
+}
+
+const MAX_REASON = 160;
+export const cancelReason = (v) => text(v, MAX_REASON);
+
+/** The session without its payment, which stays in `paymentVoids`. `web`: "pending" while the web still has to be told. */
+export function voidedPayment(session, { reason, web = "none", now = new Date() }) {
+  const p = session.payment;
+  const gone = { token: p.body?.token ?? null, number: p.number, method: p.method, amount: p.amount, paidAt: p.paidAt, at: now.toISOString(), reason: cancelReason(reason), web };
+  return { payment: undefined, paymentMethod: undefined, cashReceived: undefined, cashChange: undefined, paymentVoids: [...(session.paymentVoids || []), gone].slice(-10) };
 }
 
 /** The payment as screens see it. */
@@ -125,9 +138,9 @@ const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 
 
 /**
  * @param {{ file: string, getLink: () => {site: string, key: string}|null, getBranch: () => string,
- *   getSessions: () => object[], updateSession: (id: string, changes: object) => void, fetchImpl?: typeof fetch, now?: () => Date, log?: Console }} o
+ *   getSessions: () => object[], updateSession: (id: string, changes: object) => void, fetchImpl?: typeof fetch, onVoided?: (id: string) => void, now?: () => Date, log?: Console }} o
  */
-export function createWebBooking({ file, getLink, getBranch, getSessions, updateSession, fetchImpl = fetch, now = () => new Date(), log = console }) {
+export function createWebBooking({ file, getLink, getBranch, getSessions, updateSession, fetchImpl = fetch, onVoided = () => {}, now = () => new Date(), log = console }) {
   const empty = () => ({ date: dayOf(now()), branch: getBranch(), open: [], known: {}, at: null, error: null });
   const read = () => {
     try {
@@ -158,6 +171,7 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
         const { status, data } = await call("GET", `/api/kiosk/bookings?branch=${encodeURIComponent(cache.branch)}`);
         if (status !== 200 || !Array.isArray(data?.bookings)) throw new Error(text(data?.error, 200) || `Web booking menjawab HTTP ${status}.`);
         const open = data.bookings.map(cleanBooking).filter(Boolean);
+        takeVoids(data.voided);
         writeJsonAtomic(file, { ...cache, open: open.map((b) => b.id), known: { ...cache.known, ...Object.fromEntries(open.map((b) => [b.id, b])) }, at: now().toISOString(), error: null });
         return true;
       } catch (err) {
@@ -166,6 +180,25 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
       }
     })().finally(() => { reading = null; });
     return reading;
+  }
+
+  /** Receipts of this kiosk that were cancelled in Kasir web: their sessions are unpaid again. */
+  function takeVoids(list) {
+    for (const v of Array.isArray(list) ? list.slice(0, 200) : []) {
+      const s = typeof v?.token === "string" && getSessions().find((x) => x.payment?.status === "sent" && x.payment.body?.token === v.token);
+      if (!s) continue;
+      updateSession(s.id, voidedPayment(s, { reason: text(v.reason, MAX_REASON) || "Dibatalkan di Kasir web", web: "done", now: now() }));
+      onVoided(s.id);
+    }
+  }
+
+  /** Tells the web that a receipt is cancelled. False: the web could not be asked. Throws with its words when it says no. */
+  async function tellVoid({ token, reason }) {
+    let reply;
+    try { reply = await call("POST", "/api/kiosk/receipts/void", { token, reason }); } catch { return false; }
+    if (reply.status === 200 && reply.data?.success) return true;
+    if (reply.status >= 500 || [401, 408, 429].includes(reply.status)) return false;
+    throw new Error(text(reply.data?.error, 300) || `Web booking menjawab HTTP ${reply.status}.`);
   }
 
   /** Bookings that still need a payment, without the ones already paid on this computer. */
@@ -180,6 +213,14 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
   function flush() {
     sending = sending.then(async () => {
       if (!getLink()) return;
+      // Cancelled receipts first: a booking has room for one.
+      for (const s of getSessions().filter((x) => x.paymentVoids?.some((v) => v.web === "pending"))) {
+        for (const v of s.paymentVoids.filter((x) => x.web === "pending")) {
+          try { if (!(await tellVoid(v))) return; } catch (err) { log.warn(`[booking] Pembatalan nota sesi ${s.id}: ${err.message}`); }
+          const latest = getSessions().find((x) => x.id === s.id);
+          if (latest) updateSession(s.id, { paymentVoids: latest.paymentVoids.map((x) => (x.token === v.token ? { ...x, web: "done" } : x)) });
+        }
+      }
       for (const s of getSessions().filter((x) => x.payment?.status === "pending").reverse()) {
         const { error, ...payment } = s.payment;
         let reply;
@@ -201,6 +242,31 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
   }
 
   /**
+   * Takes a payment back. A receipt the web has is cancelled there first; one that may still be on its way
+   * is cancelled there as soon as the web answers. In the same line as the sending, so the two never cross.
+   */
+  function cancelPayment(id, { reason }) {
+    const job = sending.then(async () => {
+      const find = () => getSessions().find((x) => x.id === id);
+      const p = find()?.payment;
+      if (!p) throw new Error("Pembayaran sesi ini sudah dibatalkan.");
+      const token = p.body?.token;
+      let web = "none";
+      if (getLink() && token && ["sent", "pending"].includes(p.status)) {
+        try { web = (await tellVoid({ token, reason: cancelReason(reason) })) ? "done" : "pending"; }
+        catch (err) { if (p.status === "sent") throw err; }
+        if (web === "pending" && p.status === "sent") throw new Error("Web booking tidak bisa dihubungi, jadi notanya belum bisa dibatalkan. Coba lagi kalau sudah tersambung.");
+      }
+      const s = find();
+      if (s?.payment?.number !== p.number) return; // cancelled in the web at the same moment
+      updateSession(id, voidedPayment(s, { reason, web, now: now() }));
+      onVoided(id);
+    });
+    sending = job.catch(() => {});
+    return job;
+  }
+
+  /**
    * The kiosk's sessions with what is still to be done about their money, for Admin → Kasir:
    * `bill.state` open (staff takes `due` here) · paid (here) · web (its booking was settled there) · free.
    */
@@ -219,7 +285,7 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     connected: () => Boolean(getLink()),
     /** Did the web fail to answer the last time it was asked (every minute)? */
     offline: () => Boolean(getLink() && read().error),
-    refresh, list, flush, withBills,
+    refresh, list, flush, cancelPayment, withBills,
     isOpen: (id) => read().open.includes(id),
     /** The newest version of a booking of today, also one that was settled meanwhile. */
     find: (id) => read().known[id] || null,

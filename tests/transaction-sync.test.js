@@ -132,3 +132,15 @@ test("without a server connection nothing is sent", async () => {
   await runner.runNow();
   assert.equal(called, false);
 });
+
+test("a payment that was taken back is told to the owner, other records keep their hash", () => {
+  const s = { id: "KIOSK-1", timestamp: "2026-12-28T06:00:00Z", source: "kiosk", totalPrice: 80000 };
+  assert.equal("paymentVoids" in buildTransaction(s), false);
+  const tx = buildTransaction({ ...s, paymentVoids: [{ token: "rahasia", number: "K", at: "2026-12-28T06:10:00Z", method: "cash", amount: 80000, reason: "Salah", web: "none" }] });
+  assert.deepEqual(tx.paymentVoids, [{ at: "2026-12-28T06:10:00Z", method: "cash", amount: 80000, reason: "Salah" }]);
+  // When the money changed hands, for the cash drawer.
+  assert.equal("paidAt" in tx, false);
+  const paid = buildTransaction({ ...s, payment: { method: "cash", amount: 80000, paidAt: "2026-12-28T06:20:00Z" }, paymentVoids: [{ at: "2026-12-28T06:10:00Z", paidAt: "2026-12-28T06:05:00Z", method: "cash", amount: 80000, reason: "Salah" }] });
+  assert.deepEqual([paid.paidAt, paid.paymentVoids[0].paidAt], ["2026-12-28T06:20:00Z", "2026-12-28T06:05:00Z"]);
+  assert.equal(tx.paymentMethod, null);
+});

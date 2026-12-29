@@ -67,7 +67,7 @@ test("PowerShell's CLIXML error becomes one readable line", async () => {
 });
 
 // ── "Batalkan cetak" for one print in Riwayat Cetak ─────────────────────────
-import { cupsJobRef, windowsJobIdsFor, printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "../backend/printCancel.js";
+import { cupsJobRef, windowsJobIdsFor, printQueueState, unprintedEntries, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "../backend/printCancel.js";
 import { hubJobRef } from "../backend/printHub.js";
 import { staffMayCall } from "../backend/security.js";
 
@@ -195,4 +195,16 @@ test("the clear-queue route forwards to the hub on a booth", () => {
   const server = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
   const route = server.slice(server.indexOf('app.post("/api/printers/clear-jobs"'), server.indexOf("// Cancel what is still queued on ONE printer"));
   assert.match(route, /hub\.role === "kiosk"[\s\S]*clearHubQueues\(\{ hub \}\)/);
+});
+
+test("only prints still waiting for paper give their sheets back", () => {
+  const at = new Date(NOW - 60_000).toISOString();
+  const entry = (id, jobIds, more = {}) => ({ id, status: "submitted", at, job: { via: "local", printerName: "EPSON L8050 Series", jobIds }, ...more });
+  const list = [entry("printing", [4]), entry("waiting", [5]), entry("two", [6, 7]), entry("half", [3, 8]), entry("done", [2]), entry("again", [9], { paperReturned: true }),
+    { ...entry("hub", [5]), job: { via: "hub", printerName: "EPSON L8050 Series", jobIds: [5] } }, { ...entry("a4", [5]), job: { via: "local", printerName: "EPSON L3250", jobIds: [5] } }];
+  const printers = [{ name: "EPSON L8050 Series", jobs: [{ Id: 4, JobStatus: 0x10 }, ...[5, 6, 7, 8, 9].map((Id) => ({ Id, JobStatus: 0 }))] }, { name: "EPSON L3250", jobs: [{ Id: 5, JobStatus: 0 }] }];
+  const ids = (jobIds) => unprintedEntries(list, printers, { printerName: "epson l8050 series", jobIds }, { now: NOW }).map((e) => e.id);
+  assert.deepEqual(ids([]), ["waiting", "two"]);
+  assert.deepEqual(ids([5]), ["waiting"]);
+  assert.deepEqual(ids([6]), []); // one of its two jobs stays in the queue
 });

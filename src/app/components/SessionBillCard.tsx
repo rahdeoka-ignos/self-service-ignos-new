@@ -4,7 +4,7 @@ import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendRec
 import type { BillAnswer } from "../../types/booking";
 import { SessionPayDialog } from "./SessionPayDialog";
 
-/** The bill on the last page, for studios with the booking web: what is left to pay, and staff taking it. */
+/** The bill on the last page, for studios that take payments on the kiosk: what is left to pay, and staff taking it. */
 export function SessionBillCard({ sessionId, customerName }: { sessionId: string; customerName: string }) {
   const { effectiveBranding } = useBranding();
   const [answer, setAnswer] = useState<BillAnswer | null>(null);
@@ -18,7 +18,7 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
       const first = await billRequest<BillAnswer>(sessionId);
       setAnswer(first);
       if (first.payment) void sendReceiptToDrive(sessionId, paidReceipt(first.bill, first.payment, { name: customerName }, effectiveBranding));
-      else if (!first.connected && first.bill.total > 0) void sendReceiptToDrive(sessionId, unpaidReceipt(sessionId, first.bill, { name: customerName }, effectiveBranding));
+      else if (!first.payHere && first.bill.total > 0) void sendReceiptToDrive(sessionId, unpaidReceipt(sessionId, first.bill, { name: customerName }, effectiveBranding));
       if (!first.connected || first.payment || !first.bill.booking || first.bill.due > 0) return;
       // Paid in full with the booking: the receipt is made and printed without staff.
       const settled = await billRequest<BillAnswer>(sessionId, "pay", {});
@@ -38,7 +38,7 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
     void load();
   }, []);
 
-  if (!answer?.connected && !answer?.payment) return null;
+  if (!answer?.payHere && !answer?.payment) return null;
   const { bill, payment, first } = answer;
   if (!bill.total) return null;
   const extras = bill.extras.reduce((sum, i) => sum + i.qty * i.price, 0);

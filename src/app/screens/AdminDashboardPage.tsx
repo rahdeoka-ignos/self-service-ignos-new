@@ -347,7 +347,8 @@ export function AdminDashboardPage() {
       subtotal: s.totalPrice + (s.discount || 0),
       discount: s.discount,
       total: s.totalPrice,
-      paymentMethod: s.paymentMethod || "cash",
+      unpaid: s.source === "kiosk" && !s.payment && !s.paymentMethod,
+      paymentMethod: s.payment ? s.payment.method : s.paymentMethod || (s.source === "kiosk" ? null : "cash"),
       cashReceived: s.cashReceived,
       cashChange: s.cashChange,
       studioName: branding?.receipt?.headerTitle || branding?.studioName || FALLBACK_STUDIO_NAME,
@@ -831,7 +832,7 @@ export function AdminDashboardPage() {
                           {formatRupiah(s.totalPrice)}
                         </span>
                         <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-medium tracking-wide uppercase">
-                          {s.paymentMethod ? s.paymentMethod : "tunai"}
+                          {s.paymentMethod ?? (s.payment ? "lunas saat booking" : s.source === "kiosk" ? "belum tercatat" : "tunai")}
                         </span>
                       </td>
 

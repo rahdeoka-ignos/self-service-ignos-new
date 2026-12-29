@@ -7,6 +7,8 @@
 //
 // Staff find a copy next to the session's photos, in the upload queue or the archive. It is only a copy:
 // the queue uploads the files listed in session_info.json, so the receipt never goes to Drive twice.
+// A payment that was cancelled takes its receipt back: out of storage, off the photos, and to the trash
+// of Google Drive before a new one goes there (`stale`).
 // The receipts sent to the receipt printer are in the same storage/receipts (server.js /save-print).
 import fs from "node:fs";
 import path from "node:path";
@@ -45,21 +47,41 @@ function receiptName(session) {
 /**
  * upload(folderId, { id, name }, localPath, { again }): puts the file in the folder; `again`: an earlier
  * try may have got it there already (gdrive.js uploadExtraFile). ready(): is Google Drive connected?
+ * remove(folderId, id): puts that file of the folder in the trash, when it is there.
  * photosDir(session): the folder with this session's photos, for the copy next to them, or null.
  */
-export function createSessionReceipts({ dir, getSessions, updateSession, upload, photosDir = () => null, ready = () => true, now = Date.now, log = console }) {
+export function createSessionReceipts({ dir, getSessions, updateSession, upload, remove = async () => {}, photosDir = () => null, ready = () => true, now = Date.now, log = console }) {
   const fileOf = (id) => path.join(dir, `${id}.pdf`);
   const waitUntil = new Map(); // session id → next try after a failure
   let running = null;
 
   const waiting = () => getSessions().filter((s) => {
     const folder = s.driveReceipt && folderOf(s);
-    return folder && s.driveReceipt.folderId !== folder && (waitUntil.get(s.id) ?? 0) <= now() && fs.existsSync(fileOf(s.id));
+    if (!folder || (waitUntil.get(s.id) ?? 0) > now()) return false;
+    return s.driveReceipt.stale || (s.driveReceipt.folderId !== folder && fs.existsSync(fileOf(s.id)));
   });
+
+  /** The receipt of a cancelled payment leaves the customer's folder. False: try again later. */
+  async function takeBack(s) {
+    try {
+      await remove(folderOf(s), `receipt-${s.id}`);
+    } catch (err) {
+      if (Number(err?.code ?? err?.status) !== 404) {
+        waitUntil.set(s.id, now() + WAIT_MS);
+        log.warn(`[GDrive] Struk batal sesi ${s.id} belum terhapus (dicoba lagi): ${err.message}`);
+        return false;
+      }
+    }
+    const { stale, ...latest } = getSessions().find((x) => x.id === s.id)?.driveReceipt || {};
+    updateSession(s.id, { driveReceipt: latest.paid ? latest : undefined });
+    return true;
+  }
 
   async function send(s) {
     const folderId = folderOf(s);
-    const receipt = s.driveReceipt;
+    if (s.driveReceipt.stale && !(await takeBack(s))) return;
+    const receipt = getSessions().find((x) => x.id === s.id)?.driveReceipt;
+    if (!receipt || !fs.existsSync(fileOf(s.id))) return;
     updateSession(s.id, { driveReceipt: { ...receipt, triedIn: folderId } }); // first, so a crash halfway is looked up next time
     try {
       await upload(folderId, { id: `receipt-${s.id}${receipt.paid ? "" : "-bill"}`, name: receipt.name }, fileOf(s.id), { again: receipt.triedIn === folderId });
@@ -78,11 +100,12 @@ export function createSessionReceipts({ dir, getSessions, updateSession, upload,
     if (latest?.paid === receipt.paid) updateSession(s.id, { driveReceipt: { ...latest, folderId } });
   }
 
+  const copyName = (name) => `${safeSegment(name.replace(/\.pdf$/, ""), "Struk")}.pdf`;
   /** The receipt next to the session's photos. The one for Drive is already safe, so a failure here is only logged. */
   function copyToPhotos(session, name) {
     try {
       const folder = photosDir(session);
-      if (folder) fs.copyFileSync(fileOf(session.id), path.join(folder, `${safeSegment(name.replace(/\.pdf$/, ""), "Struk")}.pdf`));
+      if (folder) fs.copyFileSync(fileOf(session.id), path.join(folder, copyName(name)));
     } catch (err) { log.warn(`[Struk] Salinan struk sesi ${session.id} belum masuk ke folder fotonya: ${err.message}`); }
   }
 
@@ -99,8 +122,8 @@ export function createSessionReceipts({ dir, getSessions, updateSession, upload,
     clean();
     if (!ready()) return;
     const done = new Set();
-    for (let s; (s = waiting().find((x) => !done.has(`${x.id}${x.driveReceipt.paid}`))); ) {
-      done.add(`${s.id}${s.driveReceipt.paid}`);
+    for (let s; (s = waiting().find((x) => !done.has(`${x.id}${x.driveReceipt.paid}${Boolean(x.driveReceipt.stale)}`))); ) {
+      done.add(`${s.id}${s.driveReceipt.paid}${Boolean(s.driveReceipt.stale)}`);
       await send(s);
     }
   })().finally(() => { running = null; }));
@@ -119,9 +142,20 @@ export function createSessionReceipts({ dir, getSessions, updateSession, upload,
       fs.renameSync(partial, fileOf(session.id));
       waitUntil.delete(session.id);
       const name = receiptName(session);
-      updateSession(session.id, { driveReceipt: { paid, name } });
+      updateSession(session.id, { driveReceipt: { paid, name, ...(session.driveReceipt?.stale ? { stale: true } : {}) } });
       copyToPhotos(session, name);
       return true;
+    },
+    /** The payment of this session was cancelled: its receipt is not valid any more. */
+    cancel(session) {
+      const old = session.driveReceipt;
+      if (!old?.paid) return;
+      const photos = photosDir(session);
+      for (const file of [fileOf(session.id), photos && path.join(photos, copyName(old.name))]) {
+        try { if (file) fs.rmSync(file, { force: true }); } catch (err) { log.warn(`[Struk] Struk batal sesi ${session.id} belum terhapus: ${err.message}`); }
+      }
+      waitUntil.delete(session.id);
+      updateSession(session.id, { driveReceipt: old.triedIn || old.folderId ? { paid: false, name: old.name, stale: true } : undefined });
     },
   };
 }

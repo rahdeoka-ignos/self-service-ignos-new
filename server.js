@@ -17,7 +17,7 @@ import multer from "multer";
 import pdfToPrinter from "pdf-to-printer";
 const { print, getPrinters } = pdfToPrinter;
 import { cupsPrint, cupsListPrinters, cupsPrinterStatus, cupsCancelAllJobs, cupsCancelJobs, resolveQueueName } from "./backend/cupsPrinter.js";
-import { normalizeCancelRequest, windowsCancelScript, cancelMessage, cleanPowerShellError, cupsJobRef, windowsJobIdsFor, printQueueState, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "./backend/printCancel.js";
+import { normalizeCancelRequest, windowsCancelScript, cancelMessage, cleanPowerShellError, cupsJobRef, windowsJobIdsFor, printQueueState, unprintedEntries, cancelBlocker, cancelledRecord, CANCEL_WINDOW_MS } from "./backend/printCancel.js";
 import { applyPrintInset, hasInset, removeQuietly, normalizePrintInset } from "./backend/printInset.js";
 import { createPrintLog, findPrintFiles, reprintCopies, printFileOf, PRINT_STATUSES, THIS_COMPUTER } from "./backend/printLog.js";
 import { createBoothResults } from "./backend/boothResults.js";
@@ -37,7 +37,7 @@ const IS_WINDOWS = process.platform === "win32";
 // Disable sharp cache to release file locks on Windows
 sharp.cache(false);
 import { fileURLToPath } from "url";
-import { createCustomerFolder, uploadExtraFile, allowFileComments, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH, canUploadTo } from "./gdrive.js";
+import { createCustomerFolder, uploadExtraFile, trashExtraFile, allowFileComments, uploadMultipleFiles, hasDriveCredentials, canConnectDrive, driveAuthUrl, finishDriveAuth, disconnectDrive, driveStatus, usePanelTokens, driveCloud, DRIVE_CLOUD_PATH, canUploadTo } from "./gdrive.js";
 import { createPanelTokenSource, writeDriveCloud, filesToUpload, drivePanelLoginChanged } from "./backend/driveCloud.js";
 import { createExtrasCache, createDriveExtras, EXTRAS_RETRY_MS } from "./backend/driveExtras.js";
 import { createStateStore } from "./backend/driveAccount.js";
@@ -62,7 +62,8 @@ import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, bo
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
-import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
+import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, cancelReason, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
+import { createTill } from "./backend/till.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS, afterLinkChange, waitsForStaff } from "./backend/softcopySend.js";
 
@@ -99,7 +100,7 @@ app.get("/api/config-sync/stamp", (req, res) => res.json({ stamp: settingsStamp 
 // `booking`: this kiosk reads the web's bookings and turns payments taken here into its receipts.
 app.get("/api/web-cashier", (req, res) => {
   const webCashier = configSync?.webCashier() ?? null;
-  res.json({ webCashier: webCashier && { ...webCashier, booking: webBooking.connected(), offline: webBooking.offline() } });
+  res.json({ webCashier: webCashier && { ...webCashier, booking: webBooking.connected(), offline: webBooking.offline() }, payments: takesPayments() });
 });
 // Admin: when this computer last matched the studio's settings on the owner server.
 app.get("/api/config-sync/status", (req, res) => {
@@ -179,8 +180,25 @@ const webBooking = createWebBooking({
   getBranch: () => activeBranch()?.id || "",
   getSessions: () => { try { return readSessions(); } catch { return []; } },
   updateSession: (id, changes) => updateDriveSession(id, changes),
+  // Cancelled here or in the web: the receipt in the customer's Drive folder goes as well.
+  onVoided: (id) => { const s = readSessions().find((x) => x.id === id); if (s) { sessionReceipts.cancel(s); sendReceipts(); } },
 });
+/**
+ * Do staff take the payments of sessions on this kiosk? Always with a booking web that gave its key. Not when
+ * an older web records the money alone, or when the owner switched it off (a studio with a till of its own).
+ */
+const takesPayments = () => webBooking.connected() || (!configSync?.webCashier() && effectiveKioskTheme().theme.kioskPayments !== false);
 const payTickets = createPayTickets();
+// Buka & tutup kasir: the cash drawer of this branch, shared by its booths (backend/till.js).
+let transactionRunner = null;
+const till = createTill({
+  file: path.join(DATA_ROOT, "data/till.json"),
+  getConfig: () => transactionNotifyConfig(),
+  getBooth: () => boothName(),
+  sendSales: async () => { if (webBooking.connected()) await webBooking.flush(); await transactionRunner?.runNow(); },
+});
+/** Does staff count the drawer here? Only where payments are taken; the owner may switch it off (Tema & Alur). */
+const countsTill = () => takesPayments() && effectiveKioskTheme().theme.cashTill !== false;
 /** The booking staff picked at import. Throws when it is not in today's list any more. */
 function pickedBooking(id) {
   if (id === undefined || id === null || id === "") return null;
@@ -670,7 +688,7 @@ const sessionExtras = createSessionExtras({
 // Struk customer di folder Drive-nya (backend/sessionReceipts.js).
 const sessionReceipts = createSessionReceipts({
   dir: RECEIPTS_DIR, getSessions: () => readSessions(), updateSession: updateDriveSession,
-  upload: uploadExtraFile, ready: hasDriveCredentials,
+  upload: uploadExtraFile, remove: trashExtraFile, ready: hasDriveCredentials,
   photosDir: (session) => sessionPhotosDir({ queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR }, session),
 });
 const sendReceipts = () => sessionReceipts.process().catch((err) => console.warn("[GDrive] Struk:", err.message));
@@ -3246,6 +3264,7 @@ async function cancelLocalJobs(body) {
   const status = await getDetailedPrinterStatus();
   const request = normalizeCancelRequest(body, status.printers.map((p) => p.name));
   if (request.error) return { status: 400, body: { success: false, error: request.error } };
+  const unprinted = unprintedEntries(printLog.list({ status: "submitted", limit: 500 }), status.printers, request);
   let result;
   if (IS_WINDOWS) {
     const b64 = Buffer.from(windowsCancelScript(request.printerName, request.jobIds), "utf16le").toString("base64");
@@ -3260,6 +3279,14 @@ async function cancelLocalJobs(body) {
     result = await cupsCancelJobs(request.printerName, request.jobIds);
   }
   printerStatusCacheTime = 0;
+  // Sheets are counted when a print is sent: the ones that never left the tray go back into the count.
+  if (Number(result.cancelled) > 0 && !Number(result.failed)) {
+    for (const e of unprinted) {
+      const profile = findPrinterProfile(e.productType);
+      if (profile) paperStock.giveBack(profile.id, e.copies ?? profile.copies ?? 1, e.at);
+      printLog.update(e.id, { paperReturned: true });
+    }
+  }
   const summary = { printerName: request.printerName, cancelled: Number(result.cancelled) || 0, failed: Number(result.failed) || 0, remaining: Number(result.remaining) || 0 };
   console.log(`[print] Antrean "${summary.printerName}" dibatalkan: ${summary.cancelled} cetakan${summary.failed ? `, ${summary.failed} gagal` : ""}${body?.kiosk ? ` (diminta ${String(body.kiosk).slice(0, 40)})` : ""}`);
   return { status: 200, body: { success: true, ...summary, message: cancelMessage(summary) } };
@@ -3312,7 +3339,7 @@ app.get("/api/sessions", (req, res) => {
     success: true,
     date: targetDate,
     summary: summarizeSessions(filteredSessions),
-    sessions: webBooking.connected() ? webBooking.withBills(filteredSessions) : filteredSessions,
+    sessions: takesPayments() ? webBooking.withBills(filteredSessions) : filteredSessions,
     allAvailableDates,
   });
 });
@@ -3415,6 +3442,8 @@ const DEFAULT_KIOSK_THEME = {
   enableAddonsStep: true,
   enableStoryQuestion: true,
   freeEventMode: false,
+  kioskPayments: true,
+  cashTill: true,
   enableHomeAddonsShortcut: true,
   enableHomePasFotoShortcut: true,
 };
@@ -4067,13 +4096,13 @@ function billSession(id) {
 }
 /** What this kiosk knows is still unpaid of a finished session; 0 when it was settled in the web, or payments are not taken here. */
 function unpaidHere(s) {
-  if (!webBooking.connected() || s.payment || (s.booking && !webBooking.isOpen(s.booking.id))) return 0;
+  if (!takesPayments() || s.payment || (webBooking.connected() && s.booking && !webBooking.isOpen(s.booking.id))) return 0;
   return sessionBill(s).due;
 }
 function billAnswer(s) {
   const first = s.extraOf ? firstSession(readSessions(), s.extraOf) : null;
   const due = first ? unpaidHere(first) : 0;
-  return { success: true, connected: webBooking.connected(), bill: sessionBill(s), payment: publicPayment(s.payment),
+  return { success: true, connected: webBooking.connected(), payHere: takesPayments(), bill: sessionBill(s), payment: publicPayment(s.payment),
     ...(due ? { first: { id: first.id, time: first.time, name: nameOf(first), due } } : {}) };
 }
 const noBill = (res) => res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
@@ -4095,9 +4124,11 @@ app.post("/api/session-bill/:id/open", async (req, res) => {
     // 403, not 401: the customer screen has no admin session that could have ended.
     if (!role) return res.status(status === 401 ? 403 : status).json({ ...problem, error: problem.message });
   }
-  const online = await webBooking.refresh();
+  const web = webBooking.connected();
+  const online = !web || await webBooking.refresh(); // without a web there is nothing to be out of date
+  s = billSession(s.id); // the web may have cancelled its receipt
   let blocked = null;
-  if (s.booking && !s.payment) {
+  if (web && s.booking && !s.payment) {
     const latest = webBooking.find(s.booking.id);
     if (latest && JSON.stringify(latest) !== JSON.stringify(s.booking)) {
       updateDriveSession(s.id, bookingPatch(s, latest, branchPricing()));
@@ -4106,7 +4137,7 @@ app.post("/api/session-bill/:id/open", async (req, res) => {
     if (online && !webBooking.isOpen(s.booking.id)) blocked = "Booking ini sudah punya nota atau dibatalkan di web. Cek di Kasir web, jangan terima uang dua kali.";
     else if (s.booking.webOnly) blocked = "DP booking ini harus dicek dulu. Buat notanya di Kasir web.";
   }
-  const { bookings } = webBooking.list();
+  const bookings = web ? webBooking.list().bookings : [];
   res.json({ ...billAnswer(s), ticket: payTickets.issue(s.id), online, blocked,
     bookings: s.payment || s.addonsOnly ? [] : bookings.map((b) => ({ id: b.id, time: b.time, name: b.name, product: b.product, due: Math.max(0, b.total - b.paid) })) });
 });
@@ -4129,7 +4160,8 @@ app.post("/api/session-bill/:id/pay", async (req, res) => {
   const s = billSession(req.params.id);
   if (!s) return noBill(res);
   if (s.payment) return res.json(billAnswer(s)); // tapped twice
-  if (!webBooking.connected()) return res.status(400).json({ success: false, error: "Kiosk belum tersambung ke web booking." });
+  if (!takesPayments()) return res.status(400).json({ success: false, error: "Pembayaran studio ini tidak diterima di kiosk." });
+  const web = webBooking.connected();
   const bill = sessionBill(s);
   // A booking that is already paid in full needs no staff: there is no money to take.
   if (bill.due > 0 || !bill.booking) {
@@ -4138,12 +4170,12 @@ app.post("/api/session-bill/:id/pay", async (req, res) => {
     if (!PAY_METHODS.includes(req.body?.method)) return res.status(400).json({ success: false, error: "Pilih cara bayarnya." });
     if (Number(req.body?.due) !== bill.due) return res.status(409).json({ success: false, error: "Tagihannya baru saja berubah. Tutup lalu buka lagi tagihannya." });
   }
-  if (s.booking?.webOnly) return res.status(409).json({ success: false, error: "DP booking ini harus dicek dulu. Buat notanya di Kasir web." });
+  if (web && s.booking?.webOnly) return res.status(409).json({ success: false, error: "DP booking ini harus dicek dulu. Buat notanya di Kasir web." });
   const received = Number(req.body?.received);
   if (bill.due > 0 && req.body?.method === "cash" && req.body?.received != null && !(received >= bill.due)) {
     return res.status(400).json({ success: false, error: "Uang yang diterima masih kurang." });
   }
-  const payment = buildPayment(s, { method: req.body?.method, received: req.body?.received == null ? undefined : Math.round(received), branch: activeBranch()?.id, device: boothName() });
+  const payment = buildPayment(s, { method: req.body?.method, received: req.body?.received == null ? undefined : Math.round(received), branch: activeBranch()?.id, device: boothName(), web });
   updateDriveSession(s.id, { payment, ...(payment.method ? { paymentMethod: payment.method, cashReceived: payment.received, cashChange: payment.change } : {}) });
   await webBooking.flush();
   res.json(billAnswer(billSession(s.id)));
@@ -4175,6 +4207,25 @@ app.post("/api/session-bill/:id/receipt", (req, res) => {
     if (kept) sendReceipts();
     res.json({ success: true, kept });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
+});
+
+// ── Buka & tutup kasir ──
+const tillAnswer = (state) => ({ success: true, enabled: countsTill() && state.available, ...state });
+app.get("/api/till", async (req, res) => {
+  if (!countsTill()) return res.json({ success: true, enabled: false });
+  res.json(tillAnswer(await till.refresh()));
+});
+app.post("/api/till/:action", async (req, res) => {
+  const { action } = req.params;
+  if (!["open", "move", "check", "close", "dismiss"].includes(action)) return res.status(404).json({ success: false, error: "Tidak ditemukan." });
+  if (!countsTill()) return res.status(400).json({ success: false, error: "Buka & tutup kasir sedang dimatikan." });
+  try {
+    const result = await till[action](req.body || {});
+    if (action !== "check") return res.json(tillAnswer(result));
+    // A payment the booking web does not have yet is not in the calculation.
+    const late = readSessions().some((s) => s.payment?.method === "cash" && ["pending", "refused"].includes(s.payment.status));
+    res.json({ success: true, ...result, late });
+  } catch (err) { res.status(err.status || 500).json({ success: false, error: err.message }); }
 });
 
 // ── Tambahan customer: staff picks a finished session of today, and the kiosk opens the add-ons for it ──
@@ -4216,6 +4267,24 @@ app.post("/api/session-extras/:id/start", async (req, res) => {
     console.error("[Tambahan]", err.message);
     res.status(500).json({ success: false, error: `Foto sesi itu belum bisa dibuka: ${err.message}` });
   } finally { manualUploadBusy = false; startFileWatcher(); }
+});
+
+// A payment taken by mistake: the owner's PIN and a reason take it back, and the session is unpaid again.
+app.post("/api/session-bill/:id/cancel-payment", async (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  if (!s.payment) return res.status(409).json({ success: false, error: "Pembayaran sesi ini sudah dibatalkan." });
+  const reason = cancelReason(req.body?.reason);
+  if (reason.length < 3) return res.status(400).json({ success: false, error: "Tulis alasannya dulu." });
+  const { role, status, ...problem } = checkPin(req.body?.pin);
+  // 403, not 401: the admin session is fine, only this PIN is not.
+  if (!role) return res.status(status === 401 ? 403 : status).json({ ...problem, error: problem.message });
+  if (role !== OWNER) return res.status(403).json({ success: false, error: "Itu PIN staf. Pembayaran hanya bisa dibatalkan dengan PIN owner." });
+  try {
+    await webBooking.cancelPayment(s.id, { reason });
+    if (webBooking.connected()) await webBooking.refresh(); // its booking is open again
+    res.json(billAnswer(readSessions().find((x) => x.id === s.id)));
+  } catch (err) { res.status(409).json({ success: false, error: err.message }); }
 });
 
 // A payment the web refused: send it again, or note that staff made the receipt in the web.
@@ -4591,8 +4660,10 @@ app.listen(SERVER_PORT, () => {
   const bookingRound = () => { if (webBooking.connected()) void webBooking.refresh().then(() => webBooking.flush()); };
   setTimeout(bookingRound, 5_000).unref();
   setInterval(bookingRound, BOOKING_REFRESH_MS).unref();
+  // What staff counted without internet.
+  setInterval(() => { if (till.waiting()) void till.refresh(); }, BOOKING_REFRESH_MS).unref();
   // Every booth: send its sessions to the owner server (Transaksi online).
-  startTransactionSync({
+  transactionRunner = startTransactionSync({
     sync: createTransactionSync(TRANSACTION_SYNC_JSON),
     getConfig: transactionNotifyConfig,
     getSessions: () => { try { return readSessions(); } catch { return []; } },

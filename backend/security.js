@@ -41,6 +41,10 @@ const staffRoutes = [
   "GET /sessions", "POST /sessions", "GET /web-cashier",
   // Booking web: today's bookings, and payments the web refused
   "GET /web-bookings", /^POST \/session-bill\/[^/]+\/(retry|done)$/,
+  // Buka & tutup kasir: staff count the drawer
+  "GET /till", /^POST \/till\/(open|move|check|close|dismiss)$/,
+  // Taking a payment back: server.js asks for the owner's PIN
+  /^POST \/session-bill\/[^/]+\/cancel-payment$/,
   // Pesan Softcopy (connecting or disconnecting Google Drive stays with the owner)
   "GET /gdrive-auth-status", "GET /gdrive-pending-queue", "POST /gdrive-upload-pending",
   "GET /latest-session-drive", "POST /clear-photos",

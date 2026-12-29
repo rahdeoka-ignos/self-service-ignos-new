@@ -47,8 +47,8 @@ export interface SessionBill {
 }
 
 export interface SessionPayment {
-  /** pending: waits for the internet · sent: the web has the receipt · refused: staff must look · manual: made in Kasir web */
-  status: "pending" | "sent" | "refused" | "manual";
+  /** local: this studio has no booking web · pending: waits for the internet · sent: the web has the receipt · refused: staff must look · manual: made in Kasir web */
+  status: "local" | "pending" | "sent" | "refused" | "manual";
   /** null: nothing was left to pay. */
   method: PayMethod | null;
   amount: number;
@@ -59,9 +59,20 @@ export interface SessionPayment {
   error: string | null;
 }
 
+/** A payment that was taken back, with the owner's PIN or in Kasir web. */
+export interface VoidedPayment {
+  number: string;
+  method: PayMethod | null;
+  amount: number;
+  at: string;
+  reason: string;
+}
+
 export interface BillAnswer {
   success: boolean;
   connected: boolean;
+  /** Do staff take the payments of this studio on the kiosk? */
+  payHere: boolean;
   bill: SessionBill;
   payment: SessionPayment | null;
   /** An addition whose first session is not paid on this kiosk yet. */

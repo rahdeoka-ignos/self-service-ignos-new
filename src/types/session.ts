@@ -1,4 +1,4 @@
-import type { SessionPayment, WebBooking } from "./booking";
+import type { SessionPayment, VoidedPayment, WebBooking } from "./booking";
 
 export interface SessionItemBreakdown {
   name: string;
@@ -51,7 +51,8 @@ export interface SessionRecord {
   /** Booking of the booking web, and the payment staff took for this session on the kiosk. */
   booking?: WebBooking | null;
   payment?: SessionPayment;
-  /** Only with a booking web: what is still to be paid here (backend/webBooking.js withBills). */
+  paymentVoids?: VoidedPayment[];
+  /** Only when payments are taken on the kiosk: what is still to be paid here (backend/webBooking.js withBills). */
   bill?: { state: "open" | "paid" | "web" | "free"; due: number; paid: number };
   driveFolderName?: string;
   driveWebViewLink?: string;

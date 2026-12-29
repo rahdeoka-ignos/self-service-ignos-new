@@ -132,6 +132,18 @@ export function printQueueState(entry, printers, { now = Date.now() } = {}) {
   return { state: printing ? "printing" : "queued", jobIds: mine.map((j) => Number(j.Id)) };
 }
 
+/**
+ * The recorded prints a cancel request takes out of the queue before any paper moved: their sheets are
+ * still in the tray. No jobIds: everything on that printer. Read before cancelling.
+ */
+export function unprintedEntries(entries, printers, { printerName, jobIds = [] }, options) {
+  return entries.filter((e) => {
+    if (e.job?.via !== "local" || e.paperReturned || !sameName(e.job.printerName, printerName)) return false;
+    const now = printQueueState(e, printers, options);
+    return now.state === "queued" && now.jobIds.length === e.job.jobIds.length && (!jobIds.length || now.jobIds.every((id) => jobIds.includes(id)));
+  });
+}
+
 /** Why a history entry cannot be cancelled at all, before looking at the queue (null: it may be). */
 export function cancelBlocker(entry) {
   if (!entry) return "Riwayat cetak tidak ditemukan.";

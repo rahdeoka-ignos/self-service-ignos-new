@@ -752,6 +752,48 @@ export function AdminKioskThemePage() {
                     </label>
                   </div>
 
+                  {/* Payments on the kiosk (always on with a booking web) */}
+                  <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
+                    <div className="pr-4">
+                      <strong className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
+                        Terima Pembayaran di Kiosk
+                      </strong>
+                      <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
+                        Staf menerima uang di layar terakhir dan di Admin → Kasir. Matikan kalau studio punya kasir sendiri.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={theme.kioskPayments !== false}
+                        onChange={(e) => updateThemeField("kioskPayments", e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-9 h-5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:border-[var(--admin-border-interactive,#34373b)] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#c0d0e7]"></div>
+                    </label>
+                  </div>
+
+                  {/* Buka & tutup kasir Toggle */}
+                  <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
+                    <div className="pr-4">
+                      <strong className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)] block">
+                        Buka & Tutup Kasir
+                      </strong>
+                      <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5 leading-[1.6]">
+                        Staf menghitung uang di laci saat buka dan tutup. Satu laci untuk semua kiosk di satu cabang.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={theme.cashTill !== false}
+                        onChange={(e) => updateThemeField("cashTill", e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-9 h-5 bg-[var(--admin-tab,#343638)] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-[var(--admin-card,#1c1f20)] after:border-[var(--admin-border-interactive,#34373b)] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#c0d0e7]"></div>
+                    </label>
+                  </div>
+
                   {/* Tutorial Bonus Story Toggle */}
                   <div className="flex items-center justify-between p-4 rounded-[8px] bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)]">
                     <div className="pr-4">
