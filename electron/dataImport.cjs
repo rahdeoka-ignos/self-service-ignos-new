@@ -4,6 +4,7 @@
 // An import can take long (years of photos and archives). It reports progress, and it can be
 // interrupted and run again: every file is copied to a temporary name and renamed when complete,
 // so a file under its final name is always whole, and a second run copies only what is missing.
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -66,6 +67,21 @@ async function exists(file) {
 }
 
 /**
+ * A folder that was started as new holds the neutral starter templates (backend/starter.js). With an old
+ * kiosk's data coming in, its own list must take their place, unless the studio already changed it here.
+ */
+function dropStarterData(fromDir, dataDir) {
+  const flag = path.join(dataDir, "data", "starter.json");
+  const list = path.join(dataDir, "public", "templates", "templates.json");
+  let starter;
+  try { starter = JSON.parse(fs.readFileSync(flag, "utf8")); } catch { return; }
+  try {
+    if (fs.existsSync(path.join(fromDir, "public", "templates", "templates.json")) && starter.templates === crypto.createHash("sha256").update(fs.readFileSync(list)).digest("hex")) fs.rmSync(list);
+  } catch {} // no list: nothing in the way
+  fs.rmSync(flag, { force: true });
+}
+
+/**
  * Copy the data of an old kiosk folder into dataDir. Files already in dataDir are never
  * overwritten: they were copied by an earlier run, or they are the studio's own.
  * @param {(p: {files: number, totalFiles: number, bytes: number, totalBytes: number}) => void} [onProgress]
@@ -84,6 +100,7 @@ async function importLegacyData(fromDir, dataDir, { onProgress = () => {} } = {}
   const entries = [...IMPORT_ENTRIES, ...fs.readdirSync(from).filter((f) => CREDENTIAL_FILE.test(f))]
     .map((e) => path.normalize(e))
     .filter((e) => fs.existsSync(path.join(from, e)));
+  dropStarterData(from, to);
   const files = [];
   const seen = new Set();
   for (const entry of entries) await listFiles(from, entry, files, seen);

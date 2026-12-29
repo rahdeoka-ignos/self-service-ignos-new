@@ -16,6 +16,7 @@ export type IdCardOrder = {
   qty: number;
   image: string;
   orientation: "portrait" | "landscape";
+  background?: string;
 };
 
 export function IdCardOptions() {
@@ -53,6 +54,7 @@ export function IdCardOptions() {
         qty: quantities[opt.id] || 0,
         image: opt.image || "",
         orientation: opt.orientation || "portrait",
+        background: opt.background,
       }));
 
     navigate("/idcard-arrangement", {

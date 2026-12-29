@@ -59,6 +59,7 @@ import { presetCatalog } from "./backend/themePresetRequest.js";
 import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./backend/branchTheme.js";
 import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createAddonPanel } from "./backend/addonPanel.js";
+import { isStarter, starterPricing, keepPictures, needsPrices } from "./backend/starter.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
@@ -3554,7 +3555,7 @@ const DEFAULT_PRICING = {
 
 function readPricing() {
   if (!fs.existsSync(PRICING_JSON)) {
-    return DEFAULT_PRICING;
+    return isStarter(DATA_ROOT) ? starterPricing(DEFAULT_PRICING) : DEFAULT_PRICING;
   }
   try {
     return { ...DEFAULT_PRICING, ...JSON.parse(fs.readFileSync(PRICING_JSON, "utf-8")) };
@@ -3582,14 +3583,15 @@ function branchPricing() {
 app.get("/api/pricing", (req, res) => {
   if (req.query.base === "1") return res.json(readPricing());
   const branch = activeBranch();
-  res.json({ ...branchPricing(), activeBranch: branch ? { id: branch.id, name: branch.name } : null, addonMedia: addonPanel.urls() });
+  const pricing = branchPricing();
+  res.json({ ...pricing, activeBranch: branch ? { id: branch.id, name: branch.name } : null, addonMedia: addonPanel.urls(), needsPrices: needsPrices(pricing) });
 });
 
 const savePricingHandler = (req, res) => {
   let updated;
   try {
-    // activeBranch and addonMedia only describe a GET answer; they are never stored.
-    const { activeBranch: _ignored, addonMedia: _media, ...body } = req.body || {};
+    // These three only describe a GET answer; they are never stored.
+    const { activeBranch: _ignored, addonMedia: _media, needsPrices: _needs, ...body } = req.body || {};
     updated = withCleanBranchPrices({ ...readPricing(), ...body }, { strict: true });
     updated.session = cleanStudioRates(updated.session, { strict: true });
     updated = keepBookingPrices(updated, readPricing());
@@ -3608,7 +3610,7 @@ app.put("/api/pricing", savePricingHandler);
 app.post("/api/pricing", savePricingHandler);
 
 app.post("/api/pricing/reset", (req, res) => {
-  const pricing = keepBookingPrices(DEFAULT_PRICING, readPricing());
+  const pricing = keepBookingPrices(keepPictures(DEFAULT_PRICING, readPricing()), readPricing());
   writePricing(pricing);
   res.json({ success: true, pricing });
 });
@@ -4509,7 +4511,7 @@ async function onboardingSignals() {
       licenseValid: Boolean(calculateLicenseStatus().isValid),
       defaultPin: Boolean(readSecurityRecord().isDefaultPin),
       brandingSaved: fs.existsSync(BRANDING_JSON),
-      pricingSaved: fs.existsSync(PRICING_JSON),
+      pricingSaved: fs.existsSync(PRICING_JSON) && !needsPrices(branchPricing()),
       printerReady,
       driveConnected: hasDriveCredentials(),
       // A kiosk moved over from a git checkout already has its theme; so does running from one.

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { markStarter, STARTER_TEMPLATES } from "./starter.js";
 
 /** Folder holding the app's code: server.js, backend/, scripts/, public/ defaults, dist/. */
 export const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,19 +27,25 @@ export const SEED_ENTRIES = [
   "public/img/branding",
 ];
 
+const isNewDataRoot = (dataRoot) => !fs.existsSync(path.join(dataRoot, "public/templates"))
+  && !(fs.existsSync(path.join(dataRoot, "data")) && fs.readdirSync(path.join(dataRoot, "data")).some((f) => f.endsWith(".json")));
+
 /**
  * Give a fresh data folder the default templates and kiosk theme. Never
  * overwrites: anything already in the data folder is the studio's own. No-op when the data
- * folder is the app folder.
+ * folder is the app folder. A brand-new folder gets the neutral templates of backend/starter.js; one that
+ * was in use and only misses its templates gets the ones it had.
  */
 export function seedDataRoot({ appDir = APP_DIR, dataRoot = DATA_ROOT, entries = SEED_ENTRIES } = {}) {
   if (path.resolve(appDir) === path.resolve(dataRoot)) return [];
+  const isNew = isNewDataRoot(dataRoot);
   fs.mkdirSync(path.join(dataRoot, "data"), { recursive: true });
   const copied = [];
   for (const entry of entries) {
     // A git checkout has public/; the desktop app only ships the build, where Vite put the same
     // files at the top of dist/.
-    const from = [path.join(appDir, entry), path.join(appDir, "dist", entry.replace(/^public\//, ""))].find((p) => fs.existsSync(p));
+    const sources = isNew && entry === "public/templates" ? [STARTER_TEMPLATES, entry] : [entry];
+    const from = sources.flatMap((s) => [path.join(appDir, s), path.join(appDir, "dist", s.replace(/^public\//, ""))]).find((p) => fs.existsSync(p));
     const to = path.join(dataRoot, entry);
     if (!from || fs.existsSync(to)) continue;
     fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -46,6 +53,7 @@ export function seedDataRoot({ appDir = APP_DIR, dataRoot = DATA_ROOT, entries =
     if (entry === "public/kiosk-theme.json") neutralizeSeedTheme(to);
     copied.push(entry);
   }
+  if (isNew) markStarter(dataRoot);
   return copied;
 }
 

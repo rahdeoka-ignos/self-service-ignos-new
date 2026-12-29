@@ -1,0 +1,453 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "id": "basic",
+      "name": "Polos",
+      "image": "/templates/polos-4-foto/preview.png"
+    },
+    {
+      "id": "warna",
+      "name": "Warna",
+      "image": "/templates/krem-3-foto/preview.png"
+    }
+  ],
+  "templates": {
+    "basic": [
+      {
+        "id": 1,
+        "name": "polos-1-foto",
+        "preview": "/templates/polos-1-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/polos-1-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 150,
+            "y": 150,
+            "width": 2100,
+            "height": 3000,
+            "rotation": 0,
+            "borderRadius": 0
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "name": "polos-2-foto",
+        "preview": "/templates/polos-2-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/polos-2-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 150,
+            "y": 150,
+            "width": 2100,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 2,
+            "x": 150,
+            "y": 1690,
+            "width": 2100,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "name": "polos-4-foto",
+        "preview": "/templates/polos-4-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/polos-4-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 150,
+            "y": 150,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 2,
+            "x": 1240,
+            "y": 150,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 3,
+            "x": 150,
+            "y": 1690,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 4,
+            "x": 1240,
+            "y": 1690,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "name": "polos-6-foto",
+        "preview": "/templates/polos-6-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/polos-6-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 150,
+            "y": 150,
+            "width": 1010,
+            "height": 950,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 2,
+            "x": 1240,
+            "y": 150,
+            "width": 1010,
+            "height": 950,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 3,
+            "x": 150,
+            "y": 1180,
+            "width": 1010,
+            "height": 950,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 4,
+            "x": 1240,
+            "y": 1180,
+            "width": 1010,
+            "height": 950,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 5,
+            "x": 150,
+            "y": 2210,
+            "width": 1010,
+            "height": 950,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 6,
+            "x": 1240,
+            "y": 2210,
+            "width": 1010,
+            "height": 950,
+            "rotation": 0,
+            "borderRadius": 0
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "strip-8-foto",
+        "preview": "/templates/strip-8-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/strip-8-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 90,
+            "y": 130,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 2,
+            "x": 1290,
+            "y": 130,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 3,
+            "x": 90,
+            "y": 950,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 4,
+            "x": 1290,
+            "y": 950,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 5,
+            "x": 90,
+            "y": 1770,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 6,
+            "x": 1290,
+            "y": 1770,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 7,
+            "x": 90,
+            "y": 2590,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 8,
+            "x": 1290,
+            "y": 2590,
+            "width": 1020,
+            "height": 760,
+            "rotation": 0,
+            "borderRadius": 0
+          }
+        ]
+      }
+    ],
+    "warna": [
+      {
+        "id": 6,
+        "name": "hitam-4-foto",
+        "preview": "/templates/hitam-4-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/hitam-4-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 150,
+            "y": 150,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 2,
+            "x": 1240,
+            "y": 150,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 3,
+            "x": 150,
+            "y": 1690,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          },
+          {
+            "slotNumber": 4,
+            "x": 1240,
+            "y": 1690,
+            "width": 1010,
+            "height": 1460,
+            "rotation": 0,
+            "borderRadius": 0
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "name": "krem-3-foto",
+        "preview": "/templates/krem-3-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/krem-3-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 200,
+            "y": 200,
+            "width": 2000,
+            "height": 960,
+            "rotation": 0,
+            "borderRadius": 60
+          },
+          {
+            "slotNumber": 2,
+            "x": 200,
+            "y": 1250,
+            "width": 2000,
+            "height": 960,
+            "rotation": 0,
+            "borderRadius": 60
+          },
+          {
+            "slotNumber": 3,
+            "x": 200,
+            "y": 2300,
+            "width": 2000,
+            "height": 960,
+            "rotation": 0,
+            "borderRadius": 60
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "name": "biru-4-foto",
+        "preview": "/templates/biru-4-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/biru-4-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 210,
+            "y": 430,
+            "width": 950,
+            "height": 1330,
+            "rotation": 0,
+            "borderRadius": 90
+          },
+          {
+            "slotNumber": 2,
+            "x": 1240,
+            "y": 430,
+            "width": 950,
+            "height": 1330,
+            "rotation": 0,
+            "borderRadius": 90
+          },
+          {
+            "slotNumber": 3,
+            "x": 210,
+            "y": 1840,
+            "width": 950,
+            "height": 1330,
+            "rotation": 0,
+            "borderRadius": 90
+          },
+          {
+            "slotNumber": 4,
+            "x": 1240,
+            "y": 1840,
+            "width": 950,
+            "height": 1330,
+            "rotation": 0,
+            "borderRadius": 90
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "name": "merah-muda-6-foto",
+        "preview": "/templates/merah-muda-6-foto/background.png",
+        "overlay": null,
+        "layout": "custom",
+        "previewTemplate": "/templates/merah-muda-6-foto/preview.png",
+        "slots": [
+          {
+            "slotNumber": 1,
+            "x": 180,
+            "y": 200,
+            "width": 980,
+            "height": 920,
+            "rotation": 0,
+            "borderRadius": 70
+          },
+          {
+            "slotNumber": 2,
+            "x": 1240,
+            "y": 200,
+            "width": 980,
+            "height": 920,
+            "rotation": 0,
+            "borderRadius": 70
+          },
+          {
+            "slotNumber": 3,
+            "x": 180,
+            "y": 1200,
+            "width": 980,
+            "height": 920,
+            "rotation": 0,
+            "borderRadius": 70
+          },
+          {
+            "slotNumber": 4,
+            "x": 1240,
+            "y": 1200,
+            "width": 980,
+            "height": 920,
+            "rotation": 0,
+            "borderRadius": 70
+          },
+          {
+            "slotNumber": 5,
+            "x": 180,
+            "y": 2200,
+            "width": 980,
+            "height": 920,
+            "rotation": 0,
+            "borderRadius": 70
+          },
+          {
+            "slotNumber": 6,
+            "x": 1240,
+            "y": 2200,
+            "width": 980,
+            "height": 920,
+            "rotation": 0,
+            "borderRadius": 70
+          }
+        ]
+      }
+    ]
+  }
+}

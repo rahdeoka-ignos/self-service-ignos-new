@@ -17,6 +17,8 @@ export interface VariantPricing {
   enabled: boolean;
   image?: string;
   orientation?: "portrait" | "landscape";
+  /** ID card with data: the picture printed behind it. Without it the first client's own (Printidcard.ts). */
+  background?: string;
 }
 
 /** A service of the booking web besides Photo Box and Photo Studio (backend/pricing.js cleanServices). */
@@ -73,6 +75,8 @@ export interface PricingConfig {
   activeBranch?: { id: string; name: string } | null;
   // Gambar add-on dari panel owner: nama file bawaan → alamat penggantinya. Hanya di GET /api/pricing.
   addonMedia?: Record<string, string>;
+  // Belum ada harga sesi sama sekali: layar customer ditutup dulu (PriceSetupGuard). Hanya di GET /api/pricing.
+  needsPrices?: boolean;
 }
 
 export type PricingItemList = "keychains" | "idCards" | "addons";

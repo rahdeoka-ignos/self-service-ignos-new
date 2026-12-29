@@ -14,6 +14,9 @@ interface PrintIdCardOptions {
   uiSlotH?: number;
   orientation?: "portrait" | "landscape";
   cardId?: string;
+  /** A neutral card design (pricing idCards[].background); the studio's name is written on its band. */
+  background?: string;
+  studioName?: string;
   fields?: {
     name: string;
     dob: string;
@@ -67,7 +70,7 @@ export async function generatePrintIdCard(
   // LANDSCAPE BLUE — foto di dalam kotak
   // ─────────────────────────────────────────
   if (cardId === "landscape-blue" || cardId === "landscape-red") {
-    const bgPath =
+    const bgPath = options.background ? options.background :
       cardId === "landscape-blue"
         ? "/addons/idcard/background-blue.jpg"
         : "/addons/idcard/background-red.jpg";
@@ -75,6 +78,13 @@ export async function generatePrintIdCard(
 
     const bg = await loadImage(bgPath);
     ctx.drawImage(bg, 0, 0, W, H);
+    if (options.background && options.studioName) {
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 44px Poppins, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(options.studioName, 60, 58, 880); // same place as CardStudioName (Idcardarrangement.tsx)
+    }
 
     // 2. Koordinat foto slot (dari Figma, relatif ke canvas 1004×626)
     // Input design: 1004×626, koordinat: x=80, y=155, w=285, h=378, r=40

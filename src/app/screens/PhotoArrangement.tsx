@@ -19,6 +19,7 @@ import { ArrangeTourIntro } from "../components/arrange-tour/ArrangeTourIntro";
 import { ARRANGE_TOUR_STEPS, ARRANGE_TOUR_DONE_KEY, galleryLocked, tourStepFor } from "../components/arrange-tour/arrangeTourSteps.js";
 import type { CustomSlotDef } from "../../types/template";
 import { useKioskTheme } from "../../context/KioskThemeContext";
+import { usePricing } from "../../context/PricingContext";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
 import { ChangeTemplateModal } from "../components/ChangeTemplateModal";
 import { refitSlots, slotCountOf, swapSlots, toArrangeTemplate } from "../../utils/arrangeSlots.js";
@@ -121,6 +122,7 @@ const createFlippedImage = (
 export function PhotoArrangement() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { pricing } = usePricing();
 
   let studioName = FALLBACK_STUDIO_NAME;
   let themeConfig: any = null;
@@ -329,7 +331,8 @@ export function PhotoArrangement() {
       };
 
       // Check theme flow toggles
-      if (themeConfig && themeConfig.enableAddonsStep === false) {
+      const nothingForSale = !pricing.addons?.some((a) => a.enabled !== false);
+      if (themeConfig && (themeConfig.enableAddonsStep === false || nothingForSale)) {
         if (themeConfig.enableStoryQuestion === false || themeConfig.freeEventMode) {
           // The WhatsApp step (Alur Softcopy) when it is on, else the receipt.
           void nextAfterSoftcopyChoice().then((next) => navigate(next, {
