@@ -29,6 +29,8 @@ export interface SessionRecord {
   /** Tambahan customer: the finished session (id, time) this one belongs to. */
   extraOf?: string;
   extraOfTime?: string;
+  /** Kiosk sessions: "photo-box", "photo-studio", or a service of the booking web. */
+  serviceId?: string;
   /** Layanan dari web booking (Polkadot, Pas Foto, …); kosong untuk Photo Box dan Photo Studio. */
   serviceName?: string;
   coupleMode: boolean;
@@ -49,6 +51,8 @@ export interface SessionRecord {
   /** Booking of the booking web, and the payment staff took for this session on the kiosk. */
   booking?: WebBooking | null;
   payment?: SessionPayment;
+  /** Only with a booking web: what is still to be paid here (backend/webBooking.js withBills). */
+  bill?: { state: "open" | "paid" | "web" | "free"; due: number; paid: number };
   driveFolderName?: string;
   driveWebViewLink?: string;
 }

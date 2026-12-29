@@ -10,7 +10,7 @@ export const TOUR_STEPS = [
   },
   { target: "/admin", title: "Dashboard", body: "Ringkasan hari ini: omset, jumlah sesi, kertas terpakai, dan daftar transaksi. Rekap shift bisa disalin ke WhatsApp atau dicetak di sini." },
   { target: "/admin/booths", title: "Status Booth", body: "Kondisi semua booth dalam satu layar: online atau tidak, kamera, sisa disk, dan antrean upload. Laporan otomatis ke owner juga diatur di sini." },
-  { target: "/admin/cashier", title: "Kasir & E-Receipt", body: "Catat pembayaran customer di kasir, lalu terbitkan struk digital dan kirim lewat WhatsApp." },
+  { target: "/admin/cashier", title: "Kasir & E-Receipt", body: "Terima pembayaran sesi hari ini, lalu kirim struk digitalnya lewat WhatsApp." },
   { target: "/admin/print-history", title: "Riwayat Cetak", body: "Semua cetakan beserta statusnya. Cetakan yang gagal bisa dicetak ulang dari sini." },
   { target: "/admin/reports", title: "Laporan & Ekspor", body: "Rekap penjualan per periode. Unduh data transaksi atau rekap harian untuk dibuka di Excel." },
   { target: "/admin/pricing", title: "Harga & Paket", body: "Atur harga sesi, paket, dan add-on. Harga di layar kiosk mengikuti pengaturan ini." },

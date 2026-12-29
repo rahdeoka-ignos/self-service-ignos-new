@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { useWebCashier, WebCashierNote } from "../components/WebCashierNote";
-import { SessionPayDialog } from "../components/SessionPayDialog";
+import { SessionPayments } from "../components/SessionPayments";
 import { billRequest, paidReceipt, PAY_LABELS } from "../../utils/sessionBill";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { AdminReceiptPreviewModal } from "../components/AdminReceiptPreviewModal";
@@ -59,12 +59,16 @@ interface CustomItem {
 
 export function AdminCashierPage() {
   usePageTitle("Kasir & E-Receipt Digital");
-  const webCashier = useWebCashier();
+  const webCashier = useWebCashier(60_000);
   const { pricing } = usePricing();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();
 
   const [activeTab, setActiveTab] = useState<"pos" | "history">("pos");
+  // With a booking web, staff only take the payments of today's sessions here. The form for sales by hand
+  // comes back while that web cannot be opened (`byHand`), without a photo session: goods and prints only.
+  const [byHand, setByHand] = useState(false);
+  const paymentsOnly = webCashier?.booking === true && !byHand;
 
   // Form States: Customer
   const [customerName, setCustomerName] = useState("");
@@ -113,20 +117,6 @@ export function AdminCashierPage() {
   const [historySessions, setHistorySessions] = useState<SessionRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historySearch, setHistorySearch] = useState("");
-  // Booking web: sessions of this computer paid here become its receipts (backend/webBooking.js).
-  const [paying, setPaying] = useState<SessionRecord | null>(null);
-  const refused = historySessions.filter((s) => s.payment?.status === "refused");
-  const settleRefused = async (s: SessionRecord, action: "retry" | "done") => {
-    try {
-      const { payment } = await billRequest(s.id, action, {});
-      if (payment?.status === "sent") notify.success("Nota Terkirim", `Nota ${payment.number} sudah ada di web.`);
-      else if (payment?.status === "refused") notify.error("Nota Masih Ditolak", payment.error || "");
-    } catch (err) {
-      notify.error("Nota Belum Terkirim", err instanceof Error ? err.message : String(err));
-    }
-    void fetchHistory();
-  };
-
   // Reusable Alert/Confirm Modal conforming to GEMINI.md
   const [modalConfig, setModalConfig] = useState<{
     isOpen: boolean;
@@ -147,19 +137,20 @@ export function AdminCashierPage() {
 
   // Calculate Base Session Price
   const basePrice = useMemo(() => {
+    if (byHand) return 0;
     if (packageType === "custom") return Number(customBasePrice) || 0;
     return rates.basePrice ?? 100000;
-  }, [packageType, customBasePrice, rates.basePrice]);
+  }, [byHand, packageType, customBasePrice, rates.basePrice]);
 
   const includedPeople = rates.includedPeople ?? 2;
   const extraPersonPrice = rates.extraPersonPrice ?? 15000;
-  const extraPeopleCount = Math.max(0, peopleCount - includedPeople);
+  const extraPeopleCount = byHand ? 0 : Math.max(0, peopleCount - includedPeople);
   const extraPeopleCost = extraPeopleCount * extraPersonPrice;
 
   // Calculate Add-on Costs
   const print4rCost = print4rCount * (pricing.prints.print4rPrice ?? 10000);
   const printA4Cost = printA4Count * (pricing.prints.printA4Price ?? 20000);
-  const softcopyCost = softcopyOption === "paid" ? pricing.session.softcopyCharge ?? 25000 : 0;
+  const softcopyCost = !byHand && softcopyOption === "paid" ? pricing.session.softcopyCharge ?? 25000 : 0;
 
   // Keychains Cost
   const keychainsBreakdown = useMemo(() => {
@@ -249,8 +240,7 @@ export function AdminCashierPage() {
   const fetchHistory = async () => {
     try {
       setLoadingHistory(true);
-      const today = new Date().toISOString().split("T")[0];
-      const res = await fetch(`${API}/api/sessions?date=${today}`);
+      const res = await fetch(`${API}/api/sessions`); // today
       if (res.ok) {
         const data: SessionsResponse = await res.json();
         setHistorySessions(data.sessions || []);
@@ -263,10 +253,16 @@ export function AdminCashierPage() {
   };
 
   useEffect(() => {
-    if (activeTab === "history") {
+    if (paymentsOnly || activeTab === "history") {
       fetchHistory();
     }
-  }, [activeTab]);
+  }, [activeTab, paymentsOnly]);
+  // New sessions show up by themselves while this page is open.
+  useEffect(() => {
+    if (!paymentsOnly) return;
+    const timer = window.setInterval(() => void fetchHistory(), 20_000);
+    return () => window.clearInterval(timer);
+  }, [paymentsOnly]);
 
   // Add Custom Item
   const handleAddCustomItem = () => {
@@ -342,7 +338,7 @@ export function AdminCashierPage() {
         ? `Sesi Foto Ramai-ramai (${peopleCount} Orang)`
         : "Sesi Foto Khusus");
 
-    items.push({
+    if (!byHand) items.push({
       name: packageName,
       qty: 1,
       unitPrice: basePrice,
@@ -378,7 +374,9 @@ export function AdminCashierPage() {
     }
 
     // Softcopy
-    if (softcopyOption === "paid") {
+    if (byHand) {
+      // No photo session, so no softcopy.
+    } else if (softcopyOption === "paid") {
       items.push({
         name: "Softcopy All Files (Google Drive)",
         qty: 1,
@@ -434,6 +432,11 @@ export function AdminCashierPage() {
       return;
     }
 
+    if (byHand && compileReceiptItems().length === 0) {
+      notify.warning("Belum Ada Barang", "Pilih barang atau cetakan yang dibeli dulu.");
+      return;
+    }
+
     if (paymentMethod === "cash" && cashReceivedNum < totalBill) {
       notify.warning("Nominal Uang Tunai Kurang", `Total tagihan adalah ${formatRupiah(totalBill)}, sedangkan uang diterima baru ${formatRupiah(cashReceivedNum)}. Kurang ${formatRupiah(cashShortage)}.`);
       return;
@@ -481,20 +484,19 @@ export function AdminCashierPage() {
         cashReceived: paymentMethod === "cash" ? cashReceivedNum : totalBill,
         cashChange: paymentMethod === "cash" ? cashChange : 0,
         discount: discountAmount,
-        packageName: packageType,
-        serviceId: service.id,
-        ...(pricing.services?.some((s) => s.id === service.id) ? { serviceName: service.name } : {}),
+        ...(byHand ? { addonsOnly: true } : { packageName: packageType, serviceId: service.id }),
+        ...(!byHand && pricing.services?.some((s) => s.id === service.id) ? { serviceName: service.name } : {}),
         items: receiptItems,
-        peopleCount,
-        coupleMode: packageType === "couple",
+        peopleCount: byHand ? 0 : peopleCount,
+        coupleMode: !byHand && packageType === "couple",
         joinedBonus: false,
-        makeStory: softcopyOption === "story_free",
-        softcopyType: pasfoto && softcopyOption === "none" ? "included" : softcopyOption,
+        makeStory: !byHand && softcopyOption === "story_free",
+        softcopyType: byHand ? "none" : pasfoto && softcopyOption === "none" ? "included" : softcopyOption,
         softcopyCharge: softcopyCost,
         prints: {
-          regular: (pasfoto ? pasfoto.sheets ?? 0 : includedPeople) + print4rCount,
+          regular: (byHand ? 0 : pasfoto ? pasfoto.sheets ?? 0 : includedPeople) + print4rCount,
           bonus: 0,
-          total: (pasfoto ? pasfoto.sheets ?? 0 : includedPeople) + print4rCount,
+          total: (byHand ? 0 : pasfoto ? pasfoto.sheets ?? 0 : includedPeople) + print4rCount,
         },
         a4Count: printA4Count,
         miscAddons,
@@ -635,6 +637,41 @@ export function AdminCashierPage() {
     );
   }, [historySessions, historySearch]);
 
+  const receiptWindow = (
+    <AdminReceiptPreviewModal
+      isOpen={previewModalOpen}
+      onClose={() => setPreviewModalOpen(false)}
+      onNewTransaction={paymentsOnly ? undefined : () => {
+        setPreviewModalOpen(false);
+        handleResetForm(true);
+      }}
+      receiptData={generatedReceiptData}
+      blobUrl={generatedBlobUrl}
+      onDownload={() => {
+        if (generatedDownloadFn) generatedDownloadFn();
+      }}
+    />
+  );
+
+  // Not known yet which of the two pages this studio has.
+  if (webCashier === undefined) return <AdminLayout>{null}</AdminLayout>;
+  if (paymentsOnly) {
+    return (
+      <AdminLayout>
+        <SessionPayments
+          sessions={historySessions}
+          loading={loadingHistory}
+          site={webCashier?.site ?? ""}
+          offline={webCashier?.offline === true}
+          onRefresh={fetchHistory}
+          onReceipt={handleRegenerateFromHistory}
+          onByHand={() => { handleResetForm(true); setActiveTab("pos"); setByHand(true); }}
+        />
+        {receiptWindow}
+      </AdminLayout>
+    );
+  }
+
   return (
     <AdminLayout>
       <div className="w-full px-5 pb-8 pt-3 lg:px-[34px] space-y-7">
@@ -648,12 +685,12 @@ export function AdminCashierPage() {
               Kasir & E-Receipt Digital
             </h1>
             <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.8] mt-1 max-w-2xl">
-              Catat transaksi sesi studio, sesuaikan paket & add-ons merchandise, hitung kembalian tunai atau QRIS, lalu terbitkan e-receipt digital dalam format PDF.
+              {byHand ? "Penjualan tanpa sesi foto" : "Catat transaksi sesi studio, sesuaikan paket & add-ons merchandise, hitung kembalian tunai atau QRIS, lalu terbitkan e-receipt digital dalam format PDF."}
             </p>
           </div>
 
           {/* Tab Navigation - Typography First (Rule 2) */}
-          <div className="flex items-center gap-6  border-transparent">
+          {!byHand && <div className="flex items-center gap-6  border-transparent">
             <button
               type="button"
               onClick={() => setActiveTab("pos")}
@@ -676,12 +713,17 @@ export function AdminCashierPage() {
             >
               Riwayat E-Receipt Hari Ini ({historySessions.length})
             </button>
-          </div>
+          </div>}
         </div>
 
-        <WebCashierNote webCashier={webCashier}>{webCashier?.booking
-          ? "Sesi foto di komputer ini dibayar dari tab Riwayat, notanya masuk ke web sendiri. Penjualan tanpa sesi foto dicatat di Kasir web."
-          : "Pembayaran studio ini dicatat di Kasir web. Pakai kasir ini hanya kalau web tidak bisa dibuka, dan jangan buat nota yang sama di dua tempat."}</WebCashierNote>
+        {byHand ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p role="note" className="text-[13px] leading-[1.7] text-[var(--admin-secondary,#c3c7ca)]">Dipakai selama Kasir web tidak bisa dibuka. Jangan dicatat lagi di sana.</p>
+            <button type="button" onClick={() => setByHand(false)} className="shrink-0 cursor-pointer rounded-lg border border-[var(--admin-border-interactive,#34373b)] px-3.5 py-2 text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Kembali ke pembayaran sesi</button>
+          </div>
+        ) : (
+          <WebCashierNote webCashier={webCashier}>Pembayaran studio ini dicatat di Kasir web. Pakai kasir ini hanya kalau web tidak bisa dibuka, dan jangan buat nota yang sama di dua tempat.</WebCashierNote>
+        )}
 
         {/* ── 2. TAB: TRANSAKSI BARU (POS WORKSPACE) ── */}
         {activeTab === "pos" && (
@@ -744,7 +786,7 @@ export function AdminCashierPage() {
               </div>
 
               {/* CARD 2: PAKET SESI FOTO & KUOTA ORANG */}
-              <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 space-y-5">
+              {!byHand && <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 space-y-5">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)]">
                     2. Paket Sesi Foto
@@ -929,16 +971,16 @@ export function AdminCashierPage() {
                     </span>
                   </div>
                 )}
-              </div>
+              </div>}
 
               {/* CARD 3: ADD-ONS & CETAK FOTO */}
               <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 space-y-6">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)]">
-                    3. Cetak Foto & Softcopy
+                    {byHand ? "2. Cetak Foto" : "3. Cetak Foto & Softcopy"}
                   </h3>
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">
-                    Opsi cetak lembar foto fisik dan hak unduh softcopy Google Drive.
+                    {byHand ? "Lembar foto yang dibeli." : "Opsi cetak lembar foto fisik dan hak unduh softcopy Google Drive."}
                   </p>
                 </div>
 
@@ -1010,7 +1052,7 @@ export function AdminCashierPage() {
                 </div>
 
                 {/* Softcopy Options Segmented */}
-                <div className="space-y-2 pt-2">
+                {!byHand && <div className="space-y-2 pt-2">
                   <label className="block text-[12px] font-medium text-[var(--admin-secondary,#c3c7ca)]">
                     Ketentuan Softcopy Semua File
                   </label>
@@ -1079,14 +1121,14 @@ export function AdminCashierPage() {
                     </button>
                   </div>
                   )}
-                </div>
+                </div>}
               </div>
 
               {/* CARD 4: MERCHANDISE & ADD-ONS (KEYCHAINS & ID CARDS) */}
               <div className="bg-[var(--admin-card,#1c1f20)] border border-[var(--admin-border,#2a2d2f)] rounded-2xl p-6 space-y-5">
                 <div>
                   <h3 className="text-[16px] font-semibold text-[var(--admin-text,#f4f4f5)]">
-                    4. Merchandise Studio
+                    {byHand ? 3 : 4}. Merchandise Studio
                   </h3>
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">
                     Gantungan kunci foto, ID Card custom, serta souvenir studio.
@@ -1288,12 +1330,12 @@ export function AdminCashierPage() {
 
                 {/* Breakdown List */}
                 <div className="space-y-2.5 text-[12.5px]">
-                  <div className="flex justify-between">
+                  {!byHand && <div className="flex justify-between">
                     <span className="text-[var(--admin-secondary,#c3c7ca)]">
                       Sesi Dasar ({includedPeople} orang)
                     </span>
                     <span className="font-mono text-[var(--admin-text,#f4f4f5)]">{formatRupiah(basePrice)}</span>
-                  </div>
+                  </div>}
 
                   {extraPeopleCost > 0 && (
                     <div className="flex justify-between">
@@ -1549,19 +1591,6 @@ export function AdminCashierPage() {
               </div>
             </div>
 
-            {refused.map((s) => (
-              <div key={s.id} role="alert" className="mx-5 mb-3 flex flex-col gap-3 rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-raised,#292b2f)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 text-[13px]">
-                  <p className="font-medium text-[var(--admin-text,#f4f4f5)]">Nota belum masuk web · {s.customerName} · {s.time} · {formatRupiah(s.payment!.amount)}</p>
-                  <p className="mt-0.5 text-[12px] text-[var(--admin-secondary,#c3c7ca)]">{s.payment!.error}</p>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <button type="button" onClick={() => void settleRefused(s, "retry")} className="rounded-lg border border-[var(--admin-border-interactive,#34373b)] px-3 py-1.5 text-[12px] font-medium text-[var(--admin-text,#f4f4f5)] cursor-pointer">Kirim lagi</button>
-                  <button type="button" onClick={() => void settleRefused(s, "done")} className="rounded-lg border border-[var(--admin-border-interactive,#34373b)] px-3 py-1.5 text-[12px] font-medium text-[var(--admin-text,#f4f4f5)] cursor-pointer">Sudah dibuat di web</button>
-                </div>
-              </div>
-            ))}
-
             {/* Table */}
             {filteredHistory.length === 0 ? (
               <div className="py-16 text-center space-y-1">
@@ -1588,7 +1617,7 @@ export function AdminCashierPage() {
                       <tr key={s.id} className="hover:bg-[var(--admin-raised,#292b2f)] transition-colors">
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span className="font-mono font-medium text-[var(--admin-text,#f4f4f5)] text-[12px] block">
-                            {s.payment?.number || s.invoiceNumber || (webCashier?.booking && s.source === "kiosk" ? "Belum ada nota" : s.id)}
+                            {s.payment?.number || s.invoiceNumber || s.id}
                           </span>
                           <span className="text-[12px] text-[var(--admin-muted,#92989d)] font-mono block">
                             {s.time} WIB
@@ -1621,10 +1650,8 @@ export function AdminCashierPage() {
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span className="px-2 py-0.5 rounded bg-[var(--admin-raised,#292b2f)] text-[var(--admin-secondary,#c3c7ca)] text-[12px] font-medium">
                             {s.payment ? (s.payment.method ? PAY_LABELS[s.payment.method] : "Lunas saat booking")
-                              : webCashier?.booking && s.source === "kiosk" ? "Belum dibayar"
                               : s.paymentMethod ? s.paymentMethod.toUpperCase() : "TUNAI"}
                           </span>
-                          {s.payment?.status === "pending" && <span className="mt-1 block text-[12px] text-[var(--admin-muted,#92989d)]">Menunggu internet</span>}
                         </td>
 
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -1634,15 +1661,6 @@ export function AdminCashierPage() {
                         </td>
 
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                          {webCashier?.booking && s.source === "kiosk" && !s.payment && s.totalPrice > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => setPaying(s)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--admin-text,#f4f4f5)] text-[var(--admin-canvas,#111114)] text-[11.5px] font-medium rounded-lg cursor-pointer"
-                          >
-                            Terima pembayaran
-                          </button>
-                          ) : (
                           <button
                             type="button"
                             onClick={() => handleRegenerateFromHistory(s)}
@@ -1651,7 +1669,6 @@ export function AdminCashierPage() {
                             <Receipt size={12} />
                             <span>Buka E-Receipt</span>
                           </button>
-                          )}
                         </td>
                       </tr>
                     ))}
@@ -1664,30 +1681,7 @@ export function AdminCashierPage() {
       </div>
 
       {/* ── 4. E-RECEIPT DIGITAL PREVIEW MODAL ── */}
-      <AdminReceiptPreviewModal
-        isOpen={previewModalOpen}
-        onClose={() => setPreviewModalOpen(false)}
-        onNewTransaction={() => {
-          setPreviewModalOpen(false);
-          handleResetForm(true);
-        }}
-        receiptData={generatedReceiptData}
-        blobUrl={generatedBlobUrl}
-        onDownload={() => {
-          if (generatedDownloadFn) generatedDownloadFn();
-        }}
-      />
-
-      {paying && (
-        <SessionPayDialog
-          sessionId={paying.id}
-          customerName={paying.customerName === "Customer" ? "" : paying.customerName}
-          customerPhone={paying.customerPhone}
-          askPin={false}
-          onClose={() => { setPaying(null); void fetchHistory(); }}
-          onChange={() => {}}
-        />
-      )}
+      {receiptWindow}
 
       {/* ── 5. REUSABLE CONFIRM/ALERT MODAL (Rule 5) ── */}
       <AdminConfirmModal

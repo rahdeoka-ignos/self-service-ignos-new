@@ -221,7 +221,7 @@ test("Kasir with a staff PIN lists today's transactions only, whatever the query
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const sessions = [{ id: "a", date: today }, { id: "b", date: "2020-01-01" }];
-  const ctx = { STAFF, Date, Array, Set, readSessions: () => sessions, summarizeSessions: (list) => ({ count: list.length }), app: { get: (_p, h) => { handler = h; } } };
+  const ctx = { STAFF, Date, Array, Set, readSessions: () => sessions, summarizeSessions: (list) => ({ count: list.length }), webBooking: { connected: () => false }, app: { get: (_p, h) => { handler = h; } } };
   vm.runInNewContext(source.slice(source.indexOf('app.get("/api/sessions"'), source.indexOf("// ── Period reports")), ctx);
   const run = (adminRole, query) => { const res = response(); handler({ adminRole, query }, res); return res.body; };
 
