@@ -17,7 +17,7 @@ const sha256 = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 const extOf = (name) => path.extname(name).toLowerCase();
 
 /** Local copies of the owner's files: <dir>/<id>-<hash>.<ext>, so a replaced file never mixes with the old one. */
-export function createExtrasCache({ dir, log = console }) {
+export function createExtrasCache({ dir, log = console, label = (file) => `[GDrive] File tambahan "${file.name}"` }) {
   const nameFor = (file) => `${file.id}-${file.sha256.slice(0, 16)}${extOf(file.name)}`;
   const pathFor = (file) => path.join(dir, nameFor(file));
   const warned = new Map(); // file id → last problem, so a lasting one is logged once
@@ -55,9 +55,9 @@ export function createExtrasCache({ dir, log = console }) {
         fs.writeFileSync(tmp, buf);
         fs.renameSync(tmp, pathFor(file));
         warned.delete(file.id);
-        log.log(`[GDrive] File tambahan "${file.name}" diunduh dari panel.`);
+        log.log(`${label(file)} diunduh dari panel.`);
       } catch (err) {
-        if (warned.get(file.id) !== err.message) log.warn(`[GDrive] File tambahan "${file.name}" belum bisa diunduh: ${err.message}`);
+        if (warned.get(file.id) !== err.message) log.warn(`${label(file)} belum bisa diunduh: ${err.message}`);
         warned.set(file.id, err.message);
       }
     }

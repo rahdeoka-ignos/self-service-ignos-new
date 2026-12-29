@@ -71,6 +71,8 @@ export interface PricingConfig {
   services?: ServicePricing[];
   // Cabang komputer ini, untuk harga dari GET /api/pricing (null = belum diatur → harga dasar).
   activeBranch?: { id: string; name: string } | null;
+  // Gambar add-on dari panel owner: nama file bawaan → alamat penggantinya. Hanya di GET /api/pricing.
+  addonMedia?: Record<string, string>;
 }
 
 export type PricingItemList = "keychains" | "idCards" | "addons";

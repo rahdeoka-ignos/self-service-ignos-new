@@ -5,7 +5,7 @@ import { BrutalistCard } from "../../components/BrutalistCard";
 import { BrutalistButton } from "../../components/BrutalistButton";
 import { Navigation } from "../../components/Navigation";
 import { ShoppingBag } from "lucide-react";
-import { usePricing } from "../../../context/PricingContext";
+import { addonImage, usePricing } from "../../../context/PricingContext";
 import { DEFAULT_PRICING } from "../../../types/pricing";
 
 export type KeychainOrder = {
@@ -25,7 +25,7 @@ export function KeychainOptions() {
     pricing?.keychains && pricing.keychains.length > 0
       ? pricing.keychains
       : DEFAULT_PRICING.keychains
-  ).filter((k) => k.enabled !== false);
+  ).filter((k) => k.enabled !== false).map((k) => ({ ...k, image: addonImage(pricing, k.image) }));
 
   const [quantities, setQuantities] = useState<{ [id: string]: number }>({});
 
