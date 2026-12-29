@@ -60,7 +60,7 @@ import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./back
 import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
 import { createAddonPanel } from "./backend/addonPanel.js";
 import { createTemplateFiles, createTemplateSync } from "./backend/templateSync.js";
-import { isStarter, starterPricing, keepPictures, needsPrices } from "./backend/starter.js";
+import { isStarter, starterPricing, resetFor, needsPrices } from "./backend/starter.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
@@ -3573,13 +3573,12 @@ const DEFAULT_PRICING = {
 };
 
 function readPricing() {
-  if (!fs.existsSync(PRICING_JSON)) {
-    return isStarter(DATA_ROOT) ? starterPricing(DEFAULT_PRICING) : DEFAULT_PRICING;
-  }
+  const start = isStarter(DATA_ROOT) ? starterPricing(DEFAULT_PRICING) : DEFAULT_PRICING;
+  if (!fs.existsSync(PRICING_JSON)) return start;
   try {
-    return { ...DEFAULT_PRICING, ...JSON.parse(fs.readFileSync(PRICING_JSON, "utf-8")) };
+    return { ...start, ...JSON.parse(fs.readFileSync(PRICING_JSON, "utf-8")) };
   } catch {
-    return DEFAULT_PRICING;
+    return start;
   }
 }
 
@@ -3629,7 +3628,7 @@ app.put("/api/pricing", savePricingHandler);
 app.post("/api/pricing", savePricingHandler);
 
 app.post("/api/pricing/reset", (req, res) => {
-  const pricing = keepBookingPrices(keepPictures(DEFAULT_PRICING, readPricing()), readPricing());
+  const pricing = keepBookingPrices(resetFor(DEFAULT_PRICING, readPricing()), readPricing());
   writePricing(pricing);
   res.json({ success: true, pricing });
 });

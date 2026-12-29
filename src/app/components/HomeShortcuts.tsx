@@ -26,7 +26,7 @@ export function HomeShortcuts({ pasFoto, onPickService }: {
   const addons = pricing?.addons && pricing.addons.length > 0 ? pricing.addons : DEFAULT_PRICING.addons;
   const show = homeShortcuts(theme, addons, pricing.services);
   const choices: HomeChoice[] = [
-    ...(show.addons ? [{ id: "add-ons", name: "Add-ons", detail: "Gantungan kunci, bingkai, dan tambahan lain tanpa sesi foto." }] : []),
+    ...(show.addons ? [{ id: "add-ons", name: "Add-ons", detail: "Cetak tambahan, bingkai, dan lainnya tanpa sesi foto." }] : []),
     ...pasFoto.map((s) => ({
       id: s.id, name: s.name, detail: s.sheets ? "Cetak pas foto dan terima softcopy-nya." : "Pilih ukuran dan foto, lalu terima softcopy-nya.",
       price: theme.freeEventMode ? undefined : formatPrice(s.basePrice),

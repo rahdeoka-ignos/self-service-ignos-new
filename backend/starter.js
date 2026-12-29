@@ -14,32 +14,37 @@ export const STARTER_TEMPLATES = "public/starter/templates";
 
 const PICTURES = {
   addons: {
-    "4r-print": "cetak-4r", "10r-print": "cetak-a4", keychain: "gantungan-kunci", "id-card": "id-card", "bingkai-4r": "bingkai-4r", "bingkai-a4": "bingkai-a4",
+    "4r-print": "cetak-4r", "10r-print": "cetak-a4", "bingkai-4r": "bingkai-4r", "bingkai-a4": "bingkai-a4",
     "flower-hotwheels": "flower-hotwheels", "cetak-bingkai3d-10r": "bingkai-3d", "boneka-tabung": "boneka-tabung", "puzzle-foto": "puzzle-foto",
     "photo-calender": "photo-calender", "cermin-foto-3d": "cermin-foto-3d",
   },
-  keychains: { "kotak-plastik": "kunci-kotak-plastik", "kotak-metal": "kunci-kotak-metal", "oval-metal": "kunci-oval-metal", "love-metal": "kunci-love-metal" },
-  idCards: { "portrait-full": "kartu-portrait", "landscape-full": "kartu-landscape", "landscape-blue": "kartu-biru", "landscape-red": "kartu-merah" },
 };
-/** Printed behind the photo and the customer's data; the kiosk writes the studio's name on it (Printidcard.ts). */
-const CARD_BACKGROUNDS = { "landscape-blue": "/addons/idcard/polos-biru.jpg", "landscape-red": "/addons/idcard/polos-merah.jpg" };
+/** The first client's own products (its own idea, not part of Pocip): card → list of variants. A studio has them only
+ * when its price list names them; a new one starts without, and nothing offers to add them. */
+const CLIENT_ONLY = { keychain: "keychains", "id-card": "idCards" };
 
-/** The usual price list with neutral pictures, every amount 0 and nothing for sale yet. */
+/** The usual price list with neutral pictures, every amount 0 and nothing for sale yet; without the first client's own products. */
 export function starterPricing(defaults) {
   const zero = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "includedPeople" ? v : 0]));
-  const list = (key) => defaults[key].map((item) => ({
-    ...item, price: 0, enabled: false, image: `/addons/awal-${PICTURES[key][item.id]}.jpg`,
-    ...(key === "idCards" && CARD_BACKGROUNDS[item.id] ? { background: CARD_BACKGROUNDS[item.id] } : {}),
-  }));
-  return { ...defaults, session: zero(defaults.session), prints: zero(defaults.prints), addons: list("addons"), keychains: list("keychains"), idCards: list("idCards") };
+  const addons = defaults.addons.filter((item) => !CLIENT_ONLY[item.id])
+    .map((item) => ({ ...item, price: 0, enabled: false, image: `/addons/awal-${PICTURES.addons[item.id]}.jpg` }));
+  return { ...defaults, session: zero(defaults.session), prints: zero(defaults.prints), addons, keychains: [], idCards: [] };
 }
 
-/** `defaults` with the pictures `current` already shows: resetting the prices never changes what customers see. */
-export function keepPictures(defaults, current) {
+/**
+ * `defaults` for a studio that has `current`: with the pictures it already shows, and without the first client's own
+ * products when `current` has none. Resetting the prices never changes what customers see.
+ */
+export function resetFor(defaults, current) {
   const out = { ...defaults };
-  for (const key of Object.keys(PICTURES)) {
+  for (const [card, list] of Object.entries(CLIENT_ONLY)) {
+    if (!Array.isArray(current?.[list]) || current[list].length > 0) continue;
+    out[list] = [];
+    out.addons = out.addons.filter((item) => item.id !== card);
+  }
+  for (const key of ["addons", "keychains", "idCards"]) {
     const now = new Map((Array.isArray(current?.[key]) ? current[key] : []).map((i) => [i?.id, i]));
-    out[key] = defaults[key].map((item) => {
+    out[key] = out[key].map((item) => {
       const { image, background } = now.get(item.id) || {};
       return { ...item, ...(image ? { image } : {}), ...(background ? { background } : {}) };
     });

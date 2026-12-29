@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { applyBranchPrices, normalizeBranchSold, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates, keepBookingPrices } from "../backend/pricing.js";
 import { mergeSettings, hashOf } from "../backend/configSync.js";
-import { needsPrices, keepPictures, starterPricing } from "../backend/starter.js";
+import { needsPrices, resetFor, starterPricing } from "../backend/starter.js";
 
 const base = () => ({
   currency: "IDR",
@@ -103,7 +103,7 @@ function loadPricingRoutes({ stored, branch }) {
     readPricing: () => structuredClone(file),
     writePricing: (d) => { file = structuredClone(d); },
     activeBranch: () => branch,
-    needsPrices, keepPictures, isStarter: () => false, DATA_ROOT: "", starterPricing,
+    needsPrices, resetFor, isStarter: () => false, DATA_ROOT: "", starterPricing,
     addonPanel: { urls: () => ({ "cetak4r.mp4": "/addons/panel/a.jpg" }) },
     applyBranchPrices, withCleanBranchPrices, cleanStudioRates, keepBookingPrices,
   };

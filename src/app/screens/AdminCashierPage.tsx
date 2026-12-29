@@ -1136,7 +1136,7 @@ export function AdminCashierPage() {
                     {byHand ? 3 : 4}. Merchandise Studio
                   </h3>
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] mt-0.5">
-                    Gantungan kunci foto, ID Card custom, serta souvenir studio.
+                    Tambahan dan souvenir yang dijual studio.
                   </p>
                 </div>
 

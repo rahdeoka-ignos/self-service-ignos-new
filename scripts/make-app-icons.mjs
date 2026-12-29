@@ -1,4 +1,4 @@
-// App icons for the installers, made from the Pocip logo (icons/pocip-logo.png, square, orange).
+// App icons for the installers, made from the Pocip logo (icons/pocip-logo.png, square, blue on cream).
 //   node scripts/make-app-icons.mjs
 // macOS: 1024 px, rounded square inside the standard transparent margin (like other Mac apps).
 // Windows: 512 px rounded tile without margin; electron-builder turns it into the .ico.

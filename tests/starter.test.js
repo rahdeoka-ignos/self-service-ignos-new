@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { seedDataRoot } from "../backend/paths.js";
-import { isStarter, keepPictures, needsPrices, starterPricing, STARTER_FILE } from "../backend/starter.js";
+import { isStarter, needsPrices, resetFor, starterPricing, STARTER_FILE } from "../backend/starter.js";
 import { addonMediaSlot } from "../backend/addonMedia.js";
 import { toArrangeTemplate, slotCountOf } from "../src/utils/arrangeSlots.js";
 
@@ -60,15 +60,15 @@ test("the starting price list costs nothing, sells no add-on and shows pictures 
   const p = starterPricing(DEFAULTS);
   assert.deepEqual([p.session.basePrice, p.session.extraPersonPrice, p.session.softcopyCharge, p.session.includedPeople, p.prints.print4rPrice], [0, 0, 0, 2, 0]);
   const items = [...p.addons, ...p.keychains, ...p.idCards];
-  assert.equal(items.length, 20);
+  assert.equal(items.length, 10);
   for (const i of items) {
     assert.deepEqual([i.price, i.enabled], [0, false]);
     assert.ok(addonMediaSlot(i.image), i.image); // replaceable in the owner panel
     assert.ok(fs.existsSync(path.join(ROOT, "public", i.image)), i.image);
   }
-  const printed = p.idCards.filter((c) => c.background);
-  assert.deepEqual(printed.map((c) => c.id), ["landscape-blue", "landscape-red"]);
-  for (const c of printed) assert.ok(fs.existsSync(path.join(ROOT, "public", c.background)));
+  // The first client's own products are not part of Pocip.
+  assert.deepEqual([p.keychains, p.idCards], [[], []]);
+  assert.doesNotMatch(JSON.stringify(p), /keychain-|gantungan|id.?card"/i);
   assert.equal(DEFAULTS.session.basePrice, 50000); // untouched
 });
 
@@ -80,13 +80,16 @@ test("prices are missing until one session type costs something", () => {
   assert.equal(needsPrices({ session: { basePrice: 0 }, services: [{ basePrice: 60000 }] }), false);
 });
 
-test("resetting the prices keeps each studio's own pictures", () => {
-  const renter = keepPictures(DEFAULTS, starterPricing(DEFAULTS));
+test("resetting the prices keeps each studio's own pictures and products", () => {
+  const renter = resetFor(DEFAULTS, starterPricing(DEFAULTS));
   assert.equal(renter.addons[0].image, "/addons/awal-cetak-4r.jpg");
   assert.equal(renter.addons[0].price, 10000);
-  assert.equal(renter.idCards[2].background, "/addons/idcard/polos-biru.jpg");
-  assert.deepEqual(keepPictures(DEFAULTS, DEFAULTS), DEFAULTS);
-  assert.deepEqual(keepPictures(DEFAULTS, {}), DEFAULTS);
+  assert.deepEqual([renter.addons.length, renter.keychains, renter.idCards], [10, [], []]);
+  const own = resetFor(DEFAULTS, { ...starterPricing(DEFAULTS), keychains: DEFAULTS.keychains.slice(0, 1) }); // a studio that sells them
+  assert.equal(own.keychains.length, 4);
+  assert.deepEqual(own.addons.filter((i) => ["keychain", "id-card"].includes(i.id)).map((i) => i.id), ["keychain"]);
+  assert.deepEqual(resetFor(DEFAULTS, DEFAULTS), DEFAULTS);
+  assert.deepEqual(resetFor(DEFAULTS, {}), DEFAULTS);
 });
 
 test("importing an old kiosk after starting as new brings its templates and prices", async (t) => {
