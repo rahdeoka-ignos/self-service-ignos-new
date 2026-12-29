@@ -27,7 +27,7 @@ import { readOwnerNotifyConfig, writeOwnerNotifyConfig, buildOwnerNotifyConfig, 
 import { verifyLicenseKey as verifyLicenseKeyWith, chooseNewerLicense, installedLicenseExp } from "./backend/license.js";
 import { LICENSE_PUBLIC_KEY } from "./backend/licensePublicKey.js";
 import {
-  readBranches, writeBranches, createBranch, updateBranch, deleteBranch,
+  readBranches, writeBranches, createBranch, updateBranch, deleteBranch, restoreMissingBranches,
   readActiveBranchId, writeActiveBranch, resolveActiveBranch, applyBranchToBranding, normalizeReviewUrl,
 } from "./backend/branch.js";
 import { cancelHubJobs, clearHubQueues, readHubConfig, tokenMatches, forwardPrintJob, fetchHubStatus, hubUnreachableStatus, HUB_TOKEN_HEADER, buildHubConfigFromForm, parseHubConfig, lanAddresses, sendHeartbeat, fetchHubBooths } from "./backend/printHub.js";
@@ -155,11 +155,11 @@ let configSync = null;
 // Changes when settings arrive from the server; the customer screen reloads on Home when it does.
 let settingsStamp = Date.now();
 const PRINT_HUB_JOBS_DIR = path.join(DATA_ROOT, "storage/print-hub");
-// Branches (cabang): the shared list (tracked, like pricing.json) and the
+// Branches (cabang): the shared list (empty until the studio adds one) and the
 // branch of THIS computer (git-ignored, like print-hub.json).
 const BRANCHES_JSON = path.join(DATA_ROOT, "data/branches.json");
 const BRANCH_JSON = path.join(DATA_ROOT, "data/branch.json");
-const activeBranch = () => resolveActiveBranch(BRANCH_JSON, BRANCHES_JSON, readBranding());
+const activeBranch = () => resolveActiveBranch(BRANCH_JSON, BRANCHES_JSON);
 // Print history of this computer (git-ignored), used by Admin → Riwayat Cetak to reprint.
 const printLog = createPrintLog({ file: path.join(DATA_ROOT, "data/print-log.json") });
 function recordPrint(entry) {
@@ -457,7 +457,7 @@ app.get("/api/latest-session-drive", (req, res) => {
 
 // ── Branches (cabang) — admin only ────────────────────────────────────────
 function branchesState() {
-  const data = readBranches(BRANCHES_JSON, readBranding());
+  const data = readBranches(BRANCHES_JSON);
   return { data, activeBranchId: readActiveBranchId(BRANCH_JSON, data.branches) };
 }
 
@@ -4576,6 +4576,14 @@ if (fs.existsSync(path.join(DIST_DIR, "index.html"))) {
   app.get(/^\/(?!api\/|photos\/|thumbs\/|templates\/|img\/branding\/|addons\/).*/, (req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
 }
 
+// Before anything reads or syncs the list: computers from before 1.0.34 may have it only built in.
+try {
+  const restored = restoreMissingBranches({ branchesFile: BRANCHES_JSON, activeFile: BRANCH_JSON, syncStateFile: CONFIG_SYNC_JSON, branding: readBranding() });
+  if (restored) console.log(`[Cabang] Daftar cabang lama disimpan: ${restored.branches.map((b) => b.name).join(", ") || "(kosong)"}`);
+} catch (err) {
+  console.error("[Cabang] Daftar cabang lama gagal disimpan:", err.message);
+}
+
 app.listen(SERVER_PORT, () => {
   console.log(`Photo API running on http://localhost:${SERVER_PORT}`);
   startFileWatcher();
@@ -4631,7 +4639,7 @@ app.listen(SERVER_PORT, () => {
         mtime: () => fileTime(KIOSK_THEME_JSON),
       },
       branches: {
-        read: () => readBranches(BRANCHES_JSON, readBranding()),
+        read: () => readBranches(BRANCHES_JSON),
         write: (data) => {
           if (!Array.isArray(data?.branches)) throw new Error("Daftar cabang dari server tidak valid.");
           writeBranches(BRANCHES_JSON, data);

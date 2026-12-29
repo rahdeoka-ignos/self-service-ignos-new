@@ -1,7 +1,8 @@
-// Studio branches (cabang), e.g. Abiansemal (Windows PC) and Tabanan (the Macs).
+// Studio branches (cabang). A new installation has none; the studio adds its own in Admin → Cabang
+// or in the owner panel.
 //
 // data/branches.json  — the shared list with per-branch address, phone, Instagram
-//                       (studio-wide data, tracked in git like pricing.json)
+//                       (studio-wide data, synced by backend/configSync.js)
 // data/branch.json    — which branch THIS computer belongs to: { "branchId": "tabanan" }
 //                       (per machine, git-ignored)
 //
@@ -10,6 +11,7 @@
 import fs from "fs";
 import { writeJsonAtomic } from "./safety.js";
 
+/** Spelling kept for the first client's Drive folders; the panel's normalizeBranchInput has the same rule. Never offered in a list. */
 export const BRANCH_SUGGESTIONS = ["Abiansemal", "Tabanan"];
 
 const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -71,8 +73,11 @@ export function normalizeBranchInput(body = {}) {
   return { name, addressLine1, addressLine2, phone, instagram, ...review };
 }
 
-/** First-run list: Abiansemal takes the address already in branding, Tabanan starts empty. */
-export function seedBranches(branding = {}) {
+/**
+ * The list every computer without data/branches.json had until 1.0.33, never written to disk: only
+ * restoreMissingBranches still needs it.
+ */
+export function legacyBranches(branding = {}) {
   const receipt = branding.receipt || {};
   return {
     version: 1,
@@ -83,14 +88,35 @@ export function seedBranches(branding = {}) {
   };
 }
 
-export function readBranches(file, branding) {
-  if (!fs.existsSync(file)) return seedBranches(branding);
+/** The studio's branches; an empty list when none were added yet. */
+export function readBranches(file) {
+  if (!fs.existsSync(file)) return { version: 1, branches: [] };
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
   return { version: 1, branches: Array.isArray(data.branches) ? data.branches : [] };
 }
 
 export function writeBranches(file, data) {
   writeJsonAtomic(file, { version: 1, branches: data.branches });
+}
+
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+
+/**
+ * A computer set up before 1.0.34 may use the built-in list without having data/branches.json: choosing
+ * its branch only wrote branch.json, and a synced list was only written when the server's differed. Called at
+ * start, this writes that list down, so the computer keeps its branch and the sync does not take the
+ * missing file for "all branches deleted". Returns the written list, or null (list exists, or a new installation).
+ */
+export function restoreMissingBranches({ branchesFile, activeFile, syncStateFile, branding }) {
+  if (fs.existsSync(branchesFile)) return null;
+  const legacy = legacyBranches(branding);
+  const synced = readJson(syncStateFile)?.docs?.branches;
+  const usesLegacy = Boolean(readActiveBranchId(activeFile, legacy.branches));
+  if (!synced && !usesLegacy) return null;
+  const data = Array.isArray(synced?.base?.branches) ? synced.base : legacy;
+  writeBranches(branchesFile, data);
+  fs.utimesSync(branchesFile, 0, 0); // not an edit: a change made elsewhere still wins (configSync decide)
+  return data;
 }
 
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -141,9 +167,9 @@ export function writeActiveBranch(file, branchId, branches) {
 }
 
 /** The branch object of this computer, or null. Never throws: a broken file just means "not set". */
-export function resolveActiveBranch(activeFile, branchesFile, branding) {
+export function resolveActiveBranch(activeFile, branchesFile) {
   try {
-    const { branches } = readBranches(branchesFile, branding);
+    const { branches } = readBranches(branchesFile);
     const id = readActiveBranchId(activeFile, branches);
     return branches.find((b) => b.id === id) || null;
   } catch {

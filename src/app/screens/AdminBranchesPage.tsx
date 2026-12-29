@@ -32,6 +32,7 @@ export function AdminBranchesPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ mode: "create" | "edit"; id?: string } | null>(null);
   const [form, setForm] = useState<Form>(emptyForm());
@@ -51,6 +52,7 @@ export function AdminBranchesPage() {
       setBranches(body.branches);
       setActiveId(body.activeBranchId);
       setSelectedId(body.activeBranchId);
+      setLoaded(true);
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
@@ -160,6 +162,7 @@ export function AdminBranchesPage() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Cabang komputer ini">
+            {loaded && branches.length === 0 && <span className="text-[12px] text-[var(--admin-muted,#92989d)]">Belum ada cabang untuk dipilih.</span>}
             {branches.map((b) => (
               <button
                 key={b.id}
@@ -187,12 +190,19 @@ export function AdminBranchesPage() {
           </div>
           {!activeId && (
             <p className="text-[12px] text-[var(--admin-pending,#d7b8d6)]">
+              {branches.length > 0 && "Pilih cabang komputer ini, lalu Simpan. "}
               Belum diatur: struk & pesan memakai data Identitas Studio, dan upload Drive memakai struktur folder lama tanpa cabang.
             </p>
           )}
         </div>
 
         {/* ── Branch list ── */}
+        {loaded && branches.length === 0 && (
+          <div className={`${card} p-8 text-center space-y-1.5`}>
+            <p className="text-[15px] font-semibold text-[var(--admin-text,#f4f4f5)]">Belum ada cabang</p>
+            <p className="text-[12px] text-[var(--admin-muted,#92989d)]">Tekan Tambah Cabang untuk mengisi cabang pertama, lalu pilih untuk komputer ini.</p>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {branches.map((b) => (
             <div key={b.id} className={`${card} p-5 space-y-3 ${b.id === activeId ? "border-[#c0d0e7]" : ""}`}>
