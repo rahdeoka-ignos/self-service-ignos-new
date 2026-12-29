@@ -38,6 +38,7 @@ import { TOUR_EVENTS, TOUR_STEP_KEY, TOUR_STEPS } from "./admin-tour/tourSteps.j
 import { fetchOnboarding, saveOnboarding } from "./admin-tour/onboardingApi";
 import { CameraImportModal } from "./CameraImportModal";
 import { AdminChangePinModal } from "./AdminChangePinModal";
+import { TillReminder } from "./TillReminder";
 import { useBranding } from "../../context/BrandingContext";
 import { useLicense } from "../../context/LicenseContext";
 import { useSecurity } from "../../context/SecurityContext";
@@ -364,6 +365,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         )}
+        {!location.pathname.startsWith("/admin/cashier") && canOpenAdminPage(role, "/admin/cashier") && <TillReminder onOpen={() => navigate("/admin/cashier")} />}
         <main id="admin-content" className="min-w-0 flex-1 overflow-y-auto">{children}</main>
       </div>
       <CameraImportModal isOpen={cameraImportOpen} onClose={() => setCameraImportOpen(false)} />

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createTill } from "../backend/till.js";
+import { createTill, tillLate } from "../backend/till.js";
 import { staffMayCall } from "../backend/security.js";
 
 /** A till with a small stand-in for the owner server (its rules are tested there). */
@@ -107,6 +107,18 @@ test("an older owner server has no drawer, and another branch starts empty", asy
   assert.deepEqual([till.status().available, till.status().shift], [false, null]);
   use(null);
   assert.deepEqual([(await till.refresh()).available, till.waiting()], [false, false]);
+});
+
+test("staff are reminded from closing time on, and the next day", async (t) => {
+  const at = new Date(2026, 11, 29, 9, 0), day = (h, m = 0, d = 29) => new Date(2026, 11, d, h, m);
+  const shift = { at: at.toISOString(), closes: day(21).toISOString() };
+  assert.deepEqual([tillLate(null, at), tillLate(shift, day(20, 59)), tillLate(shift, day(21)), tillLate(shift, day(8, 0, 30))], [null, null, "today", "earlier"]);
+  assert.equal(tillLate({ at: shift.at }, day(23)), null, "opened without internet, or an older owner server");
+
+  const { till, web } = setup(t);
+  web.shift = { id: "a", at: "2026-12-29T00:30:00Z", closes: "2026-12-29T00:45:00Z", by: "Rani", booth: null, amount: 0, moves: [] };
+  assert.equal((await till.refresh()).late, "today");
+  assert.equal((await till.close({ by: "Rani", counted: 0, left: 0 })).late, null);
 });
 
 test("staff may count the drawer", () => {

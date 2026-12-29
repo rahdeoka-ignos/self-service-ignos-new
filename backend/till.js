@@ -32,6 +32,16 @@ export function tillView(state) {
 }
 
 /**
+ * Is the open drawer still to be closed? "today" from the branch's closing time on (`closes`, told by the owner server),
+ * "earlier" when it was opened on another day. A drawer opened without internet has no closing time yet.
+ */
+export function tillLate(shift, now) {
+  if (!shift) return null;
+  if (new Date(shift.at).toDateString() !== now.toDateString()) return "earlier";
+  return shift.closes && now >= new Date(shift.closes) ? "today" : null;
+}
+
+/**
  * @param {{ file: string, getConfig: () => {url: string, token: string}|null, getBooth: () => string,
  *   sendSales?: () => Promise<void>, fetchImpl?: typeof fetch, now?: () => Date, log?: Console }} o
  * sendSales: sends this computer's newest payments first, so they are in the calculation.
@@ -114,7 +124,8 @@ export function createTill({ file, getConfig, getBooth, sendSales = async () => 
   /** `available`: this branch has a drawer on the owner server. `waiting`: events not sent yet. */
   function status() {
     const s = read();
-    return { available: Boolean(config() && s.known), ...tillView(s), waiting: s.queue.length, offline: s.offline, names: s.names, notice: s.notice };
+    const view = tillView(s);
+    return { available: Boolean(config() && s.known), ...view, late: tillLate(view.shift, now()), waiting: s.queue.length, offline: s.offline, names: s.names, notice: s.notice };
   }
 
   return {

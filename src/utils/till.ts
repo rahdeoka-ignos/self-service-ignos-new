@@ -10,6 +10,8 @@ export interface Till {
   enabled: boolean;
   shift: TillShift | null;
   last: { at: string; by: string; left: number } | null;
+  /** Still open after closing time ("today"), or since another day ("earlier"). */
+  late: "today" | "earlier" | null;
   /** Events the owner server has not received yet. */
   waiting: number;
   /** Staff names used on this computer, newest first. */
@@ -41,3 +43,5 @@ export function tillTime(iso: string): string {
   const time = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("id-ID", { day: "numeric", month: "short" })} ${time}`;
 }
+
+export const lateLabel = (late: "today" | "earlier") => (late === "today" ? "Sudah jam tutup, kasir belum ditutup" : "Kasir hari sebelumnya belum ditutup");
