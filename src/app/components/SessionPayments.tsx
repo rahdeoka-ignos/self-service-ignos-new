@@ -6,6 +6,7 @@ import { notify } from "../../utils/notify";
 import type { SessionRecord } from "../../types/session";
 import { CancelPaymentDialog } from "./CancelPaymentDialog";
 import { SessionPayDialog } from "./SessionPayDialog";
+import { TillCard } from "./TillCard";
 
 interface Props {
   /** Today's sessions of this computer. */
@@ -97,6 +98,8 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
               : <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Kasir web</span>}
         </div>
       </header>
+
+      <TillCard />
 
       {refused.map((s) => (
         <div key={s.id} role="alert" className="flex flex-col gap-3 rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-raised,#292b2f)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">

@@ -46,6 +46,8 @@ export interface KioskThemeConfig {
   freeEventMode: boolean;
   /** Staff take the payments on this kiosk; absent means yes. */
   kioskPayments?: boolean;
+  /** Staff open and close the cash drawer (backend/till.js); absent means yes. */
+  cashTill?: boolean;
   // Shortcut di pojok kiri bawah Home
   enableHomeAddonsShortcut: boolean;
   enableHomePasFotoShortcut: boolean;

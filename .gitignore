@@ -95,6 +95,7 @@ data/transaction-notify.json
 data/config-sync.json
 # Booking web: today's bookings of this branch (names of customers)
 data/web-booking.json
+data/till.json
 # Owner's extra files for customer folders: copies still to be sent, and the downloaded files
 data/drive-extras.json
 data/drive-cloud.json

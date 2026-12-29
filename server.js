@@ -63,6 +63,7 @@ import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
 import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, cancelReason, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
+import { createTill } from "./backend/till.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { parseSoftcopyFlow, readSoftcopyFlow, writeSoftcopyFlow, publicSoftcopyFlow, normalizePhone, maskPhone, buildSoftcopyMessage, waLink, sendViaGateway, createSoftcopyOutbox, RETRY_EVERY_MS as SOFTCOPY_RETRY_MS, MAX_SENDS_PER_SESSION, SESSION_SEND_WINDOW_MS, afterLinkChange, waitsForStaff } from "./backend/softcopySend.js";
 
@@ -188,6 +189,16 @@ const webBooking = createWebBooking({
  */
 const takesPayments = () => webBooking.connected() || (!configSync?.webCashier() && effectiveKioskTheme().theme.kioskPayments !== false);
 const payTickets = createPayTickets();
+// Buka & tutup kasir: the cash drawer of this branch, shared by its booths (backend/till.js).
+let transactionRunner = null;
+const till = createTill({
+  file: path.join(DATA_ROOT, "data/till.json"),
+  getConfig: () => transactionNotifyConfig(),
+  getBooth: () => boothName(),
+  sendSales: async () => { if (webBooking.connected()) await webBooking.flush(); await transactionRunner?.runNow(); },
+});
+/** Does staff count the drawer here? Only where payments are taken; the owner may switch it off (Tema & Alur). */
+const countsTill = () => takesPayments() && effectiveKioskTheme().theme.cashTill !== false;
 /** The booking staff picked at import. Throws when it is not in today's list any more. */
 function pickedBooking(id) {
   if (id === undefined || id === null || id === "") return null;
@@ -3432,6 +3443,7 @@ const DEFAULT_KIOSK_THEME = {
   enableStoryQuestion: true,
   freeEventMode: false,
   kioskPayments: true,
+  cashTill: true,
   enableHomeAddonsShortcut: true,
   enableHomePasFotoShortcut: true,
 };
@@ -4197,6 +4209,25 @@ app.post("/api/session-bill/:id/receipt", (req, res) => {
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
 
+// ── Buka & tutup kasir ──
+const tillAnswer = (state) => ({ success: true, enabled: countsTill() && state.available, ...state });
+app.get("/api/till", async (req, res) => {
+  if (!countsTill()) return res.json({ success: true, enabled: false });
+  res.json(tillAnswer(await till.refresh()));
+});
+app.post("/api/till/:action", async (req, res) => {
+  const { action } = req.params;
+  if (!["open", "move", "check", "close", "dismiss"].includes(action)) return res.status(404).json({ success: false, error: "Tidak ditemukan." });
+  if (!countsTill()) return res.status(400).json({ success: false, error: "Buka & tutup kasir sedang dimatikan." });
+  try {
+    const result = await till[action](req.body || {});
+    if (action !== "check") return res.json(tillAnswer(result));
+    // A payment the booking web does not have yet is not in the calculation.
+    const late = readSessions().some((s) => s.payment?.method === "cash" && ["pending", "refused"].includes(s.payment.status));
+    res.json({ success: true, ...result, late });
+  } catch (err) { res.status(err.status || 500).json({ success: false, error: err.message }); }
+});
+
 // ── Tambahan customer: staff picks a finished session of today, and the kiosk opens the add-ons for it ──
 app.post("/api/session-extras", (req, res) => {
   if (!req.adminRole) {
@@ -4629,8 +4660,10 @@ app.listen(SERVER_PORT, () => {
   const bookingRound = () => { if (webBooking.connected()) void webBooking.refresh().then(() => webBooking.flush()); };
   setTimeout(bookingRound, 5_000).unref();
   setInterval(bookingRound, BOOKING_REFRESH_MS).unref();
+  // What staff counted without internet.
+  setInterval(() => { if (till.waiting()) void till.refresh(); }, BOOKING_REFRESH_MS).unref();
   // Every booth: send its sessions to the owner server (Transaksi online).
-  startTransactionSync({
+  transactionRunner = startTransactionSync({
     sync: createTransactionSync(TRANSACTION_SYNC_JSON),
     getConfig: transactionNotifyConfig,
     getSessions: () => { try { return readSessions(); } catch { return []; } },
