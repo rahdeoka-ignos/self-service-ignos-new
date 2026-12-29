@@ -122,6 +122,9 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
     },
     getDriveFile: (id) => file(`/drive/files/${id}`),
     getAddonMedia: (id) => file(`/addon-media/${id}`),
+    getTemplates: async () => json(await call("GET", "/templates")),
+    getTemplateFile: (sha) => file(`/templates/files/${sha}`),
+    putTemplateFile: async (sha, buf) => json(await call("PUT", `/templates/files/${sha}`, buf, true, 180_000)),
   };
 }
 
@@ -153,7 +156,7 @@ export function webCashier(receipts) {
   return { site: typeof receipts.site === "string" && /^https?:\/\/[^\s/]+/i.test(receipts.site) ? receipts.site.slice(0, 200) : "" };
 }
 
-export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, onAddonMedia, booth = () => "Kiosk", host = os.hostname(), log = console, now = Date.now }) {
+export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, onAddonMedia, templates, booth = () => "Kiosk", host = os.hostname(), log = console, now = Date.now }) {
   const readState = () => {
     try {
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
@@ -166,7 +169,7 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, on
 
   async function syncOnce(api) {
     const state = readState();
-    const versions = Object.fromEntries(CONFIG_KEYS.filter((k) => state.docs[k]).map((k) => [k, state.docs[k].version]));
+    const versions = { ...Object.fromEntries(CONFIG_KEYS.filter((k) => state.docs[k]).map((k) => [k, state.docs[k].version])), ...templates?.versions() };
     const remote = await api.get({ host, name: booth(), versions });
     const serverAssets = new Set(remote.assets || []);
     const changes = [];
@@ -174,6 +177,7 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, on
       changes.push("pengaturan Google Drive diperbarui");
     }
     if (onAddonMedia && Array.isArray(remote.addonMedia)) onAddonMedia(remote.addonMedia, api); // backend/addonPanel.js, in the background
+    void templates?.sync(remote.templates, api, booth()); // backend/templateSync.js, in the background too; never rejects
     for (const key of CONFIG_KEYS) {
       const doc = docs[key];
       if (!doc) continue;
