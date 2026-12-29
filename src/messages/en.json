@@ -135,6 +135,13 @@
     "skip": "No, continue →",
     "backHome": "← Back to Home",
     "preorder": "PO",
+    "order": {
+      "preorder": "Pre-order",
+      "each": "{{price}} each",
+      "total": "Extra items",
+      "callStaff": "Call the staff to continue",
+      "back": "Back to Add-ons"
+    },
 
     "items": {
       "4r-print": {
@@ -179,7 +186,7 @@
       },
       "puzzle-foto": {
         "title": "Photo Puzzle",
-        "description": "Turn your photo into a fun puzzle, perfect as a unique gift (pre-order)."
+        "description": "Turn your photo into a fun puzzle, perfect as a unique gift."
       },
       "photo-calender": {
         "title": "Photo Calendar",

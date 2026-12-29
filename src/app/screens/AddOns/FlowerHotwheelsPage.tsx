@@ -4,33 +4,37 @@ import { useNavigate } from "react-router";
 import { BrutalistCard } from "../../components/BrutalistCard";
 import { BrutalistButton } from "../../components/BrutalistButton";
 import { useLocation } from "react-router";
+import { useTranslation } from "react-i18next";
+import { usePricing } from "../../../context/PricingContext";
+import { DEFAULT_PRICING } from "../../../types/pricing";
 
-const contentMap: {
-  [key: string]: { title: string; question: string; emoji: string };
-} = {
-  "/flower-hotwheels": {
-    title: "Flower Hotwheels",
-    question: "...",
-    emoji: "🌸",
-  },
-  "/cetak-bingkai3d-10r": {
-    title: "Cetak Bingkai 3D 10R",
-    question: "...",
-    emoji: "🖼️",
-  },
-  "/cermin-foto-3d": { title: "Cermin Foto 3D", question: "...", emoji: "🪞" },
-  "/boneka-tabung": { title: "Boneka Tabung", question: "...", emoji: "🧸" },
-  "/puzzle-foto": { title: "Puzzle Foto", question: "...", emoji: "🧩" },
-  "/photo-calender": { title: "Photo Calender", question: "...", emoji: "📅" },
+const EMOJI: Record<string, string> = {
+  "flower-hotwheels": "🌸",
+  "cetak-bingkai3d-10r": "🖼️",
+  "cermin-foto-3d": "🪞",
+  "boneka-tabung": "🧸",
+  "puzzle-foto": "🧩",
+  "photo-calender": "📅",
 };
 
+/** Add-ons that only need an amount; the route is the add-on's id. */
 export function FlowerHotwheelsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [quantity, setQuantity] = useState(0);
   const [step, setStep] = useState<"input" | "result">("input");
-  const currentContent =
-    contentMap[location.pathname] || contentMap["/flower-hotwheels"];
+  const { t } = useTranslation();
+  const { pricing, formatPrice } = usePricing();
+  const routeId = location.pathname.slice(1);
+  const id = EMOJI[routeId] ? routeId : "flower-hotwheels";
+  const addon = pricing?.addons?.find((a) => a.id === id);
+  // The receipt and the cashier keep the product's fixed name; only the screen follows the language.
+  const productName = DEFAULT_PRICING.addons.find((a) => a.id === id)!.title;
+  const title = t(`addons.items.${id}.title`);
+  const priceLine = [
+    addon && addon.price > 0 ? t("addons.order.each", { price: formatPrice(addon.price) }) : "",
+    addon?.isPreorder ? t("addons.order.preorder") : "",
+  ].filter(Boolean).join(" · ");
 
   const handleNext = () => {
     if (quantity <= 0) return;
@@ -45,14 +49,15 @@ export function FlowerHotwheelsPage() {
             {/* Title */}
             <div className="text-center mb-12">
               <h1 className="text-5xl font-bold mb-4">
-                {currentContent.title}
+                {title}
               </h1>
-              <p className="text-xl text-gray-700">{currentContent.question}</p>
+              <p className="text-xl text-gray-700">{t(`addons.items.${id}.description`)}</p>
+              {priceLine && <p className="mt-3 text-2xl font-bold">{priceLine}</p>}
             </div>
 
             <BrutalistCard data-kiosk-ui="surface" className="p-10 text-center">
               <div className="mx-auto mb-10 max-w-[280px]">
-                <KioskQuantityControl value={quantity} label={currentContent.title} onChange={setQuantity} />
+                <KioskQuantityControl value={quantity} label={title} onChange={setQuantity} />
               </div>
 
               {/* Actions */}
@@ -62,7 +67,7 @@ export function FlowerHotwheelsPage() {
                   className="w-full"
                   onClick={() => navigate(-1)}
                 >
-                  Kembali
+                  {t("navigation.back")}
                 </BrutalistButton>
 
                 <BrutalistButton
@@ -70,7 +75,7 @@ export function FlowerHotwheelsPage() {
                   onClick={handleNext}
                   disabled={quantity === 0}
                 >
-                  Next
+                  {t("peopleCount.continue")}
                 </BrutalistButton>
               </div>
             </BrutalistCard>
@@ -80,19 +85,19 @@ export function FlowerHotwheelsPage() {
             {/* Result */}
             <div className="text-center mb-12">
               <h1 className="text-5xl font-bold mb-4">
-                {currentContent.title}
+                {title}
               </h1>
             </div>
 
             <BrutalistCard data-kiosk-ui="surface" className="p-10 text-center">
-              <div className="text-6xl mb-4">{currentContent.emoji}</div>
+              <div className="text-6xl mb-4">{EMOJI[id]}</div>
 
-              <h2 className="text-3xl font-bold mb-6">Total Tambahan</h2>
+              <h2 className="text-3xl font-bold mb-6">{t("addons.order.total")}</h2>
 
               <div className="text-6xl font-bold mb-6">{quantity}</div>
 
               <p className="text-2xl text-gray-700 mb-8">
-                Panggil staf untuk melanjutkan
+                {t("addons.order.callStaff")}
               </p>
 
               <BrutalistButton
@@ -103,13 +108,13 @@ export function FlowerHotwheelsPage() {
                       ...location.state,
                       miscAddons: [
                         ...(location.state?.miscAddons ?? []),
-                        { name: currentContent.title, qty: quantity, productId: location.pathname.slice(1), kind: "addon" },
+                        { name: productName, qty: quantity, productId: id, kind: "addon" },
                       ],
                     },
                   })
                 }
               >
-                Kembali ke Add-ons
+                {t("addons.order.back")}
               </BrutalistButton>
             </BrutalistCard>
           </>
