@@ -23,6 +23,7 @@ import { useSecurity } from "../../context/SecurityContext";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import type { StudioBrandingConfig } from "../../types/branding";
 import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
+import { normalizeReviewInvite, REVIEW_TEXT, REVIEW_TEXT_MAX } from "../../../backend/reviewInvite.js";
 
 export function AdminBrandingPage() {
   usePageTitle("Identitas Studio & Branding");
@@ -173,6 +174,8 @@ export function AdminBrandingPage() {
       },
     }));
   };
+
+  const invite = { ...normalizeReviewInvite(branding.reviewInvite), text: branding.reviewInvite?.text ?? "" };
 
   const updateWhatsappField = <K extends keyof StudioBrandingConfig["whatsapp"]>(
     field: K,
@@ -513,7 +516,7 @@ export function AdminBrandingPage() {
 
               <div className="md:col-span-2">
                 <label className="font-medium text-[var(--admin-secondary,#c3c7ca)] mb-1.5 block text-[12px]">
-                  Link Ulasan Google Maps (untuk QR di layar bonus)
+                  Link Ulasan Google Maps
                 </label>
                 <div className="flex gap-4 items-start">
                   <div className="flex-1 min-w-0">
@@ -526,9 +529,9 @@ export function AdminBrandingPage() {
                     />
                     <p className="mt-1.5 text-[12px] text-[var(--admin-muted,#92989d)] leading-relaxed">
                       Buka studio Anda di Google Maps → <strong className="text-[var(--admin-secondary,#c3c7ca)]">Bagikan</strong> → Salin link, lalu tempel di sini.
-                      QR code di layar bonus langsung mengikuti link ini. Tiap cabang bisa punya link sendiri di halaman{" "}
+                      Dipakai di layar bonus dan ajakan setelah sesi. Tiap cabang bisa punya link sendiri di halaman{" "}
                       <Link to="/admin/branches" className="underline text-[var(--admin-secondary,#c3c7ca)]">Cabang</Link>.
-                      Kosongkan untuk menyembunyikan QR.
+                      Kosongkan untuk menyembunyikannya.
                     </p>
                   </div>
                   {branding.reviewUrl?.trim() ? (
@@ -536,6 +539,27 @@ export function AdminBrandingPage() {
                       <QRCodeSVG value={branding.reviewUrl.trim()} size={88} level="M" />
                     </div>
                   ) : null}
+                </div>
+                <div className="mt-4 space-y-2.5">
+                  <p className="text-[12px] font-medium text-[var(--admin-secondary,#c3c7ca)]">Ajakan ulasan setelah sesi</p>
+                  {([["screen", "QR di layar terakhir"], ["message", "Link di pesan WhatsApp softcopy"]] as const).map(([place, label]) => (
+                    <label key={place} className="flex w-fit cursor-pointer items-center gap-2.5 text-[13px] text-[var(--admin-text,#f4f4f5)]">
+                      <input type="checkbox" checked={invite[place]} onChange={(e) => updateBrandingField("reviewInvite", { ...invite, [place]: e.target.checked })} className="size-4 accent-[#c0d0e7]" />
+                      {label}
+                    </label>
+                  ))}
+                  {(invite.screen || invite.message) && (
+                    <input
+                      type="text"
+                      aria-label="Kalimat ajakan ulasan"
+                      value={invite.text}
+                      maxLength={REVIEW_TEXT_MAX}
+                      onChange={(e) => updateBrandingField("reviewInvite", { ...invite, text: e.target.value })}
+                      placeholder={REVIEW_TEXT}
+                      className="w-full px-3 py-2 border border-[var(--admin-border,#2a2d2f)] focus:border-[var(--admin-focus,#c0d0e7)] rounded-lg text-[13px] outline-none bg-[var(--admin-canvas,#111114)] transition-colors"
+                    />
+                  )}
+                  <p className="text-[12px] text-[var(--admin-muted,#92989d)]">Google melarang meminta bintang 5 atau memberi hadiah untuk ulasan.</p>
                 </div>
               </div>
             </div>
@@ -940,6 +964,9 @@ export function AdminBrandingPage() {
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] italic">
                     {branding.whatsapp.footerDisclaimer}
                   </p>
+                  {invite.message && branding.reviewUrl?.trim() && (
+                    <p className="text-[12px]">{invite.text || REVIEW_TEXT}<br /><span className="font-mono break-all text-[#0284c7] underline">{branding.reviewUrl.trim()}</span></p>
+                  )}
                   <p className="text-[12px] text-[var(--admin-muted,#92989d)] text-right font-mono pt-1">
                     14:30 WIB · Dibaca
                   </p>

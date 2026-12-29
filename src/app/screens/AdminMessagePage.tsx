@@ -21,6 +21,7 @@ import { SoftcopyFlowSettings } from "../components/SoftcopyFlowSettings";
 import { DriveStorageNotice, driveSize, type DriveStorage } from "../components/DriveStorageNotice";
 import { useSecurity } from "../../context/SecurityContext";
 import { FALLBACK_STUDIO_NAME, instagramTag } from "../../utils/studioIdentity";
+import { reviewInviteAt } from "../../../backend/reviewInvite.js";
 
 const API = "http://localhost:5000";
 
@@ -382,6 +383,7 @@ export function AdminMessagePage() {
       .replace("{customerName}", name.trim());
     const intro = branding?.whatsapp?.introText || "Berikut kami kirimkan link Google Drive softcopy foto hari ini, silahkan dicek ya kak.";
     const igTag = instagramTag(branding);
+    const review = reviewInviteAt(branding, "message");
     const disclaimer = branding?.whatsapp?.footerDisclaimer || "Mohon segera disimpan dikarenakan link akan expired dalam waktu 7 hari. Terima kasih kak, ditunggu kedatangannya yang selanjutnya!";
 
     const msg = `${greeting} ${getSapaan()}✨
@@ -391,7 +393,7 @@ ${driveLink.trim()}
 
 ${igTag ? `Jangan lupa tag kami yaa kak ${igTag}
 ` : ""}Kami meminta izin kedepannya jika kita posting foto kakak yaa🙏😊
-${disclaimer}`;
+${disclaimer}${review ? `\n\n${review.text}\n${review.url}` : ""}`;
 
     setMessage(msg.normalize("NFC"));
   };
