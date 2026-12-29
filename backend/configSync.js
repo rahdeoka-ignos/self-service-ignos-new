@@ -9,6 +9,7 @@
 // a hash of the local data at that moment (to notice local edits).
 import crypto from "crypto";
 import fs from "fs";
+import os from "os";
 import { writeJsonAtomic } from "./safety.js";
 import { webBookingLink } from "./webBooking.js";
 
@@ -17,6 +18,9 @@ export const SYNC_EVERY_MS = 60_000;
 /** A doc's write() returns this when it acted on a request in the data (a preset picked in the owner panel): the result goes back to the server. */
 export const RESOLVED = "resolved";
 const TOKEN_HEADER = "X-Pocip-Token";
+const BOOTH_HEADER = "X-Pocip-Booth";
+/** Tells the panel which computer asks and which settings it has in use (Sinkron kiosk). Encoded: a header takes no "é" or emoji. */
+export const boothHeader = ({ host, name, versions }) => encodeURIComponent(JSON.stringify({ host: String(host).slice(0, 64), name: String(name || host).slice(0, 40), versions }).toWellFormed());
 const LOGO_RE = /^\/img\/branding\/(logo-[0-9A-Za-z_-]{1,40}\.(?:png|jpe?g|webp|gif|svg))$/;
 
 const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys)
@@ -86,10 +90,10 @@ export function mergeSettings(base, local, server, preferLocal) {
 }
 
 export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 } = {}) {
-  const call = async (method, path, body, raw = false, timeout = timeoutMs) => {
+  const call = async (method, path, body, raw = false, timeout = timeoutMs, headers = {}) => {
     const res = await fetchImpl(`${config.url}/api/v1${path}`, {
       method,
-      headers: { [TOKEN_HEADER]: config.token, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": raw ? "application/octet-stream" : "application/json" }) },
+      headers: { [TOKEN_HEADER]: config.token, Accept: "application/json", ...headers, ...(body === undefined ? {} : { "Content-Type": raw ? "application/octet-stream" : "application/json" }) },
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
@@ -107,7 +111,7 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
     return body;
   };
   return {
-    get: async () => json(await call("GET", "/config")),
+    get: async (who) => json(await call("GET", "/config", undefined, false, timeoutMs, who ? { [BOOTH_HEADER]: boothHeader(who) } : {})),
     put: async (key, body) => json(await call("PUT", `/config/${key}`, body)),
     putCatalog: async (body) => json(await call("PUT", "/config-catalog", body)),
     putAsset: async (name, buf) => json(await call("PUT", `/config/assets/${name}`, buf, true)),
@@ -149,7 +153,7 @@ export function webCashier(receipts) {
   return { site: typeof receipts.site === "string" && /^https?:\/\/[^\s/]+/i.test(receipts.site) ? receipts.site.slice(0, 200) : "" };
 }
 
-export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, onAddonMedia, booth = () => "Kiosk", log = console, now = Date.now }) {
+export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, onAddonMedia, booth = () => "Kiosk", host = os.hostname(), log = console, now = Date.now }) {
   const readState = () => {
     try {
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
@@ -162,7 +166,8 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, on
 
   async function syncOnce(api) {
     const state = readState();
-    const remote = await api.get();
+    const versions = Object.fromEntries(CONFIG_KEYS.filter((k) => state.docs[k]).map((k) => [k, state.docs[k].version]));
+    const remote = await api.get({ host, name: booth(), versions });
     const serverAssets = new Set(remote.assets || []);
     const changes = [];
     if (onDrive && remote.drive && typeof remote.drive === "object" && onDrive(remote.drive, api)) {

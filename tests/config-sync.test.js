@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { decide, hashOf, logoNames, createConfigSync, CONFIG_KEYS } from "../backend/configSync.js";
+import { decide, hashOf, logoNames, createConfigApi, createConfigSync, CONFIG_KEYS } from "../backend/configSync.js";
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cfg-sync-")), "state.json");
 const T0 = Date.parse("2026-12-03T10:00:00Z");
@@ -42,7 +42,7 @@ function setup(server) {
 function fakeServer() {
   const srv = { docs: {}, assets: new Map(), puts: [] };
   srv.api = {
-    get: async () => ({ docs: structuredClone(srv.docs), assets: [...srv.assets.keys()] }),
+    get: async (who) => { srv.who = who; return { docs: structuredClone(srv.docs), assets: [...srv.assets.keys()] }; },
     put: async (key, { data, baseVersion, booth }) => {
       srv.puts.push(key);
       const cur = srv.docs[key];
@@ -146,4 +146,23 @@ test("a kiosk that missed the owner's change and edited another price keeps both
   assert.deepEqual(a.files.pricing.session, { basePrice: 75000, extraPersonPrice: 12345 });
   assert.deepEqual(srv.docs.pricing.data.session, { basePrice: 75000, extraPersonPrice: 12345 });
   assert.equal(srv.docs.pricing.version, 3);
+});
+
+test("the panel hears which computer asks and which versions it has in use", async () => {
+  const srv = fakeServer();
+  const a = setup();
+  await a.sync.syncOnce(srv.api);
+  assert.deepEqual(srv.who, { host: os.hostname(), name: "Booth 1", versions: {} }); // nothing yet
+  await a.sync.syncOnce(srv.api);
+  assert.deepEqual(srv.who.versions, { pricing: 1, branding: 1 });
+
+  // Over the wire: only with the settings, and safe for any name.
+  const sent = [];
+  const api = createConfigApi({ url: "https://panel.test", token: "t" }, { fetchImpl: async (url, init) => { sent.push(new Headers(init.headers)); return Response.json({ docs: {} }); } });
+  await api.get({ host: "PC-1", name: "Büth 📷 1", versions: { pricing: 3 } });
+  await api.get({ host: "PC-1", name: `${"n".repeat(39)}📷`, versions: {} }); // cut in the middle of an emoji
+  await api.put("pricing", {});
+  assert.deepEqual(JSON.parse(decodeURIComponent(sent[0].get("X-Pocip-Booth"))), { host: "PC-1", name: "Büth 📷 1", versions: { pricing: 3 } });
+  assert.equal(sent[1].get("X-Pocip-Token"), "t");
+  assert.equal(sent[2].get("X-Pocip-Booth"), null);
 });
