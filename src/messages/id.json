@@ -135,6 +135,13 @@
     "skip": "Tidak, lanjutkan →",
     "backHome": "← Kembali ke Beranda",
     "preorder": "PO",
+    "order": {
+      "preorder": "Pre-order",
+      "each": "{{price}} per buah",
+      "total": "Total tambahan",
+      "callStaff": "Panggil staf untuk melanjutkan",
+      "back": "Kembali ke Add-ons"
+    },
 
     "items": {
       "4r-print": {
@@ -179,7 +186,7 @@
       },
       "puzzle-foto": {
         "title": "Puzzle Foto",
-        "description": "Foto jadi puzzle seru, cocok untuk hadiah unik (PO)."
+        "description": "Foto jadi puzzle seru, cocok untuk hadiah unik."
       },
       "photo-calender": {
         "title": "Photo Calendar",
