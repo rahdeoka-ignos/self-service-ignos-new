@@ -142,6 +142,23 @@ test("today's bookings stay readable without internet and end with the day", asy
   assert.equal(w.calls.length, 3);
 });
 
+test("Kasir sees per session what is still to be paid", async (t) => {
+  let answer = { status: 200, json: async () => ({ bookings: [raw(), raw({ id: 9, paid: 70000 })] }) };
+  const web = createWebBooking({ file: path.join(tmp(t), "web.json"), getLink: () => LINK, getBranch: () => "tabanan", getSessions: () => [], updateSession() {}, log: { warn() {} },
+    fetchImpl: async () => { if (!answer) throw new Error("offline"); return answer; } });
+  const states = (...list) => web.withBills(list).map((s) => s.bill && [s.bill.state, s.bill.due]);
+  const booked = session({}, cleanBooking(raw())), prepaid = session({}, cleanBooking(raw({ id: 9, paid: 70000 }))), gone = session({}, cleanBooking(raw({ id: 8 })));
+  assert.deepEqual(states(gone), [["open", 35000]]); // today's bookings were never read: nothing says it was settled
+  await web.refresh();
+  assert.deepEqual(states(session({}), booked, prepaid, gone, { ...booked, payment: { status: "pending" } }, { ...session({}), totalPrice: 0 }, { ...session({}), source: "cashier" }),
+    [["open", 80000], ["open", 35000], ["open", 0], ["web", 0], ["paid", 0], ["free", 0], undefined]);
+  assert.equal(web.offline(), false);
+  answer = null;
+  await web.refresh();
+  assert.equal(web.offline(), true);
+  assert.deepEqual(states(booked, gone), [["open", 35000], ["web", 0]]);
+});
+
 test("a payment waits for the internet, then becomes one receipt; a refusal waits for staff", async (t) => {
   const pay = (id) => { const s = { ...session({}, raw({ id })), id: `KIOSK-${id}` }; return { ...s, payment: buildPayment(s, { method: "qris" }) }; };
   const w = web(t, [new Error("offline"), { status: 500, body: null }, { status: 200, body: { success: true, receipt: { number: "INV-1" } } }, { status: 409, body: { success: false, error: "Booking ini sudah punya nota di web." } }, { status: 200, body: { success: true, receipt: { number: "INV-2" } } }]);

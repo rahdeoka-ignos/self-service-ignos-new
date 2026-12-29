@@ -200,9 +200,26 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     return sending;
   }
 
+  /**
+   * The kiosk's sessions with what is still to be done about their money, for Admin → Kasir:
+   * `bill.state` open (staff takes `due` here) · paid (here) · web (its booking was settled there) · free.
+   */
+  function withBills(sessions) {
+    const cache = read();
+    const billOf = (s) => {
+      if (s.payment) return { state: "paid", due: 0, paid: 0 };
+      if (s.booking && cache.at && !cache.open.includes(s.booking.id)) return { state: "web", due: 0, paid: 0 };
+      const { due, paid, booking } = sessionBill(s);
+      return { state: due || booking ? "open" : "free", due, paid };
+    };
+    return sessions.map((s) => (s.source === "kiosk" ? { ...s, bill: billOf(s) } : s));
+  }
+
   return {
     connected: () => Boolean(getLink()),
-    refresh, list, flush,
+    /** Did the web fail to answer the last time it was asked (every minute)? */
+    offline: () => Boolean(getLink() && read().error),
+    refresh, list, flush, withBills,
     isOpen: (id) => read().open.includes(id),
     /** The newest version of a booking of today, also one that was settled meanwhile. */
     find: (id) => read().known[id] || null,

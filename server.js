@@ -99,7 +99,7 @@ app.get("/api/config-sync/stamp", (req, res) => res.json({ stamp: settingsStamp 
 // `booking`: this kiosk reads the web's bookings and turns payments taken here into its receipts.
 app.get("/api/web-cashier", (req, res) => {
   const webCashier = configSync?.webCashier() ?? null;
-  res.json({ webCashier: webCashier && { ...webCashier, booking: webBooking.connected() } });
+  res.json({ webCashier: webCashier && { ...webCashier, booking: webBooking.connected(), offline: webBooking.offline() } });
 });
 // Admin: when this computer last matched the studio's settings on the owner server.
 app.get("/api/config-sync/status", (req, res) => {
@@ -3312,7 +3312,7 @@ app.get("/api/sessions", (req, res) => {
     success: true,
     date: targetDate,
     summary: summarizeSessions(filteredSessions),
-    sessions: filteredSessions,
+    sessions: webBooking.connected() ? webBooking.withBills(filteredSessions) : filteredSessions,
     allAvailableDates,
   });
 });

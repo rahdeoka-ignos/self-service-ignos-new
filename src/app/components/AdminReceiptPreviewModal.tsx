@@ -6,7 +6,8 @@ import { FALLBACK_STUDIO_NAME } from "../../utils/studioIdentity";
 interface AdminReceiptPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onNewTransaction: () => void;
+  /** Left out where no sale is typed in by hand. */
+  onNewTransaction?: () => void;
   receiptData: ReceiptData | null;
   blobUrl: string | null;
   onDownload: () => void;
@@ -274,14 +275,14 @@ _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK
 
         {/* Modal Actions */}
         <div className="p-4 px-6 bg-[var(--admin-card,#1c1f20)]  border-[#f0f0f0] flex flex-wrap items-center justify-between gap-3">
-          <button
+          {onNewTransaction ? <button
             type="button"
             onClick={onNewTransaction}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12px] font-medium text-[var(--admin-secondary,#c3c7ca)] hover:text-[var(--admin-text,#f4f4f5)] hover:bg-[var(--admin-raised,#292b2f)] rounded-md transition-colors cursor-pointer"
           >
             <RotateCcw size={14} />
             <span>Transaksi Baru</span>
-          </button>
+          </button> : <span />}
 
           <div className="flex items-center gap-2 flex-wrap">
             {blobUrl && (
