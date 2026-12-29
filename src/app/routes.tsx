@@ -40,6 +40,7 @@ import { BrandingProvider } from "../context/BrandingContext";
 import { LicenseProvider } from "../context/LicenseContext";
 import { SecurityProvider } from "../context/SecurityContext";
 import { KioskLockoutGuard } from "./components/KioskLockoutGuard";
+import { PriceSetupGuard } from "./components/PriceSetupGuard";
 import { AdminRouteGuard } from "./components/AdminRouteGuard";
 import { CameraPlugWatcher } from "./components/CameraPlugWatcher";
 import { SettingsReloader } from "./components/SettingsReloader";
@@ -61,6 +62,7 @@ function RootLayout() {
             <LicenseProvider>
               <ThemedOutlet isAdmin={isAdmin} />
               {!isAdmin && <KioskPrinterAlertModal />}
+              {!isAdmin && <PriceSetupGuard />}
               {!isAdmin && <KioskLockoutGuard />}
               {!isAdmin && <SettingsReloader />}
               {!isAdmin && <ScreenPresence />}

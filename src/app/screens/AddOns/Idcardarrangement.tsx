@@ -7,6 +7,8 @@ import { Navigation } from "../../components/Navigation";
 import { ImageWithFallback } from "../../components/figma/ImageWithFallback";
 import { SlotImage } from "../../components/SlotImage";
 import type { IdCardOrder } from "./IdCardOptions";
+import { useBranding } from "../../../context/BrandingContext";
+import { FALLBACK_STUDIO_NAME } from "../../../utils/studioIdentity";
 import { generatePrintIdCard } from "../../../utils/Printidcard";
 import { preloadGallery, subscribeToProgress, type PreloadProgress } from "../../../utils/photoPreloader";
 
@@ -15,13 +17,28 @@ type SlotItem = {
   orderName: string;
   orderSubtitle: string;
   orderImage: string;
+  background?: string;
   orientation: "portrait" | "landscape";
   slotIndex: number;
   globalIndex: number;
 };
 
+/** The studio's name on the band of a neutral card, at the place Printidcard.ts prints it. */
+function CardStudioName({ name }: { name: string }) {
+  return (
+    <span
+      className="absolute z-10 text-white font-bold whitespace-nowrap overflow-hidden"
+      style={{ left: `${(60 / 1004) * 100}%`, top: `${(58 / 626) * 100}%`, width: `${(880 / 1004) * 100}%`, transform: "translateY(-50%)", fontSize: `${(44 / 1004) * 100}cqw`, lineHeight: 1.2, fontFamily: "Poppins, sans-serif" }}
+    >
+      {name}
+    </span>
+  );
+}
+
 export function IdCardArrangement() {
   const location = useLocation();
+  const { effectiveBranding } = useBranding();
+  const studioName = effectiveBranding.studioName === FALLBACK_STUDIO_NAME ? "" : effectiveBranding.studioName;
   const navigate = useNavigate();
 
   const orders: IdCardOrder[] = location.state?.idCardOrders || [];
@@ -36,6 +53,7 @@ export function IdCardArrangement() {
         orderName: order.name,
         orderSubtitle: order.subtitle,
         orderImage: order.image,
+        background: order.background,
         orientation: order.orientation,
         slotIndex: i,
         globalIndex: globalIndex++,
@@ -208,6 +226,8 @@ export function IdCardArrangement() {
           uiSlotH: uiSlotSize?.h,
           orientation: slot.orientation,
           cardId: slot.orderId,
+          background: slot.background,
+          studioName,
           fields: cardFields[slot.globalIndex], // ← tambah ini
         }));
         if (!sent) allSent = false;
@@ -386,10 +406,11 @@ export function IdCardArrangement() {
                           // ── LANDSCAPE BLUE: satu render, input overlay di dalamnya ──
                           <>
                             <img
-                              src="/addons/idcard/background-blue.jpg"
+                              src={activeSlotItem.background || "/addons/idcard/background-blue.jpg"}
                               className="absolute inset-0 w-full h-full"
                               style={{ objectFit: "fill" }}
                             />
+                            {activeSlotItem.background && <CardStudioName name={studioName} />}
                             {filledSlots[activeSlotItem.globalIndex] && (
                               <div
                                 style={
@@ -545,10 +566,11 @@ export function IdCardArrangement() {
                         ) : activeSlotItem.orderId === "landscape-red" ? (
                           <>
                             <img
-                              src="/addons/idcard/background-red.jpg"
+                              src={activeSlotItem.background || "/addons/idcard/background-red.jpg"}
                               className="absolute inset-0 w-full h-full"
                               style={{ objectFit: "fill" }}
                             />
+                            {activeSlotItem.background && <CardStudioName name={studioName} />}
                             {filledSlots[activeSlotItem.globalIndex] && (
                               <div
                                 style={
@@ -775,6 +797,8 @@ export function IdCardArrangement() {
                             uiSlotH: uiSlotSize?.h,
                             orientation: activeSlotItem.orientation,
                             cardId: activeSlotItem.orderId,
+                            background: activeSlotItem.background,
+                            studioName,
                             fields: cardFields[activeSlotItem.globalIndex], // ← tambah ini
                           },
                         );

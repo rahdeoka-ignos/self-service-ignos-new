@@ -76,7 +76,7 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
   const savePricing = async (doc: PricingConfig): Promise<SavePricingResult> => {
     try {
       setSaving(true);
-      const { activeBranch: _activeBranch, addonMedia: _addonMedia, ...body } = doc;
+      const { activeBranch: _activeBranch, addonMedia: _addonMedia, needsPrices: _needsPrices, ...body } = doc;
       const res = await fetch(`${API}/api/pricing`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

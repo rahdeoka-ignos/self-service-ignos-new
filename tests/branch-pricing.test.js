@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { applyBranchPrices, normalizeBranchPrices, withCleanBranchPrices, countBranchOverrides, priceKioskSession, cleanStudioRates, keepBookingPrices } from "../backend/pricing.js";
 import { mergeSettings, hashOf } from "../backend/configSync.js";
+import { needsPrices, keepPictures, starterPricing } from "../backend/starter.js";
 
 const base = () => ({
   currency: "IDR",
@@ -102,6 +103,7 @@ function loadPricingRoutes({ stored, branch }) {
     readPricing: () => structuredClone(file),
     writePricing: (d) => { file = structuredClone(d); },
     activeBranch: () => branch,
+    needsPrices, keepPictures, isStarter: () => false, DATA_ROOT: "", starterPricing,
     addonPanel: { urls: () => ({ "cetak4r.mp4": "/addons/panel/a.jpg" }) },
     applyBranchPrices, withCleanBranchPrices, cleanStudioRates, keepBookingPrices,
   };
@@ -125,6 +127,7 @@ test("/api/pricing gives this computer's branch prices; ?base=1 and saving work 
   assert.equal(customer.session.basePrice, 90000);
   assert.deepEqual(customer.activeBranch, { id: "tabanan", name: "Tabanan" });
   assert.equal("branchPrices" in customer, false);
+  assert.equal(customer.needsPrices, false);
   assert.deepEqual(customer.addonMedia, { "cetak4r.mp4": "/addons/panel/a.jpg" });
 
   const admin = api.call("GET /api/pricing", { query: { base: "1" } }).body;
@@ -133,11 +136,12 @@ test("/api/pricing gives this computer's branch prices; ?base=1 and saving work 
 
   // Admin saves: a new Abiansemal price, Tabanan back to the base price (left out), and the
   // activeBranch field of a GET answer is not stored.
-  const saved = api.call("PUT /api/pricing", { body: { ...admin, activeBranch: { id: "x" }, addonMedia: { a: "b" }, branchPrices: { abiansemal: { items: { addons: { "bingkai-4r": "27000" } } }, tabanan: { session: {} } } } });
+  const saved = api.call("PUT /api/pricing", { body: { ...admin, activeBranch: { id: "x" }, addonMedia: { a: "b" }, needsPrices: true, branchPrices: { abiansemal: { items: { addons: { "bingkai-4r": "27000" } } }, tabanan: { session: {} } } } });
   assert.equal(saved.statusCode, 200);
   assert.deepEqual(api.file().branchPrices, { abiansemal: { items: { addons: { "bingkai-4r": 27000 } } } });
   assert.equal("activeBranch" in api.file(), false);
   assert.equal("addonMedia" in api.file(), false);
+  assert.equal("needsPrices" in api.file(), false);
   assert.equal(api.call("GET /api/pricing").body.session.basePrice, 100000);
 
   // A bad branch price is refused and nothing is written.
