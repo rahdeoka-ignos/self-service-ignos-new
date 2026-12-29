@@ -214,3 +214,90 @@ test("the customer screen reads a bill, staff routes stay behind the PIN", () =>
   for (const [m, p] of [["GET", "/web-bookings"], ["POST", `/session-bill/${id}/retry`], ["POST", `/session-bill/${id}/done`], ["GET", "/session-bill/CASH-1"]]) assert.equal(call(m, p), 401);
   assert.ok(staffMayCall("GET /web-bookings") && staffMayCall(`POST /session-bill/${id}/retry`));
 });
+
+test("without a booking web the payment stays on the kiosk, and can be taken back", async (t) => {
+  const w = web(t, []);
+  w.link(null);
+  const s = session({});
+  const payment = buildPayment(s, { method: "cash", received: 100000, web: false });
+  assert.deepEqual([payment.status, payment.amount, payment.change, "body" in payment], ["local", 80000, 20000, false]);
+  w.sessions([{ ...s, payment, paymentMethod: "cash", cashReceived: 100000, cashChange: 20000 }]);
+  assert.deepEqual(w.booking.withBills(w.sessions())[0].bill, { state: "paid", due: 0, paid: 0 });
+  await w.booking.flush();
+  await w.booking.cancelPayment(s.id, { reason: "  Salah cara bayar " });
+  const [back] = JSON.parse(JSON.stringify(w.sessions()));
+  assert.deepEqual([back.payment, back.paymentMethod, back.cashReceived], [undefined, undefined, undefined]);
+  assert.deepEqual({ ...back.paymentVoids[0], paidAt: "" }, { token: null, number: payment.number, method: "cash", amount: 80000, paidAt: "", at: "2026-12-28T06:00:00.000Z", reason: "Salah cara bayar", web: "none" });
+  assert.deepEqual(w.booking.withBills([back])[0].bill, { state: "open", due: 80000, paid: 0 });
+  await assert.rejects(w.booking.cancelPayment(s.id, { reason: "lagi" }), /sudah dibatalkan/);
+  assert.equal(w.calls.length, 0);
+});
+
+const OK = { status: 200, body: { success: true } };
+const paidSession = (status) => { const s = session({}, raw()); return { ...s, paymentMethod: "cash", payment: { ...buildPayment(s, { method: "cash" }), status } }; };
+const sentTo = (w) => w.calls.map((c) => [new URL(c.url).pathname, JSON.parse(c.init.body).token]);
+
+test("a receipt the web has is only taken back when the web agrees", async (t) => {
+  const w = web(t, [new Error("offline"), { status: 500, body: null }, { status: 409, body: { success: false, error: "Nota ini tidak dibuat dari kiosk." } }, OK]);
+  w.sessions([paidSession("sent")]);
+  const { token } = w.sessions()[0].payment.body;
+  await assert.rejects(w.booking.cancelPayment("KIOSK-1", { reason: "Salah" }), /tidak bisa dihubungi/);
+  await assert.rejects(w.booking.cancelPayment("KIOSK-1", { reason: "Salah" }), /tidak bisa dihubungi/);
+  await assert.rejects(w.booking.cancelPayment("KIOSK-1", { reason: "Salah" }), /tidak dibuat dari kiosk/);
+  assert.equal(w.sessions()[0].payment.status, "sent");
+  await w.booking.cancelPayment("KIOSK-1", { reason: "Salah" });
+  assert.equal(w.sessions()[0].payment, undefined);
+  assert.equal(w.sessions()[0].paymentVoids[0].web, "done");
+  assert.deepEqual(sentTo(w).at(-1), ["/api/kiosk/receipts/void", token]);
+});
+
+test("a payment still waiting for the internet is taken back at once; the web hears of it before the next one", async (t) => {
+  const w = web(t, [new Error("offline"), new Error("offline"), OK, OK]);
+  w.sessions([paidSession("pending")]);
+  const first = w.sessions()[0].payment.body.token;
+  await w.booking.cancelPayment("KIOSK-1", { reason: "Salah cara bayar" });
+  assert.deepEqual([w.sessions()[0].payment, w.sessions()[0].paymentVoids[0].web], [undefined, "pending"]);
+  const again = buildPayment(w.sessions()[0], { method: "qris" });
+  Object.assign(w.sessions()[0], { payment: again });
+  await w.booking.flush(); // still offline: nothing overtakes the void
+  assert.equal(w.sessions()[0].payment.status, "pending");
+  await w.booking.flush();
+  assert.deepEqual(sentTo(w).slice(2), [["/api/kiosk/receipts/void", first], ["/api/kiosk/receipts", again.body.token]]);
+  assert.deepEqual([w.sessions()[0].payment.status, w.sessions()[0].paymentVoids[0].web], ["sent", "done"]);
+});
+
+test("taking back waits for a receipt that is on its way", async (t) => {
+  let answer;
+  const s = paidSession("pending"), calls = [];
+  const kiosk = createWebBooking({ file: path.join(tmp(t), "w.json"), getLink: () => LINK, getBranch: () => "tabanan", getSessions: () => [s], updateSession: (_id, c) => Object.assign(s, c), log: { warn() {}, error() {} },
+    fetchImpl: (url) => { calls.push(new URL(url).pathname); return url.endsWith("/void") ? Promise.resolve({ status: 200, json: async () => ({ success: true }) }) : new Promise((r) => { answer = r; }); } });
+  const sending = kiosk.flush();
+  await new Promise((r) => setImmediate(r));
+  const cancelling = kiosk.cancelPayment("KIOSK-1", { reason: "Salah" });
+  answer({ status: 200, json: async () => ({ success: true, receipt: { number: "INV-1" } }) });
+  await Promise.all([sending, cancelling]);
+  assert.deepEqual(calls, ["/api/kiosk/receipts", "/api/kiosk/receipts/void"]);
+  assert.deepEqual([s.payment, s.paymentVoids[0].number, s.paymentVoids[0].web], [undefined, "INV-1", "done"]);
+});
+
+test("a receipt cancelled in Kasir web opens its session again", async (t) => {
+  const paid = paidSession("sent"), other = { ...paidSession("sent"), id: "KIOSK-2" };
+  const gone = [];
+  const kiosk = createWebBooking({ file: path.join(tmp(t), "w.json"), getLink: () => LINK, getBranch: () => "tabanan", getSessions: () => [other, paid], onVoided: (id) => gone.push(id),
+    updateSession: (id, c) => Object.assign([other, paid].find((s) => s.id === id), c), log: { warn() {} },
+    fetchImpl: async () => ({ status: 200, json: async () => ({ bookings: [raw()], voided: [{ token: paid.payment?.body.token ?? paid.paymentVoids[0].token, reason: "Dobel" }, { token: "lain" }, null] }) }) });
+  await kiosk.refresh();
+  await kiosk.refresh();
+  assert.deepEqual([paid.payment, paid.paymentVoids.length, paid.paymentVoids[0].reason, paid.paymentVoids[0].web], [undefined, 1, "Dobel", "done"]);
+  assert.equal(other.payment.status, "sent");
+  assert.deepEqual(gone, ["KIOSK-1"]);
+  assert.deepEqual(kiosk.withBills([paid])[0].bill, { state: "open", due: 35000, paid: 35000 });
+});
+
+test("taking a payment back needs an admin session, and server.js then asks for the owner's PIN", () => {
+  const guard = createAdminSessions().middleware;
+  let status = 200;
+  guard({ method: "POST", path: `/session-bill/KIOSK-${"a".repeat(36)}/cancel-payment`, headers: {} }, { status(s) { status = s; return this; }, json() {} }, () => {});
+  assert.equal(status, 401);
+  assert.ok(staffMayCall(`POST /session-bill/KIOSK-${"a".repeat(36)}/cancel-payment`));
+});

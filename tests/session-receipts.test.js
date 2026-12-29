@@ -20,7 +20,7 @@ function kiosk(t, session = {}) {
       state.sent.push({ folder, ...file, again, text: fs.readFileSync(localPath, "latin1") });
       if (state.fail) throw state.fail;
       return "drive-id";
-    }, ready: () => state.ready, now: () => state.now, log: { warn() {} },
+    }, remove: (...a) => state.remove?.(...a), ready: () => state.ready, now: () => state.now, log: { warn() {} },
   });
   state.receipts = state.make();
   return state;
@@ -128,4 +128,39 @@ test("staff find the receipt next to the photos, in the queue and later in the a
   delete s.driveReceipt;
   assert.equal(make().keep(s, PDF), true);
   assert.equal(sessionPhotosDir(dirs, s), null);
+});
+
+test("a cancelled payment takes its receipt out of the folder before the next one goes in", async (t) => {
+  const k = kiosk(t, { payment: { status: "sent" } });
+  const events = [];
+  k.remove = async (folder, id) => { events.push([folder, id, k.sent.length]); if (k.removeFail) throw k.removeFail; };
+  const receipts = k.make();
+  receipts.keep(k.s, PDF);
+  await receipts.process();
+  k.s.payment = undefined;
+  receipts.cancel(k.s);
+  assert.deepEqual(k.s.driveReceipt, { paid: false, name: "Struk - Dewi.pdf", stale: true });
+  k.removeFail = new Error("offline");
+  await receipts.process();
+  k.s.payment = { status: "sent" }; // paid again meanwhile
+  assert.equal(receipts.keep(k.s, Buffer.from("%PDF-baru")), true);
+  await receipts.process();
+  assert.equal(k.sent.length, 1); // the old one is still there
+  k.removeFail = null;
+  k.now += 6 * 60_000;
+  await receipts.process();
+  assert.deepEqual(events.at(-1), ["folder-1", `receipt-${k.s.id}`, 1]);
+  assert.deepEqual([k.sent.length, k.sent[1].text, k.s.driveReceipt], [2, "%PDF-baru", { paid: true, name: "Struk - Dewi.pdf", triedIn: "folder-1", folderId: "folder-1" }]);
+});
+
+test("a cancelled payment whose receipt never left the kiosk leaves nothing behind", async (t) => {
+  const k = kiosk(t, { payment: { status: "local" }, driveWebViewLink: "" });
+  k.receipts.keep(k.s, PDF);
+  k.s.payment = undefined;
+  k.receipts.cancel(k.s);
+  assert.equal(k.s.driveReceipt, undefined);
+  k.s.driveWebViewLink = link("folder-1");
+  await k.receipts.process();
+  assert.equal(k.sent.length, 0);
+  k.receipts.cancel(k.s); // nothing to cancel
 });

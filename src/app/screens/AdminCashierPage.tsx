@@ -16,7 +16,7 @@ import {
   Search,
 } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
-import { useWebCashier, WebCashierNote } from "../components/WebCashierNote";
+import { useCashier, WebCashierNote } from "../components/WebCashierNote";
 import { SessionPayments } from "../components/SessionPayments";
 import { billRequest, paidReceipt, PAY_LABELS } from "../../utils/sessionBill";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
@@ -59,16 +59,19 @@ interface CustomItem {
 
 export function AdminCashierPage() {
   usePageTitle("Kasir & E-Receipt Digital");
-  const webCashier = useWebCashier(60_000);
+  const cashier = useCashier(60_000);
+  const webCashier = cashier?.webCashier;
   const { pricing } = usePricing();
   // Branch-aware: address, phone & Instagram of this computer's cabang.
   const { effectiveBranding: branding } = useBranding();
 
   const [activeTab, setActiveTab] = useState<"pos" | "history">("pos");
-  // With a booking web, staff only take the payments of today's sessions here. The form for sales by hand
-  // comes back while that web cannot be opened (`byHand`), without a photo session: goods and prints only.
-  const [byHand, setByHand] = useState(false);
-  const paymentsOnly = webCashier?.booking === true && !byHand;
+  // Staff take the payments of today's sessions here; sales without one have a form of their own. With a
+  // booking web that form is Kasir web, so ours only comes back while the web cannot be opened (`byHand`),
+  // for goods and prints. Without a web it can also record a session that did not go through the kiosk.
+  const [form, setForm] = useState<"goods" | "full" | null>(null);
+  const byHand = form === "goods";
+  const paymentsOnly = cashier?.payments === true && form === null;
 
   // Form States: Customer
   const [customerName, setCustomerName] = useState("");
@@ -606,7 +609,8 @@ export function AdminCashierPage() {
       subtotal: s.totalPrice + (s.discount || 0),
       discount: s.discount,
       total: s.totalPrice,
-      paymentMethod: s.paymentMethod || "cash",
+      unpaid: s.source === "kiosk" && !s.paymentMethod,
+      paymentMethod: s.paymentMethod || (s.source === "kiosk" ? null : "cash"),
       cashReceived: s.cashReceived,
       cashChange: s.cashChange,
       studioName: branding?.receipt?.headerTitle || branding?.studioName || FALLBACK_STUDIO_NAME,
@@ -654,18 +658,19 @@ export function AdminCashierPage() {
   );
 
   // Not known yet which of the two pages this studio has.
-  if (webCashier === undefined) return <AdminLayout>{null}</AdminLayout>;
+  if (cashier === undefined) return <AdminLayout>{null}</AdminLayout>;
   if (paymentsOnly) {
     return (
       <AdminLayout>
         <SessionPayments
           sessions={historySessions}
           loading={loadingHistory}
+          web={webCashier?.booking === true}
           site={webCashier?.site ?? ""}
           offline={webCashier?.offline === true}
           onRefresh={fetchHistory}
           onReceipt={handleRegenerateFromHistory}
-          onByHand={() => { handleResetForm(true); setActiveTab("pos"); setByHand(true); }}
+          onByHand={() => { handleResetForm(true); setActiveTab("pos"); setForm(webCashier?.booking ? "goods" : "full"); }}
         />
         {receiptWindow}
       </AdminLayout>
@@ -685,12 +690,12 @@ export function AdminCashierPage() {
               Kasir & E-Receipt Digital
             </h1>
             <p className="text-[13px] text-[var(--admin-muted,#92989d)] leading-[1.8] mt-1 max-w-2xl">
-              {byHand ? "Penjualan tanpa sesi foto" : "Catat transaksi sesi studio, sesuaikan paket & add-ons merchandise, hitung kembalian tunai atau QRIS, lalu terbitkan e-receipt digital dalam format PDF."}
+              {byHand ? "Penjualan tanpa sesi foto" : form ? "Penjualan yang tidak lewat kiosk" : "Catat transaksi sesi studio, sesuaikan paket & add-ons merchandise, hitung kembalian tunai atau QRIS, lalu terbitkan e-receipt digital dalam format PDF."}
             </p>
           </div>
 
           {/* Tab Navigation - Typography First (Rule 2) */}
-          {!byHand && <div className="flex items-center gap-6  border-transparent">
+          {!form && <div className="flex items-center gap-6  border-transparent">
             <button
               type="button"
               onClick={() => setActiveTab("pos")}
@@ -716,10 +721,10 @@ export function AdminCashierPage() {
           </div>}
         </div>
 
-        {byHand ? (
+        {form ? (
           <div className="flex flex-col gap-3 rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-card,#1c1f20)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <p role="note" className="text-[13px] leading-[1.7] text-[var(--admin-secondary,#c3c7ca)]">Dipakai selama Kasir web tidak bisa dibuka. Jangan dicatat lagi di sana.</p>
-            <button type="button" onClick={() => setByHand(false)} className="shrink-0 cursor-pointer rounded-lg border border-[var(--admin-border-interactive,#34373b)] px-3.5 py-2 text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Kembali ke pembayaran sesi</button>
+            <p role="note" className="text-[13px] leading-[1.7] text-[var(--admin-secondary,#c3c7ca)]">{byHand ? "Dipakai selama Kasir web tidak bisa dibuka. Jangan dicatat lagi di sana." : "Customer yang memakai kiosk dibayar dari daftar pembayaran sesi, jangan dicatat lagi di sini."}</p>
+            <button type="button" onClick={() => setForm(null)} className="shrink-0 cursor-pointer rounded-lg border border-[var(--admin-border-interactive,#34373b)] px-3.5 py-2 text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Kembali ke pembayaran sesi</button>
           </div>
         ) : (
           <WebCashierNote webCashier={webCashier}>Pembayaran studio ini dicatat di Kasir web. Pakai kasir ini hanya kalau web tidak bisa dibuka, dan jangan buat nota yang sama di dua tempat.</WebCashierNote>
@@ -1650,7 +1655,7 @@ export function AdminCashierPage() {
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <span className="px-2 py-0.5 rounded bg-[var(--admin-raised,#292b2f)] text-[var(--admin-secondary,#c3c7ca)] text-[12px] font-medium">
                             {s.payment ? (s.payment.method ? PAY_LABELS[s.payment.method] : "Lunas saat booking")
-                              : s.paymentMethod ? s.paymentMethod.toUpperCase() : "TUNAI"}
+                              : s.paymentMethod ? s.paymentMethod.toUpperCase() : s.source === "kiosk" ? "Belum tercatat" : "TUNAI"}
                           </span>
                         </td>
 

@@ -1,22 +1,25 @@
 import { useMemo, useState } from "react";
-import { ArrowUpRight, RefreshCw, Search } from "lucide-react";
+import { ArrowUpRight, RefreshCw, Search, Undo2 } from "lucide-react";
 import { billRequest, PAY_LABELS, rupiah } from "../../utils/sessionBill";
 import { sessionLabel } from "../../utils/sessionRates";
 import { notify } from "../../utils/notify";
 import type { SessionRecord } from "../../types/session";
+import { CancelPaymentDialog } from "./CancelPaymentDialog";
 import { SessionPayDialog } from "./SessionPayDialog";
 
 interface Props {
   /** Today's sessions of this computer. */
   sessions: SessionRecord[];
   loading: boolean;
+  /** Does this studio have a booking web? Its Kasir then takes the sales without a photo session. */
+  web: boolean;
   /** Address of the booking web, "" when unknown. */
   site: string;
   /** The booking web does not answer now. */
   offline: boolean;
   onRefresh: () => Promise<void>;
   onReceipt: (s: SessionRecord) => Promise<void>;
-  /** Opens the form for sales by hand; offered only while the web cannot be opened. */
+  /** Opens the form for sales by hand; with a booking web only while that cannot be opened. */
   onByHand: () => void;
 }
 
@@ -34,6 +37,7 @@ function packageOf(s: SessionRecord): string {
   const label = sessionLabel(s).replace("Orang", "orang");
   return s.extraOf || s.addonsOnly || s.serviceName ? label : [SERVICES[s.serviceId ?? ""], label].filter(Boolean).join(" · ");
 }
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 const isOpen = (s: SessionRecord) => s.bill?.state === "open";
 
 function statusOf(s: SessionRecord): { dot: keyof typeof DOTS; label: string; note?: string } {
@@ -49,10 +53,11 @@ function statusOf(s: SessionRecord): { dot: keyof typeof DOTS; label: string; no
   return s.bill?.due === 0 ? { dot: "warn", label: "Belum ada nota", note: "Lunas saat booking" } : { dot: "warn", label: "Belum dibayar" };
 }
 
-/** Admin → Kasir of a studio with the booking web: staff take the payments of today's sessions, unpaid ones first. */
-export function SessionPayments({ sessions, loading, site, offline, onRefresh, onReceipt, onByHand }: Props) {
+/** Admin → Kasir: staff take the payments of today's sessions, unpaid ones first. */
+export function SessionPayments({ sessions, loading, web, site, offline, onRefresh, onReceipt, onByHand }: Props) {
   const [search, setSearch] = useState("");
   const [paying, setPaying] = useState<SessionRecord | null>(null);
+  const [cancelling, setCancelling] = useState<SessionRecord | null>(null);
 
   const unpaid = sessions.filter((s) => isOpen(s) && s.bill!.due > 0);
   const due = unpaid.reduce((sum, s) => sum + s.bill!.due, 0);
@@ -84,9 +89,9 @@ export function SessionPayments({ sessions, loading, site, offline, onRefresh, o
           <p className="mt-1 text-[13px] text-[var(--admin-muted,#92989d)]">Sesi foto hari ini di komputer ini</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-[13px] text-[var(--admin-muted,#92989d)]">{offline ? "Kasir web sedang tidak bisa dibuka" : "Penjualan tanpa sesi foto"}</span>
-          {offline
-            ? <button type="button" onClick={onByHand} className={button}>Catat penjualan di sini</button>
+          <span className="text-[13px] text-[var(--admin-muted,#92989d)]">{!web ? "Penjualan yang tidak lewat kiosk" : offline ? "Kasir web sedang tidak bisa dibuka" : "Penjualan tanpa sesi foto"}</span>
+          {!web || offline
+            ? <button type="button" onClick={onByHand} className={button}>{web ? "Catat penjualan di sini" : "Catat penjualan"}</button>
             : site
               ? <a href={`${site.replace(/\/+$/, "")}/cashierAdmin`} target="_blank" rel="noreferrer" className={button}>Buka Kasir web<ArrowUpRight size={14} aria-hidden="true" /></a>
               : <span className="text-[13px] font-medium text-[var(--admin-text,#f4f4f5)]">Kasir web</span>}
@@ -138,6 +143,7 @@ export function SessionPayments({ sessions, loading, site, offline, onRefresh, o
               <tbody className="divide-y divide-[var(--admin-border,#2a2d2f)]">
                 {rows.map((s) => {
                   const status = statusOf(s);
+                  const lastVoid = s.paymentVoids?.at(-1);
                   const extras = (s.miscAddons || []).map((m) => `${m.name}${m.qty > 1 ? ` × ${m.qty}` : ""}`);
                   return (
                     <tr key={s.id} className="align-top text-[var(--admin-text,#f4f4f5)]">
@@ -152,7 +158,8 @@ export function SessionPayments({ sessions, loading, site, offline, onRefresh, o
                       </td>
                       <td className="whitespace-nowrap px-3 xl:px-5 py-3.5">
                         <span className="inline-flex items-center gap-2"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${DOTS[status.dot]}`} />{status.label}</span>
-                        {(status.note || s.payment?.status === "sent") && <span className={small}>{status.note ?? s.payment!.number}</span>}
+                        {(status.note || s.payment) && <span className={small}>{status.note ?? s.payment!.number}</span>}
+                        {lastVoid && <span className={`${small} max-w-[220px] whitespace-normal`}>Dibatalkan {timeOf(lastVoid.at)} · {lastVoid.reason}</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 xl:px-5 py-3.5 text-right tabular-nums">
                         <span className="font-semibold">{rupiah(isOpen(s) ? s.bill!.due : s.totalPrice)}</span>
@@ -161,7 +168,14 @@ export function SessionPayments({ sessions, loading, site, offline, onRefresh, o
                       <td className="whitespace-nowrap px-3 xl:px-5 py-3 text-right">
                         {isOpen(s)
                           ? <button type="button" onClick={() => setPaying(s)} className={primary}>{s.bill!.due > 0 ? <>Terima<span className="hidden xl:inline">&nbsp;pembayaran</span></> : "Buat struk"}</button>
-                          : (s.payment || s.source !== "kiosk") && <button type="button" onClick={() => void showReceipt(s)} className={button}>Lihat struk</button>}
+                          : (s.payment || s.source !== "kiosk") && (
+                            <span className="inline-flex items-center gap-2">
+                              <button type="button" onClick={() => void showReceipt(s)} className={button}>Lihat struk</button>
+                              {s.payment
+                                ? <button type="button" onClick={() => setCancelling(s)} aria-label={`Batalkan pembayaran ${nameOf(s)}`} title="Batalkan pembayaran" className={`${button} !px-2.5`}><Undo2 size={14} aria-hidden="true" /></button>
+                                : <span aria-hidden="true" className="w-[36px]" />}
+                            </span>
+                          )}
                       </td>
                     </tr>
                   );
@@ -172,6 +186,14 @@ export function SessionPayments({ sessions, loading, site, offline, onRefresh, o
         )}
       </section>
 
+      {cancelling && (
+        <CancelPaymentDialog
+          sessionId={cancelling.id}
+          name={nameOf(cancelling)}
+          payment={cancelling.payment!}
+          onClose={() => { setCancelling(null); void onRefresh(); }}
+        />
+      )}
       {paying && (
         <SessionPayDialog
           sessionId={paying.id}

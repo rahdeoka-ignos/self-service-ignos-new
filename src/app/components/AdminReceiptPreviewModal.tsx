@@ -57,7 +57,7 @@ export function AdminReceiptPreviewModal({
         ? "TUNAI (CASH)"
         : receiptData.paymentMethod === "qris"
         ? "QRIS (NON-TUNAI)"
-        : receiptData.paymentMethod ? "TRANSFER BANK" : "LUNAS SAAT BOOKING";
+        : receiptData.paymentMethod ? "TRANSFER BANK" : receiptData.unpaid ? "BELUM TERCATAT" : "LUNAS SAAT BOOKING";
 
     const cashDetail =
       receiptData.paymentMethod === "cash" && typeof receiptData.cashReceived === "number"
@@ -243,7 +243,7 @@ _Terima kasih telah berfoto bersama kami di ${receiptData.studioName || FALLBACK
                     ? "TUNAI (CASH)"
                     : receiptData.paymentMethod === "qris"
                     ? "QRIS (NON-TUNAI)"
-                    : receiptData.paymentMethod ? "TRANSFER BANK" : "LUNAS SAAT BOOKING"}
+                    : receiptData.paymentMethod ? "TRANSFER BANK" : receiptData.unpaid ? "BELUM TERCATAT" : "LUNAS SAAT BOOKING"}
                 </span>
               </div>
               {receiptData.paymentMethod === "cash" && typeof receiptData.cashReceived === "number" && (

@@ -44,6 +44,8 @@ export interface KioskThemeConfig {
   enableAddonsStep: boolean;
   enableStoryQuestion: boolean;
   freeEventMode: boolean;
+  /** Staff take the payments on this kiosk; absent means yes. */
+  kioskPayments?: boolean;
   // Shortcut di pojok kiri bawah Home
   enableHomeAddonsShortcut: boolean;
   enableHomePasFotoShortcut: boolean;

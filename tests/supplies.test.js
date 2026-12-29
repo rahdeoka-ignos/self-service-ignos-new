@@ -72,3 +72,21 @@ test('reading ink never fails the status: missing ipptool or no markers give nul
   assert.equal(await readInkMarkers('X', { run: (_c, _a, _o, cb) => cb(Object.assign(new Error('spawn ipptool ENOENT'), { code: 'ENOENT' }), '') }), null);
   assert.equal(await readInkMarkers('X', { run: (_c, _a, _o, cb) => cb(null, 'printer-name (nameWithoutLanguage) = X') }), null);
 });
+
+test('sheets of a cancelled print go back, unless the paper was counted again since', (t) => {
+  let at = '2026-11-29T10:00:00Z';
+  const stock = createPaperStock({ file: tmpFile(t), now: () => new Date(at) });
+  assert.equal(stock.giveBack('4r', 1, at), null); // not tracked
+  stock.set('4r', { sheets: 20, lowAt: 5 });
+  stock.consume('4r', 3);
+  stock.giveBack('4r', 2, '2026-11-29T10:05:00Z');
+  assert.equal(stock.all()['4r'].sheets, 19);
+  stock.giveBack('4r', 5, '2026-11-29T10:05:00Z');
+  assert.equal(stock.all()['4r'].sheets, 20); // never more than was loaded
+  stock.consume('4r', 4);
+  at = '2026-11-29T11:00:00Z';
+  stock.set('4r', { sheets: 16, lowAt: 5 });
+  assert.equal(stock.giveBack('4r', 4, '2026-11-29T10:30:00Z'), null);
+  assert.equal(stock.giveBack('4r', 1, 'kapan'), null);
+  assert.equal(stock.all()['4r'].sheets, 16);
+});
