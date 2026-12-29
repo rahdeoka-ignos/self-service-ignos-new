@@ -602,7 +602,7 @@ export function AdminPricingPage() {
                     : "Atur harga jual per item dan matikan produk yang tidak tersedia di studio Anda."}
                 </p>
                 <p className="text-[12px] text-[var(--admin-muted,#92989d)] leading-[1.7] mt-1">
-                  Video pratinjau tiap add-on bisa diganti di sini (MP4). File langsung disimpan di komputer ini, tidak ikut tombol Simpan dan tidak tersinkron ke kiosk lain.
+                  Video pratinjau yang diganti di sini hanya untuk komputer ini dan langsung tersimpan. Untuk semua kiosk sekaligus, ganti di panel owner: Harga &amp; Paket → Gambar add-on.
                 </p>
               </div>
               <span className="text-[12px] text-[var(--admin-muted,#92989d)] shrink-0 font-normal">

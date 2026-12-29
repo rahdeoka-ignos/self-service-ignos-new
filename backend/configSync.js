@@ -100,6 +100,12 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
     if (!res.ok && res.status !== 409) throw new Error(data.error || `Server owner menjawab HTTP ${res.status}.`);
     return { status: res.status, ...data };
   };
+  const file = async (path) => {
+    const res = await call("GET", path, undefined, false, 180_000); // up to 10 MB
+    const body = Buffer.from(await res.arrayBuffer()); // read either way: an unread reply can crash Node
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return body;
+  };
   return {
     get: async () => json(await call("GET", "/config")),
     put: async (key, body) => json(await call("PUT", `/config/${key}`, body)),
@@ -110,12 +116,8 @@ export function createConfigApi(config, { fetchImpl = fetch, timeoutMs = 20_000 
       if (!res.ok) throw new Error(`Logo ${name} tidak bisa diunduh (HTTP ${res.status}).`);
       return Buffer.from(await res.arrayBuffer());
     },
-    getDriveFile: async (id) => {
-      const res = await call("GET", `/drive/files/${id}`, undefined, false, 180_000); // up to 10 MB
-      const body = Buffer.from(await res.arrayBuffer()); // read either way: an unread reply can crash Node
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return body;
-    },
+    getDriveFile: (id) => file(`/drive/files/${id}`),
+    getAddonMedia: (id) => file(`/addon-media/${id}`),
   };
 }
 
@@ -147,7 +149,7 @@ export function webCashier(receipts) {
   return { site: typeof receipts.site === "string" && /^https?:\/\/[^\s/]+/i.test(receipts.site) ? receipts.site.slice(0, 200) : "" };
 }
 
-export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, booth = () => "Kiosk", log = console, now = Date.now }) {
+export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, onAddonMedia, booth = () => "Kiosk", log = console, now = Date.now }) {
   const readState = () => {
     try {
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
@@ -166,6 +168,7 @@ export function createConfigSync({ stateFile, docs, assets, catalog, onDrive, bo
     if (onDrive && remote.drive && typeof remote.drive === "object" && onDrive(remote.drive, api)) {
       changes.push("pengaturan Google Drive diperbarui");
     }
+    if (onAddonMedia && Array.isArray(remote.addonMedia)) onAddonMedia(remote.addonMedia, api); // backend/addonPanel.js, in the background
     for (const key of CONFIG_KEYS) {
       const doc = docs[key];
       if (!doc) continue;

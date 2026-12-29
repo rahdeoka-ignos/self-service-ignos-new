@@ -5,7 +5,7 @@ import { BrutalistCard } from "../../components/BrutalistCard";
 import { BrutalistButton } from "../../components/BrutalistButton";
 import { Navigation } from "../../components/Navigation";
 import { Minus, Plus } from "lucide-react";
-import { usePricing } from "../../../context/PricingContext";
+import { addonImage, usePricing } from "../../../context/PricingContext";
 import { DEFAULT_PRICING } from "../../../types/pricing";
 
 export type IdCardOrder = {
@@ -27,7 +27,7 @@ export function IdCardOptions() {
     pricing?.idCards && pricing.idCards.length > 0
       ? pricing.idCards
       : DEFAULT_PRICING.idCards
-  ).filter((c) => c.enabled !== false);
+  ).filter((c) => c.enabled !== false).map((c) => ({ ...c, image: addonImage(pricing, c.image) }));
 
   const [quantities, setQuantities] = useState<{ [id: string]: number }>({});
 

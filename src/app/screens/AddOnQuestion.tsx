@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useKioskTheme } from "../../context/KioskThemeContext";
-import { usePricing } from "../../context/PricingContext";
+import { addonImage, usePricing } from "../../context/PricingContext";
 import { DEFAULT_PRICING } from "../../types/pricing";
 import { nextAfterSoftcopyChoice } from "../../utils/sessionFinish";
 import { hasAddonPurchases } from "../../utils/homeShortcuts.js";
@@ -108,7 +108,7 @@ export function AddOnQuestion() {
         ...addon,
         price,
         state,
-        image: addon.image || "/addons/cetak4r.mp4",
+        image: addonImage(pricing, addon.image) || "/addons/cetak4r.mp4",
         path: addon.path || "/add-ons",
       };
     });

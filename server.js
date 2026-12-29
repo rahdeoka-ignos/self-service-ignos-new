@@ -58,6 +58,7 @@ import { createConfigSync, startConfigSync, RESOLVED } from "./backend/configSyn
 import { presetCatalog } from "./backend/themePresetRequest.js";
 import { applyBranchTheme, splitThemeSave, applyAllPresetRequests } from "./backend/branchTheme.js";
 import { createAddonMedia, installerAppDir } from "./backend/addonMedia.js";
+import { createAddonPanel } from "./backend/addonPanel.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
@@ -527,6 +528,8 @@ const panelTokens = createPanelTokenSource({ getConfig: () => transactionNotifyC
 usePanelTokens(panelTokens);
 // The owner's extra files for every customer folder (backend/driveExtras.js).
 const driveExtrasCache = createExtrasCache({ dir: path.join(DATA_ROOT, "storage/drive-files") });
+// The studio's own add-on pictures, chosen in the owner panel (backend/addonPanel.js).
+const addonPanel = createAddonPanel({ file: path.join(DATA_ROOT, "data/addon-panel.json"), dir: path.join(DATA_ROOT, "storage/addon-media") });
 const driveExtras = createDriveExtras({
   jobsFile: path.join(DATA_ROOT, "data/drive-extras.json"),
   getFiles: () => driveCloud().files, getPath: (file) => driveExtrasCache.path(file),
@@ -3579,14 +3582,14 @@ function branchPricing() {
 app.get("/api/pricing", (req, res) => {
   if (req.query.base === "1") return res.json(readPricing());
   const branch = activeBranch();
-  res.json({ ...branchPricing(), activeBranch: branch ? { id: branch.id, name: branch.name } : null });
+  res.json({ ...branchPricing(), activeBranch: branch ? { id: branch.id, name: branch.name } : null, addonMedia: addonPanel.urls() });
 });
 
 const savePricingHandler = (req, res) => {
   let updated;
   try {
-    // activeBranch only describes a GET answer; it is never stored.
-    const { activeBranch: _ignored, ...body } = req.body || {};
+    // activeBranch and addonMedia only describe a GET answer; they are never stored.
+    const { activeBranch: _ignored, addonMedia: _media, ...body } = req.body || {};
     updated = withCleanBranchPrices({ ...readPricing(), ...body }, { strict: true });
     updated.session = cleanStudioRates(updated.session, { strict: true });
     updated = keepBookingPrices(updated, readPricing());
@@ -4542,7 +4545,7 @@ app.post("/api/onboarding", async (req, res) => {
 // Add-Ons). They live in the data folder under the names the add-ons already use, so they stay on
 // this computer and the pricing document does not change. Owner only (backend/security.js).
 const addonMedia = createAddonMedia({ dataRoot: DATA_ROOT, appDir: APP_DIR });
-app.get("/api/addon-media", (req, res) => res.json({ success: true, ...addonMedia.list() }));
+app.get("/api/addon-media", (req, res) => res.json({ success: true, ...addonMedia.list(), panel: addonPanel.list() }));
 app.put("/api/addon-media/:name", async (req, res) => {
   try {
     const status = await addonMedia.save(req.params.name, req, Number(req.headers["content-length"]) || 0);
@@ -4570,6 +4573,7 @@ const DIST_DIR = path.join(APP_DIR, "dist");
 if (fs.existsSync(path.join(DIST_DIR, "index.html"))) {
   app.use("/templates", express.static(TEMPLATES_DIR));
   app.use("/img/branding", express.static(path.join(DATA_ROOT, "public/img/branding")));
+  app.use("/addons/panel", express.static(addonPanel.dir));
   if (addonMedia.editable) app.use("/addons", express.static(addonMedia.customDir));
   app.use(express.static(DIST_DIR, { index: false }));
   // Client-side routes (/admin/…, /session/…) all get the app shell.
@@ -4623,6 +4627,11 @@ app.listen(SERVER_PORT, () => {
       }
       driveExtrasCache.sync(driveCloud().files, api.getDriveFile); // in the background; settings do not wait
       return changed;
+    },
+    onAddonMedia: (list, api) => {
+      addonPanel.sync(list, api.getAddonMedia)
+        .then((changed) => { if (changed) settingsStamp = Date.now(); }) // the customer screen reloads on Home
+        .catch((err) => console.warn("[Add-on] Gambar dari panel:", err.message));
     },
     docs: {
       pricing: { read: readPricing, write: writePricing, mtime: () => fileTime(PRICING_JSON) },

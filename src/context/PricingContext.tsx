@@ -27,6 +27,12 @@ interface PricingContextType {
 const API = "http://localhost:5000";
 const LOCAL_STORAGE_KEY = "ignos_pricing_config";
 
+/** What an add-on shows the customer: the studio's own file from the owner panel, or the built-in one. */
+export function addonImage(pricing: PricingConfig, image?: string): string {
+  const own = image && pricing?.addonMedia?.[image.trim().replace(/^\/addons\//, "")];
+  return own ? `${API}${own}` : image || "";
+}
+
 const PricingContext = createContext<PricingContextType | undefined>(undefined);
 
 export function PricingProvider({ children }: { children: React.ReactNode }) {
@@ -70,7 +76,7 @@ export function PricingProvider({ children }: { children: React.ReactNode }) {
   const savePricing = async (doc: PricingConfig): Promise<SavePricingResult> => {
     try {
       setSaving(true);
-      const { activeBranch: _activeBranch, ...body } = doc;
+      const { activeBranch: _activeBranch, addonMedia: _addonMedia, ...body } = doc;
       const res = await fetch(`${API}/api/pricing`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

@@ -14,6 +14,8 @@ export interface AddonMediaList {
   editable: boolean;
   maxBytes: number;
   files: Record<string, AddonMediaFile>;
+  /** Chosen in the owner panel, for every kiosk: goes before the file of this computer. */
+  panel?: Record<string, { kind: "video" | "image"; size: number; url: string | null }>;
 }
 
 /** "/addons/cetak4r.mp4" → "cetak4r.mp4"; null when the add-on shows something else. Same rule as backend/addonMedia.js. */
@@ -108,6 +110,23 @@ export function AddonMediaControl({
       setBusy("");
     }
   };
+
+  const own = media?.panel?.[slot];
+  if (own) {
+    return (
+      <div className="mt-2.5 flex items-center gap-3">
+        <div className="w-16 h-10 rounded-md overflow-hidden bg-[var(--admin-tab,#343638)] shrink-0">
+          {own.url && (own.kind === "video"
+            ? <video src={`${API}${own.url}`} muted loop autoPlay playsInline preload="metadata" className="w-full h-full object-cover" />
+            : <img src={`${API}${own.url}`} alt="" className="w-full h-full object-cover" />)}
+        </div>
+        <div className="min-w-0 flex-1 text-[11px] leading-[1.5] text-[#c0d0e7]">
+          {own.url ? `Dari panel owner · ${own.size < 100_000 ? `${Math.ceil(own.size / 1024)} KB` : megabytes(own.size)}` : "Dari panel owner, sedang diunduh"}
+          <div className="text-[var(--admin-muted,#92989d)]">Ganti di panel: Harga &amp; Paket → Gambar add-on</div>
+        </div>
+      </div>
+    );
+  }
 
   let status: string;
   if (!media) status = `Status ${noun} tidak terbaca.`;
