@@ -20,8 +20,8 @@ export interface Till {
   notice: string | null;
 }
 export interface TillTotals { opening: number; sales: number; in: number; out: number; expected: number }
-/** `totals` null: no connection, so the difference comes later. `late`: a cash payment is not in the booking web yet. */
-export interface TillCheck { totals: TillTotals | null; late: boolean }
+/** `hidden`: opened with the staff PIN, so the difference goes to the owner only. `totals` null: no connection, it comes later. `late`: a cash payment is not in the booking web yet. */
+export interface TillCheck { totals: TillTotals | null; hidden?: boolean; late: boolean }
 
 export type TillAction = "open" | "move" | "check" | "close" | "dismiss";
 

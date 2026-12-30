@@ -148,15 +148,20 @@ export function createTill({ file, getConfig, getBooth, sendSales = async () => 
       if (why.length < 3) refuse("Tulis keterangannya dulu.");
       return act({ type: "move", shift: opened().id, kind, amount: cash, reason: why }, name);
     },
-    /** What should be in the drawer, only after a count: { totals } or { totals: null } without a connection. The first count is remembered. */
-    async check({ counted }) {
+    /**
+     * What should be in the drawer, only after a count: { totals } or { totals: null } without a connection. The first count is
+     * remembered. `reveal` false (staff): { hidden: true }, because whoever knows the difference can count until it fits.
+     */
+    async check({ counted }, { reveal = true } = {}) {
       const cash = money(counted, "Hitungan uang");
       const shift = opened();
       const state = read();
       if (state.firstCount?.shift !== shift.id) write({ ...state, firstCount: { shift: shift.id, counted: cash } });
       await Promise.race([sendSales().catch(() => {}), new Promise((done) => { setTimeout(done, TIMEOUT_MS).unref?.(); })]); // staff are waiting
-      if ((await sync()) === null) return { totals: null };
-      if (tillView(read()).shift?.id !== shift.id) refuse("Kasir sudah ditutup di komputer lain.");
+      const reached = (await sync()) !== null;
+      if (reached && tillView(read()).shift?.id !== shift.id) refuse("Kasir sudah ditutup di komputer lain.");
+      if (!reveal) return { totals: null, hidden: true };
+      if (!reached) return { totals: null };
       const reply = await call("GET", "/till/expected");
       return { totals: reply?.status === 200 && reply.data?.shift === shift.id ? reply.data.totals : null };
     },
