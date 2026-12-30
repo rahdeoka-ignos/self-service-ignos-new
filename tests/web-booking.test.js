@@ -210,7 +210,7 @@ test("the customer screen reads a bill, staff routes stay behind the PIN", () =>
   const call = (method, p) => { let passed = false, status = 200; guard({ method, path: p, headers: {} }, { status(s) { status = s; return this; }, json() {} }, () => { passed = true; }); return passed || status; };
   const id = `KIOSK-${"a".repeat(36)}`;
   assert.equal(call("GET", `/session-bill/${id}`), true);
-  for (const action of ["open", "booking", "pay", "whatsapp", "receipt"]) assert.equal(call("POST", `/session-bill/${id}/${action}`), true); // server.js asks for the PIN or its ticket
+  for (const action of ["open", "booking", "member", "pay", "whatsapp", "receipt"]) assert.equal(call("POST", `/session-bill/${id}/${action}`), true); // server.js asks for the PIN or its ticket
   for (const [m, p] of [["GET", "/web-bookings"], ["POST", `/session-bill/${id}/retry`], ["POST", `/session-bill/${id}/done`], ["GET", "/session-bill/CASH-1"]]) assert.equal(call(m, p), 401);
   assert.ok(staffMayCall("GET /web-bookings") && staffMayCall(`POST /session-bill/${id}/retry`));
 });

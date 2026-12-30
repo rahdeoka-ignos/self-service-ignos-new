@@ -26,7 +26,7 @@ function Line({ label, value, strong }: { label: ReactNode; value: ReactNode; st
     </div>
   );
 }
-const itemLine = (i: BillItem, key: string) => <Line key={key} label={i.qty > 1 ? `${i.name} × ${i.qty}` : i.name} value={rupiah(i.qty * i.price)} />;
+const itemLine = (i: BillItem, key: string) => <Line key={key} label={i.qty > 1 ? `${i.name} × ${i.qty}` : i.name} value={i.bonus && !i.price ? "Gratis" : i.price < 0 ? `−${rupiah(-i.qty * i.price)}` : rupiah(i.qty * i.price)} />;
 
 /** Cash notes that make sense for this amount: exact, and the next round ones. */
 function cashChoices(due: number): number[] {
@@ -45,6 +45,7 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [waLink, setWaLink] = useState<string | null>(null);
+  const [memberCode, setMemberCode] = useState("");
   const dialog = useRef<HTMLDivElement>(null);
 
   const run = useCallback(async (job: () => Promise<void>) => {
@@ -88,11 +89,17 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
   const bill = open?.bill;
   const payment = open?.payment;
   const got = Number(received.replace(/\D/g, "")) || 0;
+  const free = open?.member?.state === "member" && !!open.member.bonus && bill?.due === 0;
   const short = method === "cash" && received !== "" && !!bill && got < bill.due;
 
   const pickBooking = (id: string) => run(async () => {
     setReceived("");
     update(await billRequest<BillAnswer & { blocked: string | null }>(sessionId, "booking", { ticket: open!.ticket, booking: id ? Number(id) : null }));
+  });
+  const setMember = (answer: { code: string } | { new: true }) => run(async () => {
+    setReceived("");
+    update({ ...await billRequest<BillAnswer>(sessionId, "member", { ticket: open!.ticket, ...answer }), blocked: open!.blocked });
+    setMemberCode("");
   });
   const pay = () => run(async () => {
     const answer = await billRequest<BillAnswer>(sessionId, "pay", { ticket: open!.ticket, method, due: bill!.due, received: method === "cash" ? got || bill!.due : null });
@@ -131,6 +138,25 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
                 </select>
               </div>
             )}
+            {!payment && open.member?.state === "ask" && (
+              <div className="mb-3 rounded-[10px] bg-[#fffbeb] p-3">
+                <p className="text-[15px] font-medium">Sepertinya ini {open.member.maybe.name}?</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" disabled={busy} onClick={() => void setMember({ new: true })} className={secondary}>Bukan</button>
+                  <button type="button" disabled={busy} onClick={() => open.member?.state === "ask" && void setMember({ code: open.member.maybe.code })} className={primary}>Ya</button>
+                </div>
+              </div>
+            )}
+            {open.member?.state === "member" && <p className="mb-3 text-[15px]"><span className="font-medium">Member {open.member.name}</span> · kunjungan ke-{open.member.visit}{open.member.bonus ? <strong className="block font-semibold text-[#166534]">Berikan: {open.member.bonus.label}</strong> : null}</p>}
+            {!payment && open.member?.state === "none" && !bill.extraOf && bill.items.length > 0 && (
+              <details className="mb-3 text-[15px]">
+                <summary className="flex min-h-11 cursor-pointer items-center font-medium">Punya kode member</summary>
+                <div className="flex gap-2">
+                  <input aria-label="Kode member" autoComplete="off" autoCapitalize="characters" maxLength={9} placeholder="Ada di kartunya" value={memberCode} onChange={(e) => setMemberCode(e.target.value.toUpperCase())} className={`${field} min-w-0 flex-1`} />
+                  <button type="button" disabled={busy || memberCode.replace(/[^A-Z0-9]/g, "").length !== 8} onClick={() => void setMember({ code: memberCode })} className={`${secondary} shrink-0`}>Pakai</button>
+                </div>
+              </details>
+            )}
             <div className="border-y border-[#e5e5e5] py-2">
               {bill.items.map((i, n) => itemLine(i, `i${n}`))}
               {bill.extras.map((i, n) => itemLine(i, `e${n}`))}
@@ -163,7 +189,7 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
                         {method !== "cash" && <p className="mt-3 text-[14px] text-[#525252]">Cek dulu uangnya sudah masuk.</p>}
                       </fieldset>
                     )}
-                    <button type="button" onClick={() => void pay()} disabled={busy || short || (bill.due === 0 && !bill.booking)} className={`${primary} mt-4 w-full`}>{busy ? "Menyimpan…" : bill.due > 0 ? `Terima ${rupiah(bill.due)}` : "Buat struk"}</button>
+                    <button type="button" onClick={() => void pay()} disabled={busy || short || (bill.due === 0 && !bill.booking && !free)} className={`${primary} mt-4 w-full`}>{busy ? "Menyimpan…" : bill.due > 0 ? `Terima ${rupiah(bill.due)}` : "Buat struk"}</button>
                   </>
                 )}
               </>

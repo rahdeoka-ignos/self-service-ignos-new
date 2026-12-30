@@ -65,7 +65,7 @@ import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, bo
 import { revealFile, openFolder } from "./backend/revealFile.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
-import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, publicPayment, receiptMessage, cancelReason, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
+import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, memberLine, publicPayment, receiptMessage, cancelReason, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
 import { createTill } from "./backend/till.js";
 import { readAppUpdateStatus, requestAppUpdate, ACTIONS as APP_UPDATE_ACTIONS } from "./backend/appUpdate.js";
 import { normalizeReviewInvite } from "./backend/reviewInvite.js";
@@ -784,7 +784,20 @@ function softcopyMessageFor(session, link) {
     branding: session?.joinedBonus ? { ...branding, reviewInvite: null } : branding,
     customerName: session?.customerName === "Customer" ? "" : session?.customerName,
     link,
-  });
+  }) + memberLine(session?.member);
+}
+
+/**
+ * Asks the booking web which member card this session belongs to, and keeps it on the session. Without an
+ * answer the session goes on as it was, but a bonus that could not be checked again is not taken off.
+ */
+async function refreshMember(session, answer) {
+  if (!webBooking.connected() || session.payment || session.source !== "kiosk") return session;
+  const member = await webBooking.askMember(session, activeBranch()?.id, answer);
+  const kept = member ?? (session.member?.bonus && !session.member.bonus.booked ? { ...session.member, bonus: null } : session.member);
+  if (JSON.stringify(kept) === JSON.stringify(session.member)) return session;
+  updateDriveSession(session.id, { member: kept });
+  return { ...session, member: kept };
 }
 
 // Kiosk (customer screen, no admin PIN): send this session's Drive link to the customer's number.
@@ -802,6 +815,7 @@ app.post("/api/softcopy/send", async (req, res) => {
     if (sends > MAX_SENDS_PER_SESSION) return res.status(429).json({ success: false, error: "Batas kirim untuk sesi ini sudah tercapai. Minta bantuan staf." });
 
     const link = session.driveWebViewLink || "";
+    Object.assign(session, await refreshMember({ ...session, customerPhone: phone }));
     const record = (status, extra = {}) => updateDriveSession(sessionId, {
       customerPhone: phone,
       softcopySend: { method: flow.method, status, sends, phoneMasked: maskPhone(phone), updatedAt: new Date().toISOString(), ...extra },
@@ -4127,7 +4141,7 @@ function unpaidHere(s) {
 function billAnswer(s) {
   const first = s.extraOf ? firstSession(readSessions(), s.extraOf) : null;
   const due = first ? unpaidHere(first) : 0;
-  return { success: true, connected: webBooking.connected(), payHere: takesPayments(), bill: sessionBill(s), payment: publicPayment(s.payment),
+  return { success: true, connected: webBooking.connected(), payHere: takesPayments(), bill: sessionBill(s), payment: publicPayment(s.payment), member: s.member || null,
     ...(due ? { first: { id: first.id, time: first.time, name: nameOf(first), due } } : {}) };
 }
 const noBill = (res) => res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
@@ -4135,9 +4149,28 @@ const noBill = (res) => res.status(404).json({ success: false, error: "Sesi tida
 const mayTakeMoney = (req, id) => Boolean(req.adminRole) || payTickets.valid(req.body?.ticket, id);
 const askPin = (res) => res.status(403).json({ success: false, needPin: true, error: "Masukkan PIN staf dulu." });
 
-app.get("/api/session-bill/:id", (req, res) => {
+app.get("/api/session-bill/:id", async (req, res) => {
   const s = billSession(req.params.id);
-  return s ? res.json(billAnswer(s)) : noBill(res);
+  // The last page opens this first: a booking has a card without asking for a number.
+  if (!s) return noBill(res);
+  const answer = billAnswer(s.member || webBooking.offline() ? s : await refreshMember(s));
+  res.json(answer.member?.state === "ask" ? { ...answer, member: null } : answer); // whom it looks like is for staff only
+});
+
+// Staff: "Sepertinya ini Dewi?", or the code on the customer's card.
+app.post("/api/session-bill/:id/member", async (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s) return noBill(res);
+  if (!mayTakeMoney(req, s.id)) return askPin(res);
+  if (s.payment) return res.status(409).json({ success: false, error: "Sesi ini sudah dibayar." });
+  const code = String(req.body?.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!req.body?.new && code.length !== 8) return res.status(400).json({ success: false, error: "Kode member terdiri dari 8 huruf dan angka." });
+  try {
+    const before = s.member?.state;
+    const latest = await refreshMember(s, req.body?.new ? { new: true } : { code });
+    if (before === latest.member?.state && latest.member?.code !== code) return res.status(503).json({ success: false, error: "Web booking belum bisa dihubungi. Coba lagi." });
+    res.json(billAnswer(billSession(s.id)));
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
 
 // Staff opens the bill: the booking is read again first, so the amount asked is the amount still due.
@@ -4162,13 +4195,14 @@ app.post("/api/session-bill/:id/open", async (req, res) => {
     if (online && !webBooking.isOpen(s.booking.id)) blocked = "Booking ini sudah punya nota atau dibatalkan di web. Cek di Kasir web, jangan terima uang dua kali.";
     else if (s.booking.webOnly) blocked = "DP booking ini harus dicek dulu. Buat notanya di Kasir web.";
   }
+  if (online && !blocked) s = await refreshMember(s); // the bonus belongs to this bill, as it is now
   const bookings = web ? webBooking.list().bookings : [];
   res.json({ ...billAnswer(s), ticket: payTickets.issue(s.id), online, blocked,
     bookings: s.payment || s.addonsOnly ? [] : bookings.map((b) => ({ id: b.id, time: b.time, name: b.name, product: b.product, due: Math.max(0, b.total - b.paid) })) });
 });
 
 // The booking was not picked at import: staff picks (or removes) it here and the session gets its price.
-app.post("/api/session-bill/:id/booking", (req, res) => {
+app.post("/api/session-bill/:id/booking", async (req, res) => {
   const s = billSession(req.params.id);
   if (!s) return noBill(res);
   if (!mayTakeMoney(req, s.id)) return askPin(res);
@@ -4176,7 +4210,8 @@ app.post("/api/session-bill/:id/booking", (req, res) => {
   if (s.addonsOnly) return res.status(400).json({ success: false, error: "Sesi hanya add-on tidak memakai booking." });
   try {
     const booking = pickedBooking(req.body?.booking);
-    updateDriveSession(s.id, bookingPatch(s, booking, branchPricing()));
+    updateDriveSession(s.id, { ...bookingPatch(s, booking, branchPricing()), member: undefined }); // another booking can be another person
+    await refreshMember(billSession(s.id));
     res.json({ ...billAnswer(billSession(s.id)), blocked: booking?.webOnly ? "DP booking ini harus dicek dulu. Buat notanya di Kasir web." : null });
   } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
@@ -4189,10 +4224,11 @@ app.post("/api/session-bill/:id/pay", async (req, res) => {
   const web = webBooking.connected();
   const bill = sessionBill(s);
   // A booking that is already paid in full needs no staff: there is no money to take.
+  const free = s.member?.bonus && bill.due === 0; // a free session of the member program
   if (bill.due > 0 || !bill.booking) {
     if (!mayTakeMoney(req, s.id)) return askPin(res);
-    if (!bill.due) return res.status(400).json({ success: false, error: "Tidak ada yang perlu dibayar." });
-    if (!PAY_METHODS.includes(req.body?.method)) return res.status(400).json({ success: false, error: "Pilih cara bayarnya." });
+    if (!bill.due && !free) return res.status(400).json({ success: false, error: "Tidak ada yang perlu dibayar." });
+    if (bill.due > 0 && !PAY_METHODS.includes(req.body?.method)) return res.status(400).json({ success: false, error: "Pilih cara bayarnya." });
     if (Number(req.body?.due) !== bill.due) return res.status(409).json({ success: false, error: "Tagihannya baru saja berubah. Tutup lalu buka lagi tagihannya." });
   }
   if (web && s.booking?.webOnly) return res.status(409).json({ success: false, error: "DP booking ini harus dicek dulu. Buat notanya di Kasir web." });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useBranding } from "../../context/BrandingContext";
 import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive, unpaidReceipt } from "../../utils/sessionBill";
 import type { BillAnswer } from "../../types/booking";
+import { MemberCard } from "./MemberCard";
 import { SessionPayDialog } from "./SessionPayDialog";
 
 /** The bill on the last page, for studios that take payments on the kiosk: what is left to pay, and staff taking it. */
@@ -38,23 +39,29 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
     void load();
   }, []);
 
-  if (!answer?.payHere && !answer?.payment) return null;
+  if (!answer) return null;
   const { bill, payment, first } = answer;
-  if (!bill.total) return null;
-  const extras = bill.extras.reduce((sum, i) => sum + i.qty * i.price, 0);
+  const card = answer.member?.state === "member" ? <MemberCard member={answer.member} /> : null;
+  const free = answer.member?.state === "member" && !!answer.member.bonus && !bill.total;
+  if ((!answer.payHere && !payment) || (!bill.total && !free)) return card;
+  const bonus = bill.extras.find((i) => i.bonus);
+  const extras = bill.extras.reduce((sum, i) => sum + (i.bonus ? 0 : i.qty * i.price), 0);
+  const session = bill.total - extras - (bonus?.price ?? 0);
   const row = "flex items-baseline justify-between gap-6 py-1 text-lg font-bold text-gray-700";
 
   const refresh = () => billRequest<BillAnswer>(sessionId).then(setAnswer).catch(() => {});
 
   return (
+    <>
     <section data-kiosk-ui="surface" aria-label="Pembayaran" className="w-full rounded-3xl border-4 border-black bg-white px-8 py-6 [@media(max-height:950px)]:py-4 text-left text-black shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
-      {bill.total > extras && <p className={row}><span>{bill.booking?.product ?? bill.items[0]?.name ?? "Sesi foto"}</span><span className="shrink-0 tabular-nums">{rupiah(bill.total - extras)}</span></p>}
-      {extras > 0 && <p className={row}><span>{bill.total > extras ? "Tambahan" : "Add-on"}</span><span className="shrink-0 tabular-nums">{rupiah(extras)}</span></p>}
+      {session > 0 && <p className={row}><span>{bill.booking?.product ?? bill.items[0]?.name ?? "Sesi foto"}</span><span className="shrink-0 tabular-nums">{rupiah(session)}</span></p>}
+      {extras > 0 && <p className={row}><span>{session > 0 ? "Tambahan" : "Add-on"}</span><span className="shrink-0 tabular-nums">{rupiah(extras)}</span></p>}
+      {bonus && <p className={row}><span className="[overflow-wrap:anywhere]">{bonus.name}</span><span className="shrink-0 tabular-nums">{bonus.price < 0 ? `−${rupiah(-bonus.price)}` : "Gratis"}</span></p>}
       {bill.paid > 0 && <p className={row}><span>Sudah dibayar</span><span className="shrink-0 tabular-nums">−{rupiah(bill.paid)}</span></p>}
       <p data-kiosk-ui="divider" className="mt-2 flex items-baseline justify-between gap-6 border-t-4 border-dashed border-gray-300 pt-3 text-3xl font-black">
-        <span>{payment ? "Lunas" : "Sisa bayar"}</span><span className="shrink-0 tabular-nums">{payment?.method ? `${PAY_LABELS[payment.method]} ${rupiah(payment.amount)}` : payment ? "" : rupiah(bill.due)}</span>
+        <span>{payment ? "Lunas" : free ? "Gratis" : "Sisa bayar"}</span><span className="shrink-0 tabular-nums">{payment?.method ? `${PAY_LABELS[payment.method]} ${rupiah(payment.amount)}` : payment || free ? "" : rupiah(bill.due)}</span>
       </p>
-      {!payment && bill.due > 0 && (
+      {!payment && (bill.due > 0 || (free && !bill.booking)) && (
         <button data-kiosk-ui="control" data-kiosk-tone="primary" type="button" onClick={() => setPaying(true)} className="mt-4 w-full cursor-pointer rounded-xl border-4 border-black bg-black px-8 py-4 [@media(max-height:950px)]:py-3 text-2xl font-bold text-white transition-colors hover:bg-white hover:text-black">Bayar ke staf</button>
       )}
       {payment && <button data-kiosk-ui="control" type="button" onClick={() => setPaying(true)} className="mt-4 w-full cursor-pointer rounded-xl border-2 border-black px-6 py-3 text-lg font-bold">Struk lagi</button>}
@@ -64,5 +71,7 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
       {paying && <SessionPayDialog sessionId={sessionId} customerName={customerName} askPin onClose={() => setPaying(false)} onChange={setAnswer} />}
       {payingFirst && first && <SessionPayDialog sessionId={first.id} customerName={first.name} askPin onClose={() => { setPayingFirst(false); void refresh(); }} onChange={() => {}} />}
     </section>
+    {card}
+    </>
   );
 }

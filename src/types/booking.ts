@@ -28,7 +28,10 @@ export interface WebBooking {
 export interface BillItem {
   name: string;
   qty: number;
+  /** Below zero: a member bonus that was taken off. */
   price: number;
+  /** The member bonus of this bill, not part of the booking. */
+  bonus?: boolean;
 }
 
 export type PayMethod = "cash" | "qris" | "transfer";
@@ -68,6 +71,12 @@ export interface VoidedPayment {
   reason: string;
 }
 
+/** The member card of a session (booking web, Program member). */
+export type SessionMember =
+  | { state: "off" | "none" }
+  | { state: "ask"; maybe: { code: string; name: string } }
+  | { state: "member"; code: string; name: string; visit: number; steps: number; url: string; bonus: { label: string; discount: number; booked: boolean } | null; next: { visit: number; label: string } | null };
+
 export interface BillAnswer {
   success: boolean;
   connected: boolean;
@@ -75,6 +84,7 @@ export interface BillAnswer {
   payHere: boolean;
   bill: SessionBill;
   payment: SessionPayment | null;
+  member: SessionMember | null;
   /** An addition whose first session is not paid on this kiosk yet. */
   first?: { id: string; time: string; name: string; due: number };
 }
