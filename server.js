@@ -41,6 +41,7 @@ import { createCustomerFolder, uploadExtraFile, trashExtraFile, allowFileComment
 import { createPanelTokenSource, writeDriveCloud, filesToUpload, drivePanelLoginChanged } from "./backend/driveCloud.js";
 import { createExtrasCache, createDriveExtras, EXTRAS_RETRY_MS } from "./backend/driveExtras.js";
 import { createStateStore } from "./backend/driveAccount.js";
+import { askBooth, bookingPlaces, BILL_ACTIONS, cleanUse, describeUse, OWNER_HEADER, refusal } from "./backend/boothDesk.js";
 import { createSessionReceipts, isWorkSheet, MAX_RECEIPT_BYTES, sessionPhotosDir } from "./backend/sessionReceipts.js";
 import { readOnboarding, updateOnboarding, onboardingStatus } from "./backend/onboarding.js";
 
@@ -709,6 +710,18 @@ const sessionReceipts = createSessionReceipts({
 });
 const sendReceipts = () => sessionReceipts.process().catch((err) => console.warn("[GDrive] Struk:", err.message));
 setInterval(sendReceipts, 60_000);
+// The cashier opens a bill of this booth: from here on it is the booth's own bill route, with staff at the screen.
+app.use(/^\/api\/print-hub\/session-bill(?=\/)/, requireBoothOfHub, (req, res, next) => {
+  req.adminRole = STAFF;
+  req.ownerChecked = req.headers[OWNER_HEADER] === "1";
+  req.fromHub = true;
+  next();
+});
+app.use((req, res, next) => {
+  if (req.fromHub) req.url = req.url.replace("/api/print-hub/session-bill/", "/api/session-bill/");
+  next();
+});
+app.use("/api/booth-bill/:booth/:id/receipt", express.raw({ type: "application/pdf", limit: MAX_RECEIPT_BYTES }));
 app.use("/api/session-bill/:id/receipt", express.raw({ type: "application/pdf", limit: MAX_RECEIPT_BYTES }));
 
 const queueJob = createQueueJob({
@@ -2078,6 +2091,7 @@ app.post("/api/camera-import/import", async (req, res) => {
     // The staff types who the photos are for; it names the customer's folders (Drive, Hasil Booth).
     const customerName = requireCustomerName(rawName);
     const booking = pickedBooking(bookingId);
+    if (booking) await requireFreeBooking(booking);
     // Kirim ke booth: the photos are checked here, then sent to the booth instead of this gallery.
     const deliver = target
       ? (files, onProgress) => sendToBooth(String(target), files, { clearExisting: body.clearExistingPhotos !== false, force: force === true, customerName, booking, onProgress })
@@ -2149,6 +2163,7 @@ app.post("/api/upload-photos", (req, res) => {
       const clearExisting = req.body.clearExistingPhotos === "true";
       const customerName = requireCustomerName(req.body.customerName);
       const booking = pickedBooking(req.body.booking);
+      if (booking) await requireFreeBooking(booking);
       if (req.body.target) {
         for (const file of req.files) if (!/\.(jpe?g|png|webp)$/i.test(file.originalname)) throw new Error("Format foto tidak didukung.");
         const result = await sendToBooth(req.body.target, req.files.map((f) => ({ path: f.path, name: f.originalname })),
@@ -2169,6 +2184,9 @@ app.post("/api/upload-photos", (req, res) => {
 // ── Kirim ke booth: photos from the cashier (print hub) to one booth (backend/photoSend.js) ──
 // Booth side: the customer screen reports where it is, so the hub can see a booth in use.
 const screenPresence = createScreenPresence();
+// "Kosongkan booth" sends the customer screen back to Home: a screen in a session asks for this moment.
+let sentHomeAt = 0;
+app.get("/api/kiosk/screen", (req, res) => res.json({ success: true, sentHomeAt }));
 app.post("/api/kiosk/screen", (req, res) => {
   screenPresence.report(req.body?.path);
   res.json({ success: true });
@@ -2178,6 +2196,10 @@ app.post("/api/kiosk/screen", (req, res) => {
 
 const photoInbox = createPhotoInbox({ dir: path.join(DATA_ROOT, "storage", "photo-inbox") });
 let photoInboxBusy = false;
+const receivingPhotos = () => Boolean(cameraImporter?.busy || manualUploadBusy || photoInboxBusy);
+const sessionsToday = () => { const today = localDate(); return readSessions().filter((s) => s.date === today); };
+/** What this computer is doing now, for the cashier (backend/boothDesk.js). */
+const boothUse = () => describeUse({ screen: screenPresence.state(), customer: currentCustomer.get(), receiving: receivingPhotos() || photoInbox.pending > 0, sessions: sessionsToday() });
 /** Booth side: only the hub this booth prints through may send photos (same shared token). */
 function requireBoothOfHub(req, res, next) {
   let hub;
@@ -2193,11 +2215,9 @@ app.post("/api/print-hub/photos/begin", requireBoothOfHub, (req, res) => {
     if (cameraImporter?.busy || manualUploadBusy || photoInboxBusy) {
       return res.status(409).json({ success: false, error: "Booth sedang mengimpor foto. Tunggu sebentar lalu kirim lagi." });
     }
-    const screen = screenPresence.state();
-    if (screen.busy && req.body?.force !== true) {
-      return res.status(409).json({ success: false, busy: true, screen: screen.screen,
-        error: `Booth sedang dipakai pelanggan (layar ${screen.screen}). Kirim tetap akan mengganti galeri yang sedang dipilih.` });
-    }
+    // `force` is what "Kirim tetap" of a cashier before 1.0.35 sends; since then a booth is emptied first.
+    const no = req.body?.force === true ? null : refusal(boothUse(), req.body || {});
+    if (no) return res.status(409).json({ success: false, busy: true, ...no });
     res.json({ success: true, ...photoInbox.begin(req.body || {}) });
   } catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
 });
@@ -2214,9 +2234,14 @@ app.post("/api/print-hub/photos/:batch/commit", requireBoothOfHub, async (req, r
     if (cameraImporter?.busy || manualUploadBusy || photoInboxBusy) throw Object.assign(new Error("Booth sedang mengimpor foto. Kirim ulang sebentar lagi."), { status: 409 });
     batch = photoInbox.commit(req.params.batch);
     photoInboxBusy = true;
+    const before = currentCustomer.get();
     const count = await installPhotos(batch.files, { clearExisting: batch.clearExisting });
     // The name the cashier typed comes with the photos (an older hub sends none: the name is cleared).
-    currentCustomer.set(batch.customerName || "", { source: batch.from || "pusat print", booking: batch.booking });
+    // More photos for the customer who is waiting: the booking that came with the first ones stays.
+    const more = !batch.clearExisting && before.name && before.name.toLowerCase() === batch.customerName.toLowerCase();
+    const source = batch.from || "pusat print";
+    if (more) currentCustomer.set(before.name, { source, booking: batch.booking || before.booking });
+    else currentCustomer.set(batch.customerName || "", { source, booking: batch.booking });
     console.log(`[Kirim foto] ${count} foto dari ${batch.from || "pusat print"} dipasang di galeri${batch.customerName ? ` (${batch.customerName})` : ""}.`);
     res.json({ success: true, count, message: `${count} foto sudah diperiksa dan siap di galeri booth.` });
   } catch (err) {
@@ -2227,19 +2252,138 @@ app.post("/api/print-hub/photos/:batch/commit", requireBoothOfHub, async (req, r
 });
 app.post("/api/print-hub/photos/:batch/abort", requireBoothOfHub, (req, res) => { photoInbox.abort(req.params.batch); res.json({ success: true }); });
 
+app.get("/api/print-hub/use", requireBoothOfHub, (req, res) => res.json({ success: true, use: boothUse() }));
+
+// "Kosongkan booth": the customer cancelled or left, or the photos went to the wrong booth.
+app.post("/api/print-hub/photos/clear", requireBoothOfHub, async (req, res) => {
+  if (receivingPhotos() || photoInbox.pending) return res.status(409).json({ success: false, error: "Booth sedang menerima foto. Tunggu sebentar lalu coba lagi." });
+  if (preparingFolders.size) return res.status(409).json({ success: false, error: "Booth sedang menyimpan foto customer. Tunggu sebentar lalu coba lagi." });
+  const { state, name } = boothUse();
+  if (state === "ready") return res.json({ success: true, cleared: 0 });
+  manualUploadBusy = true;
+  photoWatcher?.close();
+  try {
+    let cleared = 0;
+    // An addition to a finished session only borrowed the gallery: the photos of who is next come back.
+    if (sessionExtras.active()) await sessionExtras.close();
+    else {
+      const workDir = path.join(IMPORT_STORAGE_DIR, crypto.randomUUID());
+      const empty = await prepareGallery({ files: [], workDir, photosDir: PHOTOS_DIR, clearExisting: true, copy: async () => {} });
+      const backupDir = path.join(workDir, "previous-gallery");
+      publishGallery({ photosDir: PHOTOS_DIR, thumbsDir: THUMBS_DIR, ...empty, backupDir });
+      cleared = fs.readdirSync(path.join(backupDir, "photos")).length;
+      currentCustomer.set("", { source: "dikosongkan kasir" });
+    }
+    sentHomeAt = Date.now();
+    screenPresence.report("/");
+    console.log(`[Kirim foto] Booth dikosongkan dari kasir${name ? ` (${name})` : ""}: ${cleared} foto disimpan sebagai cadangan.`);
+    res.json({ success: true, cleared });
+  } catch (err) {
+    console.error("[Kirim foto] Booth gagal dikosongkan:", err.message);
+    res.status(500).json({ success: false, error: `Booth belum bisa dikosongkan: ${err.message}` });
+  } finally { manualUploadBusy = false; startFileWatcher(); }
+});
+
+const hubConfig = () => { try { return readHubConfig(PRINT_HUB_JSON); } catch { return { role: "off" }; } };
+/** Hub side: the booths with what they do right now. One that does not answer keeps what its last report said. */
+async function askBooths(token) {
+  return Promise.all(boothRegistry.list().filter((b) => b.role === "kiosk").map(async (b) => {
+    if (!b.online || !b.use) return b;
+    try { return { ...b, use: cleanUse((await askBooth({ url: boothUrl(b), token, route: "use" })).use) ?? b.use }; } catch { return b; }
+  }));
+}
+/** Which bookings are at a booth already, or were: booking id → { booth, state, paid }. */
+async function placesOfBookings() {
+  const hub = hubConfig();
+  if (hub.role === "off") return new Map(); // one computer: importing again replaces its own photos
+  // Photos waiting on this computer itself may be imported again; a finished session here counts.
+  const { bookings } = boothUse();
+  const own = { name: boothName(), use: { bookings: bookings.filter((b) => b.state === "done") } };
+  let others = [];
+  if (hub.role === "hub") others = await askBooths(hub.token);
+  else {
+    try { others = (await fetchHubBooths({ hub, timeoutMs: 2500 })).booths.filter((b) => b.hostname !== os.hostname()); }
+    catch { /* the cashier computer is off: this booth goes by what it knows itself */ }
+  }
+  return bookingPlaces([own, ...others]);
+}
+async function requireFreeBooking(booking) {
+  const place = (await placesOfBookings()).get(booking.id);
+  if (place) throw Object.assign(new Error(place.state === "done" ? `Booking ${booking.name} sudah difoto di ${place.booth}.` : `Booking ${booking.name} sudah ada di ${place.booth}. Kosongkan booth itu dulu kalau mau dipindah.`), { status: 400 });
+}
+
+/** Hub side: the booth with this hostname, ready to be asked something it can do from 1.0.35 on. */
+function deskBooth(hostname) {
+  const hub = hubConfig();
+  if (hub.role !== "hub") throw Object.assign(new Error("Hanya bisa dari komputer pusat print (kasir)."), { status: 400 });
+  const booth = boothRegistry.list().find((b) => b.hostname === hostname && b.role === "kiosk");
+  if (!booth) throw Object.assign(new Error("Booth tidak dikenal. Muat ulang daftarnya."), { status: 404 });
+  if (!booth.online) throw Object.assign(new Error(`${booth.name} sedang offline.`), { status: 502 });
+  if (!booth.use) throw Object.assign(new Error(`Aplikasi di ${booth.name} masih versi lama. Perbarui dulu.`), { status: 409 });
+  return { booth, url: boothUrl(booth), token: hub.token };
+}
+app.post("/api/photo-send/:booth/clear", async (req, res) => {
+  try {
+    const { booth, url, token } = deskBooth(req.params.booth);
+    const { cleared } = await askBooth({ url, token, route: "photos/clear", method: "POST", body: {}, timeoutMs: 30_000 });
+    res.json({ success: true, cleared, name: booth.name });
+  } catch (err) { res.status(err.status || 500).json({ success: false, error: err.message }); }
+});
+
+// ── Pembayaran semua booth di kasir ──
+app.get("/api/print-hub/sessions", requireBoothOfHub, (req, res) => {
+  res.json({ success: true, sessions: takesPayments() ? webBooking.withBills(sessionsToday().filter((s) => s.source === "kiosk")) : [] });
+});
+app.get("/api/booth-sessions", async (req, res) => {
+  const hub = hubConfig();
+  if (hub.role !== "hub") return res.json({ success: true, role: hub.role, booths: [], sessions: [] });
+  const sessions = [];
+  const booths = await Promise.all(boothRegistry.list().filter((b) => b.role === "kiosk").map(async (b) => {
+    const booth = { id: b.hostname, name: b.name };
+    if (!b.online) return { ...booth, problem: "offline" };
+    if (!b.use) return { ...booth, problem: "outdated" };
+    try {
+      const answer = await askBooth({ url: boothUrl(b), token: hub.token, route: "sessions", timeoutMs: 5_000 });
+      for (const s of Array.isArray(answer.sessions) ? answer.sessions : []) sessions.push({ ...s, booth });
+      return { ...booth, problem: null };
+    } catch { return { ...booth, problem: "offline" }; }
+  }));
+  res.json({ success: true, role: "hub", booths, sessions });
+});
+app.all(/^\/api\/booth-bill\/([^/]+)\/(KIOSK-[a-f0-9-]{36})(?:\/([a-z-]+))?$/, async (req, res) => {
+  const [hostname, id, action] = [req.params[0], req.params[1], req.params[2]];
+  if (action ? req.method !== "POST" || !BILL_ACTIONS.includes(action) : req.method !== "GET") return res.status(404).json({ success: false, error: "Tidak ditemukan." });
+  try {
+    const { url, token } = deskBooth(hostname);
+    let body = action ? req.body ?? {} : undefined;
+    const headers = {};
+    if (action === "cancel-payment") {
+      // The PIN stays on this computer: the booth only hears that it was the owner's.
+      const problem = ownerPinProblem(body.pin);
+      if (problem) return res.status(problem.status).json(problem.body);
+      headers[OWNER_HEADER] = "1";
+      body = { reason: body.reason };
+    }
+    const answer = await askBooth({ url, token, route: `session-bill/${id}${action ? `/${action}` : ""}`, method: req.method, body, headers, raw: true, timeoutMs: 30_000 });
+    // 502, not 401: the admin session here is fine, only the booth does not accept this hub.
+    res.status(answer.status === 401 ? 502 : answer.status).json(answer.body);
+  } catch (err) { res.status(err.status || 500).json({ success: false, error: err.message }); }
+});
+
 // Hub side: booths the cashier can send photos to.
-function photoTargets() {
-  let hub = { role: "off" };
-  try { hub = readHubConfig(PRINT_HUB_JSON); } catch {}
+async function photoTargets() {
+  const hub = hubConfig();
   if (hub.role !== "hub") return { role: hub.role, targets: [] };
-  const targets = boothRegistry.list().filter((b) => b.role === "kiosk").map((b) => ({
+  const targets = (await askBooths(hub.token)).map((b) => ({
     id: b.hostname, name: b.name, branch: b.branch, online: b.online, reachable: Boolean(boothUrl(b)),
-    busy: b.screen?.busy === true, screen: b.screen?.label || null,
+    // `state` is null for an older booth: that one only knows whether its screen is in a session.
+    state: b.use?.state ?? null, customer: b.use?.name || "",
+    busy: b.use ? b.use.state !== "ready" : b.screen?.busy === true, screen: b.use ? b.use.screen : b.screen?.label || null,
     appVersion: b.appVersion || null, canReceive: boothCanReceive(b),
   }));
   return { role: "hub", targets };
 }
-app.get("/api/photo-send/targets", (req, res) => res.json({ success: true, ...photoTargets() }));
+app.get("/api/photo-send/targets", async (req, res) => res.json({ success: true, ...(await photoTargets()) }));
 
 // The customer of the photos now in this gallery: the kiosk reads it when a session starts.
 app.get("/api/current-customer", (req, res) => res.json({ success: true, ...currentCustomer.get() }));
@@ -2860,6 +3004,7 @@ function collectBoothReport() {
     port: SERVER_PORT,
     appVersion: APP_VERSION,
     screen: (({ busy, screen, agoSec }) => ({ busy, label: screen, agoSec }))(screenPresence.state()),
+    use: boothUse(),
     // Lets the hub hand over a renewed license (not stored in the booth registry).
     licenseExp: currentLicenseExp(),
   };
@@ -4125,7 +4270,9 @@ app.get("/api/security/pin-status", (req, res) => {
 // ── Tagihan sesi: booking web, sisa bayar, dan nota (backend/webBooking.js) ──
 app.get("/api/web-bookings", async (req, res) => {
   const online = req.query.fresh === "1" ? await webBooking.refresh() : undefined;
-  res.json({ success: true, connected: webBooking.connected(), online, ...webBooking.list() });
+  const { bookings, ...list } = webBooking.list();
+  const places = bookings.length ? await placesOfBookings() : new Map();
+  res.json({ success: true, connected: webBooking.connected(), online, ...list, bookings: bookings.map((b) => (places.has(b.id) ? { ...b, at: places.get(b.id) } : b)) });
 });
 
 /** A session of this kiosk that can still be paid here, or null. */
@@ -4153,7 +4300,8 @@ app.get("/api/session-bill/:id", async (req, res) => {
   const s = billSession(req.params.id);
   // The last page opens this first: a booking has a card without asking for a number.
   if (!s) return noBill(res);
-  const answer = billAnswer(s.member || webBooking.offline() ? s : await refreshMember(s));
+  // `quick`: that page looks every few seconds whether the cashier took the money; nothing is asked of the web.
+  const answer = billAnswer(s.member || req.query.quick || webBooking.offline() ? s : await refreshMember(s));
   res.json(answer.member?.state === "ask" ? { ...answer, member: null } : answer); // whom it looks like is for staff only
 });
 
@@ -4331,6 +4479,14 @@ app.post("/api/session-extras/:id/start", async (req, res) => {
   } finally { manualUploadBusy = false; startFileWatcher(); }
 });
 
+/** Null when this is the owner's PIN, otherwise the answer to give. */
+function ownerPinProblem(pin) {
+  const { role, status, ...problem } = checkPin(pin);
+  // 403, not 401: the admin session is fine, only this PIN is not.
+  if (!role) return { status: status === 401 ? 403 : status, body: { ...problem, error: problem.message } };
+  return role === OWNER ? null : { status: 403, body: { success: false, error: "Itu PIN staf. Pembayaran hanya bisa dibatalkan dengan PIN owner." } };
+}
+
 // A payment taken by mistake: the owner's PIN and a reason take it back, and the session is unpaid again.
 app.post("/api/session-bill/:id/cancel-payment", async (req, res) => {
   const s = billSession(req.params.id);
@@ -4338,10 +4494,8 @@ app.post("/api/session-bill/:id/cancel-payment", async (req, res) => {
   if (!s.payment) return res.status(409).json({ success: false, error: "Pembayaran sesi ini sudah dibatalkan." });
   const reason = cancelReason(req.body?.reason);
   if (reason.length < 3) return res.status(400).json({ success: false, error: "Tulis alasannya dulu." });
-  const { role, status, ...problem } = checkPin(req.body?.pin);
-  // 403, not 401: the admin session is fine, only this PIN is not.
-  if (!role) return res.status(status === 401 ? 403 : status).json({ ...problem, error: problem.message });
-  if (role !== OWNER) return res.status(403).json({ success: false, error: "Itu PIN staf. Pembayaran hanya bisa dibatalkan dengan PIN owner." });
+  const problem = req.ownerChecked ? null : ownerPinProblem(req.body?.pin);
+  if (problem) return res.status(problem.status).json(problem.body);
   try {
     await webBooking.cancelPayment(s.id, { reason });
     if (webBooking.connected()) await webBooking.refresh(); // its booking is open again

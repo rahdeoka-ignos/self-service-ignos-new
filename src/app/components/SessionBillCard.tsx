@@ -39,6 +39,14 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
     void load();
   }, []);
 
+  // The cashier can take this payment on the cashier computer: the bill here follows.
+  const unpaid = !!answer?.payHere && !answer.payment && answer.bill.due > 0;
+  useEffect(() => {
+    if (!unpaid) return;
+    const timer = setInterval(() => billRequest<BillAnswer>(sessionId, "?quick=1").then((a) => { if (a.payment) setAnswer(a); }).catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, [unpaid, sessionId]);
+
   if (!answer) return null;
   const { bill, payment, first } = answer;
   const card = answer.member?.state === "member" ? <MemberCard member={answer.member} /> : null;
@@ -68,8 +76,8 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
       {payment?.status === "refused" && <p role="alert" className="mt-4 text-base font-medium text-red-700">Panggil staf untuk mengecek notanya.</p>}
       {first && <button data-kiosk-ui="control" type="button" onClick={() => setPayingFirst(true)} className="mt-3 w-full cursor-pointer rounded-xl border-2 border-black px-6 py-3 text-lg font-bold">Sesi {first.time} belum dibayar · {rupiah(first.due)}</button>}
       {error && <p role="alert" className="mt-4 text-base font-medium text-red-700">{error}</p>}
-      {paying && <SessionPayDialog sessionId={sessionId} customerName={customerName} askPin onClose={() => setPaying(false)} onChange={setAnswer} />}
-      {payingFirst && first && <SessionPayDialog sessionId={first.id} customerName={first.name} askPin onClose={() => { setPayingFirst(false); void refresh(); }} onChange={() => {}} />}
+      {paying && <SessionPayDialog session={sessionId} customerName={customerName} askPin onClose={() => setPaying(false)} onChange={setAnswer} />}
+      {payingFirst && first && <SessionPayDialog session={first.id} customerName={first.name} askPin onClose={() => { setPayingFirst(false); void refresh(); }} onChange={() => {}} />}
     </section>
     {card}
     </>

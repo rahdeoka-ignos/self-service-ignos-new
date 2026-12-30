@@ -23,6 +23,8 @@ export interface WebBooking {
   notes: string[];
   /** The deposit is unclear: only Kasir web can make this receipt. */
   webOnly: boolean;
+  /** Its photos are at a booth already, or the session is finished there. */
+  at?: { booth: string; state: "waiting" | "used" | "done"; paid: boolean };
 }
 
 export interface BillItem {

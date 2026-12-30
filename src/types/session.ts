@@ -9,6 +9,8 @@ export interface SessionItemBreakdown {
 
 export interface SessionRecord {
   id: string;
+  /** On the cashier computer: the booth that has this session. Without it, this computer. */
+  booth?: { id: string; name: string };
   timestamp: string;
   date: string;
   time: string;

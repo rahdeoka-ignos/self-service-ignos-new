@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { billRequest, PAY_LABELS, rupiah } from "../../utils/sessionBill";
+import { billRequest, PAY_LABELS, rupiah, type BillRef } from "../../utils/sessionBill";
 import { notify } from "../../utils/notify";
 import type { SessionPayment } from "../../types/booking";
 import { StaffPinForm, staffField, staffPrimary, staffSecondary } from "./StaffPinForm";
@@ -10,7 +10,7 @@ const REASONS = ["Salah cara bayar", "Salah sesi", "Customer batal"];
 const OTHER = "Lainnya";
 
 /** Takes a payment back with the owner's PIN and a reason; the session is unpaid again (backend/webBooking.js cancelPayment). */
-export function CancelPaymentDialog({ sessionId, name, payment, onClose }: { sessionId: string; name: string; payment: SessionPayment; onClose: () => void }) {
+export function CancelPaymentDialog({ session, name, payment, onClose }: { session: BillRef; name: string; payment: SessionPayment; onClose: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ export function CancelPaymentDialog({ sessionId, name, payment, onClose }: { ses
     setBusy(true);
     setError(null);
     try {
-      await billRequest(sessionId, "cancel-payment", { pin, reason });
+      await billRequest(session, "cancel-payment", { pin, reason });
       notify.success("Pembayaran Dibatalkan", payment.method === "cash" && picked === "Customer batal" ? `Kembalikan ${rupiah(payment.amount)} ke customer.` : `${name} kembali ke belum dibayar.`);
       onClose();
     } catch (err) {

@@ -11,11 +11,17 @@ const API = "http://localhost:5000";
 export const PAY_LABELS: Record<PayMethod, string> = { cash: "Cash", qris: "QRIS", transfer: "Transfer" };
 export const rupiah = (n: number) => "Rp " + (Number(n) || 0).toLocaleString("id-ID");
 
+/** A session of this computer, or with `booth` (its hostname) one that the cashier opens on a booth. */
+export type BillRef = string | { id: string; booth?: { id: string } };
+const billUrl = (ref: BillRef) => typeof ref === "string" || !ref.booth
+  ? `${API}/api/session-bill/${typeof ref === "string" ? ref : ref.id}`
+  : `${API}/api/booth-bill/${encodeURIComponent(ref.booth.id)}/${ref.id}`;
+
 /** The answer of a bill route, or an error with the server's own words. */
-export async function billRequest<T extends BillAnswer>(sessionId: string, action = "", body?: object): Promise<T> {
+export async function billRequest<T extends BillAnswer>(session: BillRef, action = "", body?: object): Promise<T> {
   let res: Response;
   try {
-    res = await apiFetch(`${API}/api/session-bill/${sessionId}${action && `/${action}`}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+    res = await apiFetch(`${billUrl(session)}${action && (action[0] === "?" ? action : `/${action}`)}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
   } catch {
     throw new Error("Server kiosk tidak menjawab. Coba lagi.");
   }
@@ -69,11 +75,11 @@ export const unpaidReceipt = (sessionId: string, bill: SessionBill, customer: { 
   receiptOf(bill, null, sessionId.slice(0, 14).toUpperCase(), customer, branding);
 
 /** Puts the receipt in the customer's Drive folder. Whoever has the link opens it, so the phone number is masked. */
-export async function sendReceiptToDrive(sessionId: string, data: ReceiptData): Promise<void> {
+export async function sendReceiptToDrive(session: BillRef, data: ReceiptData): Promise<void> {
   try {
     const { blob, blobUrl } = await generateReceiptPdf({ ...data, customerPhone: data.customerPhone && maskPhone(data.customerPhone) });
     URL.revokeObjectURL(blobUrl);
-    const res = await apiFetch(`${API}/api/session-bill/${sessionId}/receipt`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: blob });
+    const res = await apiFetch(`${billUrl(session)}/receipt`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: blob });
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `HTTP ${res.status}`);
   } catch (err) {
     // Paying and printing go on without it; opening the bill again sends it again.

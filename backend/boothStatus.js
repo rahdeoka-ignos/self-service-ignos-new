@@ -2,6 +2,8 @@
 // BEAT_MS (same LAN connection and token as printing). The hub keeps the latest
 // report per computer in memory, so Admin → Status Booth on any machine shows all
 // booths on one screen: online, camera, disk, Drive queue, today's sessions, prints.
+import { cleanUse } from "./boothDesk.js";
+
 export const BEAT_MS = 30_000;
 export const OFFLINE_AFTER_MS = 95_000; // three missed reports
 
@@ -60,6 +62,8 @@ export function normalizeReport(raw = {}) {
     screen: raw.screen && typeof raw.screen === "object"
       ? { busy: raw.screen.busy === true, label: str(raw.screen.label, 40), agoSec: num(raw.screen.agoSec) }
       : null,
+    // Whether the booth is empty and which bookings are there (backend/boothDesk.js); null from an older app.
+    use: cleanUse(raw.use),
   };
 }
 

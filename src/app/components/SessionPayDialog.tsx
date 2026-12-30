@@ -3,12 +3,12 @@ import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import { useBranding } from "../../context/BrandingContext";
 import { inDesktopKiosk } from "../../utils/desktopApp.js";
-import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive } from "../../utils/sessionBill";
+import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive, type BillRef } from "../../utils/sessionBill";
 import { StaffPinForm, staffField as field, staffPrimary as primary, staffSecondary as secondary } from "./StaffPinForm";
 import type { BillAnswer, BillItem, OpenBill, PayMethod } from "../../types/booking";
 
 interface Props {
-  sessionId: string;
+  session: BillRef;
   customerName: string;
   customerPhone?: string;
   /** On the customer screen a staff PIN opens the dialog; in the admin the staff is already known. */
@@ -35,7 +35,7 @@ function cashChoices(due: number): number[] {
 }
 
 /** Staff takes the payment of one session: PIN, booking and bill, then the printed receipt (backend/webBooking.js). */
-export function SessionPayDialog({ sessionId, customerName, customerPhone, askPin, onClose, onChange }: Props) {
+export function SessionPayDialog({ session, customerName, customerPhone, askPin, onClose, onChange }: Props) {
   const { effectiveBranding } = useBranding();
   const [open, setOpen] = useState<OpenBill | null>(null);
   const [method, setMethod] = useState<PayMethod>("cash");
@@ -56,8 +56,8 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
   }, []);
 
   const openBill = useCallback((withPin?: string) => run(async () => {
-    setOpen(await billRequest<OpenBill>(sessionId, "open", { pin: withPin }));
-  }), [run, sessionId]);
+    setOpen(await billRequest<OpenBill>(session, "open", { pin: withPin }));
+  }), [run, session]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -77,7 +77,7 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
   const print = async (answer: BillAnswer) => {
     if (!answer.payment) return;
     const receipt = paidReceipt(answer.bill, answer.payment, { name: customerName, phone: customerPhone }, effectiveBranding);
-    void sendReceiptToDrive(sessionId, receipt);
+    void sendReceiptToDrive(session, receipt);
     try {
       const printed = await printPaidReceipt(receipt, askPin);
       setNotice(printed ? "Struk dikirim ke printer." : "Printer struk belum diatur. Kirim struknya lewat WhatsApp.");
@@ -94,20 +94,20 @@ export function SessionPayDialog({ sessionId, customerName, customerPhone, askPi
 
   const pickBooking = (id: string) => run(async () => {
     setReceived("");
-    update(await billRequest<BillAnswer & { blocked: string | null }>(sessionId, "booking", { ticket: open!.ticket, booking: id ? Number(id) : null }));
+    update(await billRequest<BillAnswer & { blocked: string | null }>(session, "booking", { ticket: open!.ticket, booking: id ? Number(id) : null }));
   });
   const setMember = (answer: { code: string } | { new: true }) => run(async () => {
     setReceived("");
-    update({ ...await billRequest<BillAnswer>(sessionId, "member", { ticket: open!.ticket, ...answer }), blocked: open!.blocked });
+    update({ ...await billRequest<BillAnswer>(session, "member", { ticket: open!.ticket, ...answer }), blocked: open!.blocked });
     setMemberCode("");
   });
   const pay = () => run(async () => {
-    const answer = await billRequest<BillAnswer>(sessionId, "pay", { ticket: open!.ticket, method, due: bill!.due, received: method === "cash" ? got || bill!.due : null });
+    const answer = await billRequest<BillAnswer>(session, "pay", { ticket: open!.ticket, method, due: bill!.due, received: method === "cash" ? got || bill!.due : null });
     update(answer);
     await print(answer);
   });
   const sendWhatsApp = () => run(async () => {
-    const answer = await billRequest<BillAnswer & { waUrl?: string; phoneMasked: string }>(sessionId, "whatsapp", { ticket: open!.ticket, phone });
+    const answer = await billRequest<BillAnswer & { waUrl?: string; phoneMasked: string }>(session, "whatsapp", { ticket: open!.ticket, phone });
     if (!answer.waUrl) return setNotice(`Struk terkirim ke WhatsApp ${answer.phoneMasked}.`);
     const opened = window.open(answer.waUrl, "_blank");
     if (!opened && !inDesktopKiosk()) setWaLink(answer.waUrl);

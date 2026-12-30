@@ -8,8 +8,13 @@ import { CancelPaymentDialog } from "./CancelPaymentDialog";
 import { SessionPayDialog } from "./SessionPayDialog";
 import { TillCard } from "./TillCard";
 
+/** A booth of this cashier computer (print hub). `problem`: why its sessions are not in the list. */
+export interface BoothOfCashier { id: string; name: string; problem: "offline" | "outdated" | null }
+
 interface Props {
-  /** Today's sessions of this computer. */
+  /** The booths of this computer; empty when it has none. */
+  booths: BoothOfCashier[];
+  /** Today's sessions of this computer and its booths. */
   sessions: SessionRecord[];
   loading: boolean;
   /** Does this studio have a booking web? Its Kasir then takes the sales without a photo session. */
@@ -55,7 +60,7 @@ function statusOf(s: SessionRecord): { dot: keyof typeof DOTS; label: string; no
 }
 
 /** Admin → Kasir: staff take the payments of today's sessions, unpaid ones first. */
-export function SessionPayments({ sessions, loading, web, site, offline, onRefresh, onReceipt, onByHand }: Props) {
+export function SessionPayments({ booths, sessions, loading, web, site, offline, onRefresh, onReceipt, onByHand }: Props) {
   const [search, setSearch] = useState("");
   const [paying, setPaying] = useState<SessionRecord | null>(null);
   const [cancelling, setCancelling] = useState<SessionRecord | null>(null);
@@ -63,16 +68,17 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
   const unpaid = sessions.filter((s) => isOpen(s) && s.bill!.due > 0);
   const due = unpaid.reduce((sum, s) => sum + s.bill!.due, 0);
   const noReceipt = sessions.filter(isOpen).length - unpaid.length;
+  const missing = booths.filter((b) => b.problem);
   const refused = sessions.filter((s) => s.payment?.status === "refused");
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const found = q ? sessions.filter((s) => [nameOf(s), s.payment?.number, s.invoiceNumber, s.customerPhone, s.time].some((v) => v?.toLowerCase().includes(q))) : sessions;
+    const found = q ? sessions.filter((s) => [nameOf(s), s.booth?.name, s.payment?.number, s.invoiceNumber, s.customerPhone, s.time].some((v) => v?.toLowerCase().includes(q))) : sessions;
     return [...found.filter(isOpen), ...found.filter((s) => !isOpen(s))];
   }, [sessions, search]);
 
   const settleRefused = async (s: SessionRecord, action: "retry" | "done") => {
     try {
-      const { payment } = await billRequest(s.id, action, {});
+      const { payment } = await billRequest(s, action, {});
       if (payment?.status === "sent") notify.success("Nota Terkirim", `Nota ${payment.number} sudah ada di web.`);
       else if (payment?.status === "refused") notify.error("Nota Masih Ditolak", payment.error || "");
     } catch (err) {
@@ -87,7 +93,7 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
       <header className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div>
           <h1 className="text-[28px] font-semibold leading-[1.25] tracking-[-0.04em] text-[var(--admin-text,#f4f4f5)] sm:text-[30px]">Pembayaran sesi</h1>
-          <p className="mt-1 text-[13px] text-[var(--admin-muted,#92989d)]">Sesi foto hari ini di komputer ini</p>
+          <p className="mt-1 text-[13px] text-[var(--admin-muted,#92989d)]">{booths.length ? "Sesi foto hari ini di semua booth" : "Sesi foto hari ini di komputer ini"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[13px] text-[var(--admin-muted,#92989d)]">{!web ? "Penjualan yang tidak lewat kiosk" : offline ? "Kasir web sedang tidak bisa dibuka" : "Penjualan tanpa sesi foto"}</span>
@@ -104,7 +110,7 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
       {refused.map((s) => (
         <div key={s.id} role="alert" className="flex flex-col gap-3 rounded-xl border border-[var(--admin-border,#2a2d2f)] bg-[var(--admin-raised,#292b2f)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 text-[13px]">
-            <p className="font-medium text-[var(--admin-text,#f4f4f5)]">Nota belum masuk web · {nameOf(s)} · {s.time} · {rupiah(s.payment!.amount)}</p>
+            <p className="font-medium text-[var(--admin-text,#f4f4f5)]">Nota belum masuk web · {nameOf(s)} · {s.booth && `${s.booth.name} · `}{s.time} · {rupiah(s.payment!.amount)}</p>
             <p className="mt-0.5 text-[12px] text-[var(--admin-secondary,#c3c7ca)]">{s.payment!.error}</p>
           </div>
           <div className="flex shrink-0 gap-2">
@@ -129,6 +135,12 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
           </div>
         </div>
 
+        {missing.length > 0 && (
+          <p role="status" className="border-t border-[var(--admin-border,#2a2d2f)] px-5 py-3 text-[13px] text-[var(--admin-secondary,#c3c7ca)]">
+            {missing.map((b) => `${b.name} ${b.problem === "outdated" ? "perlu update" : "offline"}`).join(" · ")}. Sesinya belum tampil di sini.
+          </p>
+        )}
+
         {rows.length === 0 ? (
           <p className="border-t border-[var(--admin-border,#2a2d2f)] py-14 text-center text-[14px] text-[var(--admin-muted,#92989d)]">
             {search.trim() ? "Tidak ketemu." : "Sesi muncul di sini setelah customer selesai di kiosk."}
@@ -150,7 +162,7 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
                   const extras = (s.miscAddons || []).map((m) => `${m.name}${m.qty > 1 ? ` × ${m.qty}` : ""}`);
                   return (
                     <tr key={s.id} className="align-top text-[var(--admin-text,#f4f4f5)]">
-                      <td className="whitespace-nowrap px-3 xl:px-5 py-3.5 tabular-nums">{s.time}</td>
+                      <td className="whitespace-nowrap px-3 xl:px-5 py-3.5 tabular-nums">{s.time}{booths.length > 0 && <span className={small}>{s.booth?.name ?? "Komputer ini"}</span>}</td>
                       <td className="px-3 xl:px-5 py-3.5">
                         <span className="font-medium">{nameOf(s)}</span>
                         {s.customerPhone && <span className={`${small} tabular-nums`}>{s.customerPhone}</span>}
@@ -191,7 +203,7 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
 
       {cancelling && (
         <CancelPaymentDialog
-          sessionId={cancelling.id}
+          session={cancelling}
           name={nameOf(cancelling)}
           payment={cancelling.payment!}
           onClose={() => { setCancelling(null); void onRefresh(); }}
@@ -199,7 +211,7 @@ export function SessionPayments({ sessions, loading, web, site, offline, onRefre
       )}
       {paying && (
         <SessionPayDialog
-          sessionId={paying.id}
+          session={paying}
           customerName={ownName(paying)}
           customerPhone={paying.customerPhone}
           askPin={false}
