@@ -47,7 +47,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   );
 }
 
-/** Staff count the cash drawer. When closing, what should be in it is only shown after the count. */
+/** Staff count the cash drawer. When closing, what should be in it is only shown after the count, and only to the owner. */
 export function TillDialog({ step, till, onClose, onChange }: { step: TillStep; till: Till; onClose: () => void; onChange: (till: Till) => void }) {
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -164,7 +164,8 @@ export function TillDialog({ step, till, onClose, onChange }: { step: TillStep; 
                     {difference !== null && <Row strong label="Selisih" value={difference === 0 ? "Pas" : `${difference < 0 ? "Kurang" : "Lebih"} ${rupiah(Math.abs(difference))}`} />}
                   </div>
                 </div>
-                {!checked.totals && <p className="text-[14px] text-[#92400e]">Belum tersambung ke internet. Selisihnya dihitung nanti.</p>}
+                {checked.hidden && <p className="text-[14px] text-[#525252]">Pastikan hitungannya sudah benar sebelum lanjut.</p>}
+                {!checked.totals && !checked.hidden && <p className="text-[14px] text-[#92400e]">Belum tersambung ke internet. Selisihnya dihitung nanti.</p>}
                 {checked.totals && checked.late && <p className="text-[14px] text-[#92400e]">Ada pembayaran cash yang belum masuk web, jadi selisihnya bisa berubah.</p>}
                 <div>
                   <Label htmlFor="till-left">Ditinggal di laci</Label>

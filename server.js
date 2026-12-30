@@ -4245,8 +4245,9 @@ app.post("/api/till/:action", async (req, res) => {
   if (!["open", "move", "check", "close", "dismiss"].includes(action)) return res.status(404).json({ success: false, error: "Tidak ditemukan." });
   if (!countsTill()) return res.status(400).json({ success: false, error: "Buka & tutup kasir sedang dimatikan." });
   try {
-    const result = await till[action](req.body || {});
-    if (action !== "check") return res.json(tillAnswer(result));
+    if (action !== "check") return res.json(tillAnswer(await till[action](req.body || {})));
+    const result = await till.check(req.body || {}, { reveal: req.adminRole === OWNER }); // the difference is for the owner only
+    if (result.hidden) return res.json({ success: true, ...result, late: false });
     // A payment the booking web does not have yet is not in the calculation.
     const late = readSessions().some((s) => s.payment?.method === "cash" && ["pending", "refused"].includes(s.payment.status));
     res.json({ success: true, ...result, late });

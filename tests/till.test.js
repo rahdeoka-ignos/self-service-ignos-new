@@ -59,6 +59,18 @@ test("a day: open, cash out, count twice, close", async (t) => {
   assert.deepEqual([e.type, e.counted, e.firstCounted, e.left, e.note], ["close", 245000, 240000, 200000, "Kurang kembalian"]);
 });
 
+test("staff never learn what should be in the drawer", async (t) => {
+  const { till, web, sent } = setup(t);
+  await till.open({ by: "Rani", amount: 200000 });
+  assert.deepEqual(await till.check({ counted: 240000 }, { reveal: false }), { totals: null, hidden: true });
+  assert.deepEqual([sent.length, web.calls.some((c) => c.includes("expected"))], [1, false], "payments still go first; the amount is not even asked");
+  web.up = false;
+  assert.deepEqual(await till.check({ counted: 245000 }, { reveal: false }), { totals: null, hidden: true }, "the same answer without internet");
+  web.up = true;
+  await till.close({ by: "Rani", counted: 245000, left: 200000 });
+  assert.equal(web.events.at(-1).firstCounted, 240000, "the owner still sees a changed count");
+});
+
 test("without internet everything is kept, also over a restart, and sent in order later", async (t) => {
   const { till, again, web } = setup(t);
   await till.refresh();
