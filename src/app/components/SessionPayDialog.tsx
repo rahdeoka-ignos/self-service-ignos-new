@@ -5,6 +5,7 @@ import { useBranding } from "../../context/BrandingContext";
 import { inDesktopKiosk } from "../../utils/desktopApp.js";
 import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive, type BillRef } from "../../utils/sessionBill";
 import { KeepsakeDialog } from "./KeepsakeDialog";
+import { MemberCardScan } from "./MemberCardScan";
 import { StaffPinForm, staffField as field, staffPrimary as primary, staffSecondary as secondary } from "./StaffPinForm";
 import type { BillAnswer, BillItem, OpenBill, PayMethod } from "../../types/booking";
 
@@ -48,7 +49,7 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [waLink, setWaLink] = useState<string | null>(null);
-  const [memberCode, setMemberCode] = useState("");
+  const [scanning, setScanning] = useState(false);
   const [picking, setPicking] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
 
@@ -69,10 +70,10 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
   }, [askPin, openBill]);
   useEffect(() => { (dialog.current?.querySelector<HTMLElement>("input") ?? dialog.current)?.focus(); }, [open === null]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy && !picking) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key !== "Escape" || busy || picking) return; if (scanning) setScanning(false); else onClose(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [busy, picking, onClose]);
+  }, [busy, picking, scanning, onClose]);
 
   const update = (answer: BillAnswer & { blocked?: string | null }) => {
     setOpen((o) => (o ? { ...o, ...answer, blocked: answer.blocked ?? null } : o));
@@ -97,14 +98,21 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
   const short = method === "cash" && received !== "" && !!bill && got < bill.due;
 
   const pickBooking = (id: string) => run(async () => {
+    setScanning(false);
     setReceived("");
     update(await billRequest<BillAnswer & { blocked: string | null }>(session, "booking", { ticket: open!.ticket, booking: id ? Number(id) : null }));
   });
-  const setMember = (answer: { code: string } | { new: true }) => run(async () => {
+  const askMember = async (answer: { code: string } | { new: true }) => {
+    const reply = await billRequest<BillAnswer>(session, "member", { ticket: open!.ticket, ...answer });
     setReceived("");
-    update({ ...await billRequest<BillAnswer>(session, "member", { ticket: open!.ticket, ...answer }), blocked: open!.blocked });
-    setMemberCode("");
-  });
+    update({ ...reply, blocked: open!.blocked });
+  };
+  const setMember = (answer: { code: string } | { new: true }) => run(() => askMember(answer));
+  /** The scanner shows its own errors and stays open for the next try. */
+  const scanned = async (code: string) => {
+    setBusy(true);
+    try { await askMember({ code }); setScanning(false); } finally { setBusy(false); }
+  };
   const pay = () => run(async () => {
     const answer = await billRequest<BillAnswer>(session, "pay", { ticket: open!.ticket, method, due: bill!.due, received: method === "cash" ? got || bill!.due : null });
     update(answer);
@@ -153,13 +161,8 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
             )}
             {open.member?.state === "member" && <p className="mb-3 text-[15px]"><span className="font-medium">Member {open.member.name}</span> · kunjungan ke-{open.member.visit}{open.member.bonus ? <strong className="block font-semibold text-[#166534]">Berikan: {open.member.bonus.label}</strong> : null}</p>}
             {!payment && open.member?.state === "none" && !bill.extraOf && bill.items.length > 0 && (
-              <details className="mb-3 text-[15px]">
-                <summary className="flex min-h-11 cursor-pointer items-center font-medium">Punya kode member</summary>
-                <div className="flex gap-2">
-                  <input aria-label="Kode member" autoComplete="off" autoCapitalize="characters" maxLength={9} placeholder="Ada di kartunya" value={memberCode} onChange={(e) => setMemberCode(e.target.value.toUpperCase())} className={`${field} min-w-0 flex-1`} />
-                  <button type="button" disabled={busy || memberCode.replace(/[^A-Z0-9]/g, "").length !== 8} onClick={() => void setMember({ code: memberCode })} className={`${secondary} shrink-0`}>Pakai</button>
-                </div>
-              </details>
+              scanning ? <MemberCardScan busy={busy} onCode={scanned} onClose={() => setScanning(false)} />
+                : <button type="button" disabled={busy} onClick={() => setScanning(true)} className={`${secondary} mb-3 w-full`}>Scan kartu member</button>
             )}
             <div className="border-y border-[#e5e5e5] py-2">
               {bill.items.map((i, n) => itemLine(i, `i${n}`))}
