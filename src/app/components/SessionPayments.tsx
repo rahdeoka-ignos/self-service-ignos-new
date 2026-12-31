@@ -5,6 +5,7 @@ import { sessionLabel } from "../../utils/sessionRates";
 import { notify } from "../../utils/notify";
 import type { SessionRecord } from "../../types/session";
 import { CancelPaymentDialog } from "./CancelPaymentDialog";
+import { KeepsakeDialog } from "./KeepsakeDialog";
 import { SessionPayDialog } from "./SessionPayDialog";
 import { TillCard } from "./TillCard";
 
@@ -63,6 +64,7 @@ function statusOf(s: SessionRecord): { dot: keyof typeof DOTS; label: string; no
 export function SessionPayments({ booths, sessions, loading, web, site, offline, onRefresh, onReceipt, onByHand }: Props) {
   const [search, setSearch] = useState("");
   const [paying, setPaying] = useState<SessionRecord | null>(null);
+  const [choosing, setChoosing] = useState<SessionRecord | null>(null);
   const [cancelling, setCancelling] = useState<SessionRecord | null>(null);
 
   const unpaid = sessions.filter((s) => isOpen(s) && s.bill!.due > 0);
@@ -181,6 +183,7 @@ export function SessionPayments({ booths, sessions, loading, web, site, offline,
                         {isOpen(s) && s.bill!.due > 0 && s.bill!.paid > 0 && <span className={small}>DP {rupiah(s.bill!.paid)}</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 xl:px-5 py-3 text-right">
+                        {!isOpen(s) && s.keepsake?.state === "empty" && <button type="button" onClick={() => setChoosing(s)} className={`${button} mr-2`}>Pilih foto</button>}
                         {isOpen(s)
                           ? <button type="button" onClick={() => setPaying(s)} className={primary}>{s.bill!.due > 0 ? <>Terima<span className="hidden xl:inline">&nbsp;pembayaran</span></> : "Buat struk"}</button>
                           : (s.payment || s.source !== "kiosk") && (
@@ -209,6 +212,7 @@ export function SessionPayments({ booths, sessions, loading, web, site, offline,
           onClose={() => { setCancelling(null); void onRefresh(); }}
         />
       )}
+      {choosing && <KeepsakeDialog session={choosing} name={nameOf(choosing)} onClose={() => setChoosing(null)} onSaved={() => void onRefresh()} />}
       {paying && (
         <SessionPayDialog
           session={paying}

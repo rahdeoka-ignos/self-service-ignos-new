@@ -29,7 +29,7 @@ const publicRoutes = new Set([
 ]);
 const publicPatterns = [
   // The bill of a session just made here: anyone at the kiosk sees it, taking money asks for a staff PIN (server.js).
-  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|member|pay|whatsapp|receipt)$/,
+  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|member|pay|whatsapp|receipt|photos|keepsake)$/,
   // Tambahan customer: the list needs a staff PIN and starting one needs the ticket it gave; closing only puts the gallery back.
   /^POST \/session-extras$/, /^POST \/session-extras\/KIOSK-[a-f0-9-]{36}\/start$/, /^POST \/session-extras\/close$/,
   /^(GET|POST) \/print-hub\/session-bill\/KIOSK-[a-f0-9-]{36}(\/[a-z-]+)?$/,

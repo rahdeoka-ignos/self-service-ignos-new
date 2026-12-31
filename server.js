@@ -64,6 +64,7 @@ import { createTemplateFiles, createTemplateSync } from "./backend/templateSync.
 import { isStarter, starterPricing, resetFor, needsPrices } from "./backend/starter.js";
 import { createPhotoInbox, createScreenPresence, sendPhotosToBooth, boothUrl, boothCanReceive, PHOTO_SEND_MIN_VERSION } from "./backend/photoSend.js";
 import { revealFile, openFolder } from "./backend/revealFile.js";
+import { createKeepsakes, hasKeepsake } from "./backend/keepsake.js";
 import { createSessionExtras, firstSession, nameOf, sharedDriveFolder } from "./backend/sessionExtras.js";
 import { createCurrentCustomer, requireCustomerName, cleanCustomerName, parseSessionStart } from "./backend/sessionCustomer.js";
 import { createWebBooking, createPayTickets, bookingPatch, sessionBill, buildPayment, memberLine, publicPayment, receiptMessage, cancelReason, PAY_METHODS, REFRESH_EVERY_MS as BOOKING_REFRESH_MS } from "./backend/webBooking.js";
@@ -708,6 +709,15 @@ const sessionReceipts = createSessionReceipts({
   upload: uploadExtraFile, remove: trashExtraFile, ready: hasDriveCredentials,
   photosDir: (session) => sessionPhotosDir({ queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR }, session),
 });
+// Foto kenangan of a member's visit, on its way to the booking web (backend/keepsake.js).
+const keepsakes = createKeepsakes({
+  dir: path.join(DATA_ROOT, "data/keepsakes"), getSessions: () => readSessions(), updateSession: updateDriveSession,
+  photosDir: (session) => sessionPhotosDir({ queueDir: UPLOAD_QUEUE_DIR, archiveDir: ARCHIVE_DIR }, session),
+  send: (body) => webBooking.sendKeepsake(body), isOpen: (id) => webBooking.isOpen(id),
+});
+/** The photo of this session as screens see it, or null when it has none to choose. */
+const keepsakeOf = (s) => (webBooking.memberRuns() && hasKeepsake(s, branchPricing().services) ? { state: keepsakes.stateOf(s) } : null);
+const withKeepsakes = (sessions) => (webBooking.memberRuns() ? sessions.map((s) => ({ ...s, keepsake: keepsakeOf(s) })) : sessions);
 const sendReceipts = () => sessionReceipts.process().catch((err) => console.warn("[GDrive] Struk:", err.message));
 setInterval(sendReceipts, 60_000);
 // The cashier opens a bill of this booth: from here on it is the booth's own bill route, with staff at the screen.
@@ -2332,7 +2342,7 @@ app.post("/api/photo-send/:booth/clear", async (req, res) => {
 
 // ── Pembayaran semua booth di kasir ──
 app.get("/api/print-hub/sessions", requireBoothOfHub, (req, res) => {
-  res.json({ success: true, sessions: takesPayments() ? webBooking.withBills(sessionsToday().filter((s) => s.source === "kiosk")) : [] });
+  res.json({ success: true, sessions: takesPayments() ? withKeepsakes(webBooking.withBills(sessionsToday().filter((s) => s.source === "kiosk"))) : [] });
 });
 app.get("/api/booth-sessions", async (req, res) => {
   const hub = hubConfig();
@@ -3521,7 +3531,7 @@ app.get("/api/sessions", (req, res) => {
     success: true,
     date: targetDate,
     summary: summarizeSessions(filteredSessions),
-    sessions: takesPayments() ? webBooking.withBills(filteredSessions) : filteredSessions,
+    sessions: takesPayments() ? withKeepsakes(webBooking.withBills(filteredSessions)) : filteredSessions,
     allAvailableDates,
   });
 });
@@ -4288,7 +4298,7 @@ function unpaidHere(s) {
 function billAnswer(s) {
   const first = s.extraOf ? firstSession(readSessions(), s.extraOf) : null;
   const due = first ? unpaidHere(first) : 0;
-  return { success: true, connected: webBooking.connected(), payHere: takesPayments(), bill: sessionBill(s), payment: publicPayment(s.payment), member: s.member || null,
+  return { success: true, connected: webBooking.connected(), payHere: takesPayments(), bill: sessionBill(s), payment: publicPayment(s.payment), member: s.member || null, keepsake: keepsakeOf(s),
     ...(due ? { first: { id: first.id, time: first.time, name: nameOf(first), due } } : {}) };
 }
 const noBill = (res) => res.status(404).json({ success: false, error: "Sesi tidak ditemukan." });
@@ -4387,7 +4397,25 @@ app.post("/api/session-bill/:id/pay", async (req, res) => {
   const payment = buildPayment(s, { method: req.body?.method, received: req.body?.received == null ? undefined : Math.round(received), branch: activeBranch()?.id, device: boothName(), web });
   updateDriveSession(s.id, { payment, ...(payment.method ? { paymentMethod: payment.method, cashReceived: payment.received, cashChange: payment.change } : {}) });
   await webBooking.flush();
+  void keepsakes.process();
   res.json(billAnswer(billSession(s.id)));
+});
+
+// Foto kenangan: staff see the photos of this session and pick one. The customer finds it in the recap, so never on their own.
+app.post("/api/session-bill/:id/photos", async (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s || !keepsakeOf(s)) return noBill(res);
+  if (!mayTakeMoney(req, s.id)) return askPin(res);
+  res.json({ ...billAnswer(s), ...(await keepsakes.page(s, req.body?.offset)) });
+});
+app.post("/api/session-bill/:id/keepsake", async (req, res) => {
+  const s = billSession(req.params.id);
+  if (!s || !keepsakeOf(s)) return noBill(res);
+  if (!mayTakeMoney(req, s.id)) return askPin(res);
+  try {
+    await keepsakes.choose(s, String(req.body?.photo || ""));
+    res.json(billAnswer(billSession(s.id)));
+  } catch (err) { res.status(400).json({ success: false, error: err.message }); }
 });
 
 // The receipt to the customer's WhatsApp, the same way as the softcopy (Admin → Pesan Softcopy).
@@ -4888,7 +4916,7 @@ app.listen(SERVER_PORT, () => {
   } };
   configSyncRunner = startConfigSync({ sync: syncWithStamp, getConfig: transactionNotifyConfig });
   // Studios with the booking web: today's bookings, and payments that could not be sent yet.
-  const bookingRound = () => { if (webBooking.connected()) void webBooking.refresh().then(() => webBooking.flush()); };
+  const bookingRound = () => { if (webBooking.connected()) void webBooking.refresh().then(() => webBooking.flush()).then(() => keepsakes.process()); };
   setTimeout(bookingRound, 5_000).unref();
   setInterval(bookingRound, BOOKING_REFRESH_MS).unref();
   // What staff counted without internet.

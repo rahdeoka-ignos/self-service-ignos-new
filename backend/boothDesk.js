@@ -14,7 +14,7 @@ import { nameOf } from "./sessionExtras.js";
 
 /** Tells a booth that the hub checked the owner's PIN (cancelling a payment). */
 export const OWNER_HEADER = "x-pocip-owner";
-export const BILL_ACTIONS = ["open", "booking", "member", "pay", "whatsapp", "receipt", "retry", "done", "cancel-payment"];
+export const BILL_ACTIONS = ["open", "booking", "member", "pay", "whatsapp", "receipt", "retry", "done", "cancel-payment", "photos", "keepsake"];
 const STATES = ["ready", "receiving", "waiting", "used"];
 const ASK_TIMEOUT_MS = 2_500;
 

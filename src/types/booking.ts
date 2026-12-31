@@ -79,6 +79,9 @@ export type SessionMember =
   | { state: "ask"; maybe: { code: string; name: string } }
   | { state: "member"; code: string; name: string; visit: number; steps: number; url: string; bonus: { label: string; discount: number; booked: boolean } | null; next: { visit: number; label: string } | null };
 
+/** empty: nothing chosen · waiting: goes with the receipt · saved: the booking web has it · none: this visit is not on a card */
+export interface Keepsake { state: "empty" | "waiting" | "saved" | "none" }
+
 export interface BillAnswer {
   success: boolean;
   connected: boolean;
@@ -87,6 +90,8 @@ export interface BillAnswer {
   bill: SessionBill;
   payment: SessionPayment | null;
   member: SessionMember | null;
+  /** Foto kenangan: null when this session has none to choose. An older booth does not know it. */
+  keepsake?: Keepsake | null;
   /** An addition whose first session is not paid on this kiosk yet. */
   first?: { id: string; time: string; name: string; due: number };
 }

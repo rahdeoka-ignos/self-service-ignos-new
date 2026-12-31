@@ -1,4 +1,4 @@
-import type { SessionPayment, VoidedPayment, WebBooking } from "./booking";
+import type { Keepsake, SessionPayment, VoidedPayment, WebBooking } from "./booking";
 
 export interface SessionItemBreakdown {
   name: string;
@@ -56,6 +56,8 @@ export interface SessionRecord {
   paymentVoids?: VoidedPayment[];
   /** Only when payments are taken on the kiosk: what is still to be paid here (backend/webBooking.js withBills). */
   bill?: { state: "open" | "paid" | "web" | "free"; due: number; paid: number };
+  /** Foto kenangan (backend/keepsake.js); null or absent: nothing to choose. */
+  keepsake?: Keepsake | null;
   driveFolderName?: string;
   driveWebViewLink?: string;
 }

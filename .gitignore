@@ -104,3 +104,5 @@ data/drive-extras.json
 data/drive-cloud.json
 storage/drive-files/
 storage/receipts/
+# Small copies of the keepsake photos on their way to the booking web (backend/keepsake.js)
+data/keepsakes/

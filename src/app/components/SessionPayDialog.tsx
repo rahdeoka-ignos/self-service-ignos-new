@@ -4,6 +4,7 @@ import { Loader2, X } from "lucide-react";
 import { useBranding } from "../../context/BrandingContext";
 import { inDesktopKiosk } from "../../utils/desktopApp.js";
 import { billRequest, PAY_LABELS, paidReceipt, printPaidReceipt, rupiah, sendReceiptToDrive, type BillRef } from "../../utils/sessionBill";
+import { KeepsakeDialog } from "./KeepsakeDialog";
 import { StaffPinForm, staffField as field, staffPrimary as primary, staffSecondary as secondary } from "./StaffPinForm";
 import type { BillAnswer, BillItem, OpenBill, PayMethod } from "../../types/booking";
 
@@ -28,6 +29,8 @@ function Line({ label, value, strong }: { label: ReactNode; value: ReactNode; st
 }
 const itemLine = (i: BillItem, key: string) => <Line key={key} label={i.qty > 1 ? `${i.name} × ${i.qty}` : i.name} value={i.bonus && !i.price ? "Gratis" : i.price < 0 ? `−${rupiah(-i.qty * i.price)}` : rupiah(i.qty * i.price)} />;
 
+const KEEPSAKE_NOTES = { empty: "", waiting: "Dikirim setelah notanya masuk", saved: "Tersimpan", none: "Sesi ini tanpa kartu member" };
+
 /** Cash notes that make sense for this amount: exact, and the next round ones. */
 function cashChoices(due: number): number[] {
   const up = [10000, 50000, 100000].map((step) => Math.ceil(due / step) * step);
@@ -46,6 +49,7 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
   const [notice, setNotice] = useState<string | null>(null);
   const [waLink, setWaLink] = useState<string | null>(null);
   const [memberCode, setMemberCode] = useState("");
+  const [picking, setPicking] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
 
   const run = useCallback(async (job: () => Promise<void>) => {
@@ -65,10 +69,10 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
   }, [askPin, openBill]);
   useEffect(() => { (dialog.current?.querySelector<HTMLElement>("input") ?? dialog.current)?.focus(); }, [open === null]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy && !picking) onClose(); };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [busy, onClose]);
+  }, [busy, picking, onClose]);
 
   const update = (answer: BillAnswer & { blocked?: string | null }) => {
     setOpen((o) => (o ? { ...o, ...answer, blocked: answer.blocked ?? null } : o));
@@ -166,6 +170,13 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
               {payment && payment.change > 0 && <Line label="Kembalian" value={rupiah(payment.change)} />}
             </div>
 
+            {open.keepsake && (
+              <div className="flex items-center justify-between gap-4 border-b border-[#e5e5e5] py-2.5">
+                <p className="min-w-0 text-[15px]">Foto kenangan{KEEPSAKE_NOTES[open.keepsake.state] && <span className="block text-[14px] text-[#525252]">{KEEPSAKE_NOTES[open.keepsake.state]}</span>}</p>
+                {open.keepsake.state !== "none" && <button type="button" disabled={busy} onClick={() => setPicking(true)} className={`${secondary} shrink-0`}>{open.keepsake.state === "empty" ? "Pilih foto" : "Ganti"}</button>}
+              </div>
+            )}
+
             {!payment && (
               <>
                 {!open.online && <p className="mt-3 text-[14px] text-[#92400e]">Web booking sedang tidak terjangkau. Angkanya dari data terakhir, notanya terkirim begitu tersambung lagi.</p>}
@@ -217,6 +228,7 @@ export function SessionPayDialog({ session, customerName, customerPhone, askPin,
         {error && <p role="alert" className="mt-3 text-[14px] text-[#b91c1c]">{error}</p>}
         {error && !open && !askPin && <button type="button" onClick={() => void openBill()} className={`${secondary} mt-3 w-full`}>Coba lagi</button>}
       </div>
+      {picking && open && <KeepsakeDialog session={session} name={customerName || bill?.booking?.name || ""} ticket={open.ticket} onClose={() => setPicking(false)} onSaved={(answer) => update({ ...answer, blocked: open.blocked })} />}
     </div>,
     document.body,
   );

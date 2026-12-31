@@ -49,7 +49,7 @@ export function SessionBillCard({ sessionId, customerName }: { sessionId: string
 
   if (!answer) return null;
   const { bill, payment, first } = answer;
-  const card = answer.member?.state === "member" ? <MemberCard member={answer.member} /> : null;
+  const card = answer.member?.state === "member" ? <MemberCard member={answer.member} keepsake={!!answer.keepsake} /> : null;
   const free = answer.member?.state === "member" && !!answer.member.bonus && !bill.total;
   if ((!answer.payHere && !payment) || (!bill.total && !free)) return card;
   const bonus = bill.extras.find((i) => i.bonus);

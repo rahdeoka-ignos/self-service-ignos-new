@@ -183,13 +183,13 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     } catch { return empty(); }
   };
 
-  async function call(method, path, body) {
+  async function call(method, path, body, timeoutMs = TIMEOUT_MS) {
     const link = getLink();
     if (!link) throw new Error("Kiosk belum tersambung ke web booking.");
     let res, data = null;
     try {
       res = await fetchImpl(link.site + path, { method, headers: { Accept: "application/json", [KEY_HEADER]: link.key, ...(body ? { "Content-Type": "application/json" } : {}) },
-        body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
+        body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
       data = await res.json().catch(() => null);
     } catch { throw new Error("Web booking tidak bisa dihubungi."); }
     return { status: res.status, data };
@@ -206,7 +206,7 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
         if (status !== 200 || !Array.isArray(data?.bookings)) throw new Error(text(data?.error, 200) || `Web booking menjawab HTTP ${status}.`);
         const open = data.bookings.map(cleanBooking).filter(Boolean);
         takeVoids(data.voided);
-        writeJsonAtomic(file, { ...cache, open: open.map((b) => b.id), known: { ...cache.known, ...Object.fromEntries(open.map((b) => [b.id, b])) }, at: now().toISOString(), error: null });
+        writeJsonAtomic(file, { ...cache, member: data.member === true, open: open.map((b) => b.id), known: { ...cache.known, ...Object.fromEntries(open.map((b) => [b.id, b])) }, at: now().toISOString(), error: null });
         return true;
       } catch (err) {
         if (cache.error !== err.message) { log.warn(`[booking] ${err.message}`); writeJsonAtomic(file, { ...cache, error: err.message }); }
@@ -251,6 +251,16 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     } catch { return null; }
     if (answer.code && reply.status === 422) throw new Error(text(reply.data?.error, 200) || "Kode member tidak ditemukan.");
     return reply.status === 200 && reply.data?.success ? cleanMember(reply.data) : null; // a web from before the member program answers 404
+  }
+
+  /** Keepsake photo of a visit (backend/keepsake.js): "saved", "wait" (no visit yet), "none" (there will be none), or null: the web could not be asked. */
+  async function sendKeepsake(body) {
+    let reply;
+    try { reply = await call("POST", "/api/kiosk/keepsake", body, 30_000); } catch { return null; }
+    if (reply.status === 200 && ["saved", "wait", "none"].includes(reply.data?.state)) return reply.data.state;
+    if (reply.status !== 422) return null; // a web from before keepsakes answers 404
+    log.warn(`[booking] Foto kenangan ditolak web: ${text(reply.data?.error, 200)}`);
+    return "none";
   }
 
   /** Bookings that still need a payment, without the ones already paid on this computer. */
@@ -337,7 +347,9 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     connected: () => Boolean(getLink()),
     /** Did the web fail to answer the last time it was asked (every minute)? */
     offline: () => Boolean(getLink() && read().error),
-    refresh, list, flush, cancelPayment, withBills, askMember,
+    refresh, list, flush, cancelPayment, withBills, askMember, sendKeepsake,
+    /** Does the member program run at this branch? As the web said the last time it was asked. */
+    memberRuns: () => Boolean(getLink() && read().member),
     isOpen: (id) => read().open.includes(id),
     /** The newest version of a booking of today, also one that was settled meanwhile. */
     find: (id) => read().known[id] || null,
