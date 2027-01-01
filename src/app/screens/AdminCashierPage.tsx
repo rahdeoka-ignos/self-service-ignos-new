@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { AdminLayout } from "../components/AdminLayout";
 import { useCashier, WebCashierNote } from "../components/WebCashierNote";
-import { SessionPayments } from "../components/SessionPayments";
+import { SessionPayments, type BoothOfCashier } from "../components/SessionPayments";
 import { billRequest, paidReceipt, PAY_LABELS } from "../../utils/sessionBill";
 import { AdminConfirmModal } from "../components/AdminConfirmModal";
 import { AdminReceiptPreviewModal } from "../components/AdminReceiptPreviewModal";
@@ -239,14 +239,21 @@ export function AdminCashierPage() {
     }
   }, [paymentMethod, totalBill]);
 
+  const [booths, setBooths] = useState<BoothOfCashier[]>([]);
   // Fetch History Sessions
   const fetchHistory = async () => {
     try {
       setLoadingHistory(true);
-      const res = await fetch(`${API}/api/sessions`); // today
+      const [res, atBooths] = await Promise.all([
+        fetch(`${API}/api/sessions`), // today
+        // On the cashier computer (print hub): the sessions of its booths as well.
+        paymentsOnly ? fetch(`${API}/api/booth-sessions`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
+      ]);
       if (res.ok) {
         const data: SessionsResponse = await res.json();
-        setHistorySessions(data.sessions || []);
+        const others: SessionRecord[] = atBooths?.sessions || [];
+        setBooths(atBooths?.booths || []);
+        setHistorySessions([...(data.sessions || []), ...others].sort((a, b) => (others.length ? Date.parse(b.timestamp) - Date.parse(a.timestamp) : 0)));
       }
     } catch (err) {
       console.error("Gagal mengambil riwayat transaksi:", err);
@@ -571,7 +578,7 @@ export function AdminCashierPage() {
   // Re-generate Receipt from History
   const handleRegenerateFromHistory = async (s: SessionRecord) => {
     if (s.payment) {
-      const { bill, payment } = await billRequest(s.id);
+      const { bill, payment } = await billRequest(s);
       const receipt = paidReceipt(bill, payment!, { name: s.customerName === "Customer" ? "" : s.customerName, phone: s.customerPhone }, branding);
       const made = await generateReceiptPdf(receipt);
       setGeneratedReceiptData(receipt);
@@ -669,6 +676,7 @@ export function AdminCashierPage() {
           site={webCashier?.site ?? ""}
           offline={webCashier?.offline === true}
           onRefresh={fetchHistory}
+          booths={booths}
           onReceipt={handleRegenerateFromHistory}
           onByHand={() => { handleResetForm(true); setActiveTab("pos"); setForm(webCashier?.booking ? "goods" : "full"); }}
         />

@@ -1,10 +1,11 @@
 import { useSecurity } from "../../context/SecurityContext";
 import { AdminPinModal } from "./AdminPinModal";
 import { apiFetch as fetch } from "../../utils/api";
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { CameraPhotoGrid, CAMERA_API, type GridPhoto } from "./CameraPhotoGrid";
 import type { WebBooking } from "../../types/booking";
 import { rupiah } from "../../utils/sessionBill";
+import { BoothPicker, boothOpen, type SendTarget } from "./BoothPicker";
 import {
   Camera,
   FolderOpen,
@@ -17,20 +18,6 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
-
-interface SendTarget {
-  id: string;
-  name: string;
-  branch?: string | null;
-  online: boolean;
-  reachable: boolean;
-  busy: boolean;
-  screen: string | null;
-  /** Booth app version (reported from 1.0.15). */
-  appVersion?: string | null;
-  /** False for a booth on an app version older than 1.0.14 (cannot take photos from here). */
-  canReceive?: boolean;
-}
 
 interface CameraPreset {
   id: string;
@@ -198,22 +185,21 @@ function AuthenticatedCameraImportModal({
   const [targetId, setTargetId] = useState<string>("");
   const [busyPrompt, setBusyPrompt] = useState<{ screen: string | null; message: string } | null>(null);
   const target = targets.find((t) => t.id === targetId) || null;
+  const loadTargets = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/api/photo-send/targets`);
+      const data = await res.json();
+      if (!res.ok || !data.success) return;
+      setHubRole(data.role || "off");
+      setTargets(data.targets || []);
+    } catch { /* no list: photos go to this computer */ }
+  }, []);
   useEffect(() => {
     if (!isOpen) return;
-    let alive = true;
-    const load = async () => {
-      try {
-        const res = await fetch(`${API}/api/photo-send/targets`);
-        const data = await res.json();
-        if (!alive || !res.ok || !data.success) return;
-        setHubRole(data.role || "off");
-        setTargets(data.targets || []);
-      } catch { /* no list: photos go to this computer */ }
-    };
-    void load();
-    const timer = setInterval(load, 15_000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [isOpen]);
+    void loadTargets();
+    const timer = setInterval(loadTargets, 5_000);
+    return () => clearInterval(timer);
+  }, [isOpen, loadTargets]);
   useEffect(() => { setBusyPrompt(null); }, [targetId]);
 
   // Who the photos are for: required, it names the customer's folders (Google Drive, Hasil Booth).
@@ -225,26 +211,30 @@ function AuthenticatedCameraImportModal({
   const [bookings, setBookings] = useState<WebBooking[]>([]);
   const [bookingId, setBookingId] = useState<number | null>(null);
   const booking = bookings.find((b) => b.id === bookingId) || null;
+  const loadBookings = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/api/web-bookings?fresh=1`);
+      const data = await res.json();
+      if (res.ok && data.success) setBookings(data.connected ? data.bookings : []);
+    } catch { /* the list stays as it was */ }
+  }, []);
+  // Read again when a booth fills up or empties: its booking is taken, or free again.
+  const boothsNow = targets.map((t) => `${t.id}:${t.state}`).join();
   useEffect(() => {
     if (!isOpen) return;
-    let alive = true;
-    const load = async () => {
-      try {
-        const res = await fetch(`${API}/api/web-bookings?fresh=1`);
-        const data = await res.json();
-        if (alive && res.ok && data.success) setBookings(data.connected ? data.bookings : []);
-      } catch { /* the list stays as it was */ }
-    };
-    void load();
-    const timer = setInterval(load, 30_000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [isOpen]);
+    void loadBookings();
+    const timer = setInterval(loadBookings, 30_000);
+    return () => clearInterval(timer);
+  }, [isOpen, boothsNow, loadBookings]);
   const pickBooking = (id: number | null) => {
     const next = bookings.find((b) => b.id === id) || null;
     // The name follows the booking unless the staff typed another one.
     if (!customerName.trim() || customerName === booking?.name.slice(0, 40)) setCustomerName(next ? next.name.slice(0, 40) : "");
     setBookingId(id);
   };
+
+  // The picked booth filled up, or the picked booking turned out to be at a booth already.
+  const blocked = (!!target && !boothOpen(target, customerName, clearExisting)) || !!booking?.at;
 
   // Upload & Progress state
   const [importing, setImporting] = useState(false);
@@ -467,6 +457,10 @@ function AuthenticatedCameraImportModal({
         if (xhr.status === 401) window.dispatchEvent(new Event("ignos-auth-expired"));
         try {
           const res = JSON.parse(xhr.responseText);
+          if (!res.success && res.busy && target?.state) {
+            boothTaken(target);
+            return;
+          }
           if (!res.success && res.busy) {
             setBusyPrompt({ screen: res.screen || null, message: res.error });
             return;
@@ -530,6 +524,12 @@ function AuthenticatedCameraImportModal({
     }
   };
 
+  /** Between picking and sending, the booth got another customer (or the first one started). */
+  const boothTaken = (t: SendTarget) => {
+    setStatusMessage({ type: "error", text: `${t.name} baru saja terisi, jadi fotonya belum dikirim. Pilih booth lain.` });
+    void loadTargets();
+  };
+
   const handleExecuteImport = async (force = false) => {
     if (!scanResult?.scanId || scanning || importing || !selectedPhotos.length) return;
     if (!nameReady) { setNameTouched(true); return; }
@@ -562,6 +562,10 @@ function AuthenticatedCameraImportModal({
         return;
       }
 
+      if (!data?.success && data?.busy && target?.state) {
+        boothTaken(target);
+        return;
+      }
       if (!data?.success && data?.busy) {
         setBusyPrompt({ screen: data.screen || null, message: data.error });
         return;
@@ -1116,13 +1120,14 @@ function AuthenticatedCameraImportModal({
                 className="mt-2 w-full px-3 py-2 text-[13px] bg-white border border-[#e5e5e5] rounded-[7px] outline-none focus:border-[#171717] disabled:opacity-50"
               >
                 <option value="">Tanpa booking</option>
-                {bookings.map((b) => <option key={b.id} value={b.id}>{b.time} · {b.name} · {b.product} · {b.people} orang</option>)}
+                {bookings.map((b) => <option key={b.id} value={b.id} disabled={!!b.at}>{b.time} · {b.name} · {b.product} · {b.people} orang{b.at ? ` · ${b.at.state === "done" ? `sudah foto di ${b.at.booth}` : `di ${b.at.booth}`}` : ""}</option>)}
               </select>
               {booking && (
                 <div className="text-[11px] text-[#666] mt-1.5 tabular-nums">
                   Harga {rupiah(booking.total)} · Dibayar {rupiah(booking.paid)} · Sisa {rupiah(Math.max(0, booking.total - booking.paid))}
                 </div>
               )}
+              {booking?.at && <div role="alert" className="text-[11.5px] text-[#92400e] mt-1.5">Booking ini {booking.at.state === "done" ? "sudah foto" : "sudah ada"} di {booking.at.booth}. Pilih yang lain.</div>}
               {booking?.notes.map((n) => <div key={n} className="text-[11px] text-[#92400e] mt-1.5">{n}</div>)}
             </div>
           )}
@@ -1152,50 +1157,21 @@ function AuthenticatedCameraImportModal({
 
           {/* Kirim ke booth (only on the cashier computer = print hub, with booths connected) */}
           {hubRole === "hub" && targets.length > 0 && (
-            <div className="p-3 bg-[#fafafa] rounded-[9px] border border-[#e8e8e8] space-y-2.5">
-              <div>
-                <div className="text-[13px] font-medium text-[#171717]">Masukkan foto ke</div>
-                <div className="text-[11px] text-[#888] mt-0.5">Pilih booth: foto diperiksa di sini lalu dikirim lewat jaringan ke galeri booth itu.</div>
+            <BoothPicker targets={targets} value={targetId} disabled={importing} customerName={customerName} clearExisting={clearExisting} onPick={setTargetId} onCleared={loadTargets} />
+          )}
+          {busyPrompt && (
+            <div role="alert" className="p-3 rounded-[8px] border border-[#fcd34d] bg-[#fffbeb] text-[12px] text-[#92400e] space-y-2">
+              <div>{busyPrompt.message}</div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setBusyPrompt(null)} className="px-3 py-1.5 rounded-[6px] border border-[#e5e5e5] bg-white text-[#555] cursor-pointer">Batal</button>
+                <button
+                  type="button"
+                  onClick={() => (activeTab === "dragdrop" ? handleUploadDraggedFiles(true) : handleExecuteImport(true))}
+                  className="px-3 py-1.5 rounded-[6px] bg-[#b45309] text-white font-medium cursor-pointer"
+                >
+                  Kirim tetap
+                </button>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {[{ id: "", name: "Komputer ini", online: true, reachable: true, busy: false, screen: null } as SendTarget, ...targets].map((t) => {
-                  const active = t.id === targetId;
-                  const outdated = t.id !== "" && t.canReceive === false;
-                  const disabled = importing || (t.id !== "" && (!t.online || !t.reachable || outdated));
-                  return (
-                    <button
-                      key={t.id || "self"}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => setTargetId(t.id)}
-                      title={outdated ? `Aplikasi di booth ini masih versi lama${t.appVersion ? ` (${t.appVersion})` : ""}. Perbarui ke 1.0.14 atau lebih baru agar bisa menerima foto dari kasir.` : undefined}
-                      className={`px-3 py-1.5 rounded-[7px] border text-[12px] text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${active ? "bg-[#171717] border-[#171717] text-white" : "bg-white border-[#e5e5e5] text-[#333] hover:border-[#bbb]"}`}
-                    >
-                      <span className="font-medium">{t.name}</span>
-                      {t.id !== "" && (
-                        <span className={`block text-[10.5px] ${active ? "text-white/75" : outdated ? "text-[#b91c1c]" : t.busy ? "text-[#b45309]" : "text-[#888]"}`}>
-                          {!t.online ? "Offline" : outdated ? "Perlu update" : !t.reachable ? "Alamat belum diketahui" : t.busy ? `Dipakai pelanggan · ${t.screen || "sesi"}` : "Siap"}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {busyPrompt && (
-                <div className="p-3 rounded-[8px] border border-[#fcd34d] bg-[#fffbeb] text-[12px] text-[#92400e] space-y-2">
-                  <div>{busyPrompt.message}</div>
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => setBusyPrompt(null)} className="px-3 py-1.5 rounded-[6px] border border-[#e5e5e5] bg-white text-[#555] cursor-pointer">Batal</button>
-                    <button
-                      type="button"
-                      onClick={() => (activeTab === "dragdrop" ? handleUploadDraggedFiles(true) : handleExecuteImport(true))}
-                      className="px-3 py-1.5 rounded-[6px] bg-[#b45309] text-white font-medium cursor-pointer"
-                    >
-                      Kirim tetap
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
@@ -1246,7 +1222,7 @@ function AuthenticatedCameraImportModal({
               <button
                 type="button"
                 onClick={() => handleUploadDraggedFiles()}
-                disabled={importing || draggedFiles.length === 0 || !nameReady}
+                disabled={importing || draggedFiles.length === 0 || !nameReady || blocked}
                 title={!nameReady ? "Isi nama customer dulu" : undefined}
                 className="inline-flex items-center justify-center px-4.5 py-2 bg-[#171717] hover:bg-[#333] text-white rounded-[7px] text-[12px] font-medium transition-all cursor-pointer shadow-2xs disabled:opacity-40"
               >
@@ -1268,7 +1244,8 @@ function AuthenticatedCameraImportModal({
                   scanning ||
                   !scanResult?.success ||
                   selectedPhotos.length === 0 ||
-                  !nameReady
+                  !nameReady ||
+                  blocked
                 }
                 title={!nameReady ? "Isi nama customer dulu" : undefined}
                 className="inline-flex items-center justify-center px-4.5 py-2 bg-[#171717] hover:bg-[#333] text-white rounded-[7px] text-[12px] font-medium transition-all cursor-pointer shadow-2xs disabled:opacity-40"

@@ -23,13 +23,16 @@ const publicRoutes = new Set([
   "POST /print-hub/heartbeat", "GET /print-hub/booths",
   // Kirim ke booth: photos from the hub check the hub token (server.js); the customer screen
   // reports where it is (so the cashier sees a booth in use).
-  "POST /print-hub/photos/begin", "POST /kiosk/screen",
+  "POST /print-hub/photos/begin", "POST /kiosk/screen", "GET /kiosk/screen",
+  // Several booths, one cashier (backend/boothDesk.js): the hub token again.
+  "GET /print-hub/use", "POST /print-hub/photos/clear", "GET /print-hub/sessions",
 ]);
 const publicPatterns = [
   // The bill of a session just made here: anyone at the kiosk sees it, taking money asks for a staff PIN (server.js).
-  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|pay|whatsapp|receipt)$/,
+  /^GET \/session-bill\/KIOSK-[a-f0-9-]{36}$/, /^POST \/session-bill\/KIOSK-[a-f0-9-]{36}\/(open|booking|member|pay|whatsapp|receipt)$/,
   // Tambahan customer: the list needs a staff PIN and starting one needs the ticket it gave; closing only puts the gallery back.
   /^POST \/session-extras$/, /^POST \/session-extras\/KIOSK-[a-f0-9-]{36}\/start$/, /^POST \/session-extras\/close$/,
+  /^(GET|POST) \/print-hub\/session-bill\/KIOSK-[a-f0-9-]{36}(\/[a-z-]+)?$/,
   /^PUT \/print-hub\/photos\/[\w-]+\/\d+$/, /^POST \/print-hub\/photos\/[\w-]+\/(commit|abort)$/];
 
 // What a staff PIN may call: the operational menus only (Kasir, Pesan Softcopy, Printer & Kertas,
@@ -45,12 +48,14 @@ const staffRoutes = [
   "GET /till", /^POST \/till\/(open|move|check|close|dismiss)$/,
   // Taking a payment back: server.js asks for the owner's PIN
   /^POST \/session-bill\/[^/]+\/cancel-payment$/,
+  // Sessions of the booths, paid at the cashier
+  "GET /booth-sessions", /^(GET|POST) \/booth-bill\/[^/]+\/[^/]+(\/[a-z-]+)?$/,
   // Pesan Softcopy (connecting or disconnecting Google Drive stays with the owner)
   "GET /gdrive-auth-status", "GET /gdrive-pending-queue", "POST /gdrive-upload-pending",
   "GET /latest-session-drive", "POST /clear-photos",
   "GET /softcopy/pending", /^POST \/softcopy\/pending\/[^/]+\/done$/,
   // Tarik foto kamera (also "Kirim ke booth" from the cashier)
-  /^(GET|POST) \/camera-import\/[\w-]+(\/[\w-]+)?$/, "POST /upload-photos", "GET /photo-send/targets",
+  /^(GET|POST) \/camera-import\/[\w-]+(\/[\w-]+)?$/, "POST /upload-photos", "GET /photo-send/targets", /^POST \/photo-send\/[^/]+\/clear$/,
   // Printer & Kertas: watch the queue and refill paper; printer profiles and print hub stay with the owner
   "GET /printers", "GET /system-printers", "POST /printers/clear-jobs", "POST /printers/cancel-jobs",
   /^(PUT|DELETE) \/paper-stock\/[^/]+$/,

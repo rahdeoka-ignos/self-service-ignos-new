@@ -23,6 +23,9 @@ const text = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007
 const whole = (v, max = 1_000_000_000) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
 const item = (i) => ({ name: text(i?.name, 120) || "Tambahan", qty: Math.max(1, whole(i?.qty, 999) ?? 1), price: whole(i?.price) ?? 0 });
 
+/** An item of a booking; a member bonus taken off there has a price below zero. */
+const bookedItem = (i) => ({ ...item(i), price: Number.isInteger(i?.price) && Math.abs(i.price) <= 1_000_000_000 ? i.price : 0 });
+
 /** { site, key } of the panel's `receipts`, or null. A key never travels over plain http, except to this computer. */
 export function webBookingLink(receipts) {
   const { web, site, key } = receipts || {};
@@ -40,7 +43,7 @@ export function cleanBooking(raw) {
     id, time: text(raw.time, 20), name: text(raw.name, 100), service: text(raw.service, 80), product: text(raw.product, 120), room: text(raw.room, 80),
     kioskService: text(raw.kioskService, 80) || null, kind: raw.kind === "pasfoto" ? "pasfoto" : "photo",
     people, counted, maxPeople: Math.max(counted, whole(raw.maxPeople, 99) ?? 0), personPrice: whole(raw.personPrice) ?? 0,
-    total, paid, items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 40).map(item),
+    total, paid, items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 40).map(bookedItem),
     sheets: whole(raw.sheets, 1000) ?? 0, sheetPrice: whole(raw.sheetPrice) ?? 0,
     notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => text(n, 300)).filter(Boolean).slice(0, 5),
     webOnly: raw.webOnly === true,
@@ -82,9 +85,39 @@ export function sessionBill(s) {
   if (nonNegative(s.softcopyCharge)) extras.push(item({ name: "Softcopy tanpa Story", qty: 1, price: nonNegative(s.softcopyCharge) }));
   const items = b ? b.items : s.addonsOnly ? []
     : [item({ name: [s.serviceName || SERVICE_NAMES[s.serviceId] || "Sesi foto", people > 1 ? `${people} orang` : ""].filter(Boolean).join(" · "), qty: 1, price: nonNegative(s.basePrice) })];
-  const total = nonNegative(s.totalPrice);
   const paid = b?.paid ?? 0;
+  const full = nonNegative(s.totalPrice);
+  // A member bonus lowers what is still to be paid. The web gave the amount and checks it again with the receipt.
+  const bonus = s.member?.state === "member" ? s.member.bonus : null;
+  const discount = bonus && !bonus.booked ? Math.min(nonNegative(bonus.discount), Math.max(0, full - paid)) : 0;
+  if (bonus && !bonus.booked) extras.push({ name: `Bonus member: ${bonus.label}`, qty: 1, price: 0 - discount, bonus: true });
+  const total = full - discount;
   return { ...(s.extraOf ? { extraOf: { id: s.extraOf, time: s.extraOfTime || "" } } : {}), booking: b && { id: b.id, time: b.time, name: b.name, product: b.product, total: b.total, notes: b.notes }, items, extras, total, paid, due: Math.max(0, total - paid) };
+}
+
+/** What the web does not know yet of this bill, without the bonus: that is its own answer. */
+const billItems = (bill) => (bill.booking ? bill.extras : [...bill.items, ...bill.extras]).filter((i) => !i.bonus);
+const bonusOf = (bill) => bill.extras.reduce((n, i) => n - (i.bonus ? i.price : 0), 0);
+
+/** The answer of the web about a member card as it is kept on the session, or null when it is not one. */
+export function cleanMember(raw) {
+  if (["off", "none"].includes(raw?.state)) return { state: raw.state };
+  const code = (v) => (typeof v === "string" && /^[A-Z0-9]{8}$/.test(v) ? v : null);
+  if (raw?.state === "ask") return code(raw.maybe?.code) ? { state: "ask", maybe: { code: raw.maybe.code, name: text(raw.maybe.name, 100) } } : null;
+  const m = raw?.member;
+  if (raw?.state !== "member" || !code(m?.code) || !/^https?:\/\/[^\s"<>]{1,200}$/.test(m.url)) return null;
+  const label = (v) => text(v, 80);
+  return {
+    state: "member", code: m.code, name: text(m.name, 100), visit: Math.max(1, whole(m.visit, 999) ?? 1), steps: Math.max(1, whole(m.steps, 99) ?? 1), url: m.url,
+    bonus: m.bonus && label(m.bonus.label) ? { label: label(m.bonus.label), discount: whole(m.bonus.discount) ?? 0, booked: m.bonus.booked === true } : null,
+    next: m.next && label(m.next.label) ? { visit: whole(m.next.visit, 99) ?? 0, label: label(m.next.label) } : null,
+  };
+}
+
+/** The member paragraph under the softcopy message, so the customer gets one message. */
+export function memberLine(member) {
+  if (member?.state !== "member") return "";
+  return `\n\nKartu member Kakak${member.next ? `, kunjungan ke-${member.next.visit} dapat ${member.next.label}` : ""}:\n${member.url}`;
 }
 
 /** A payment staff took for this session. `body` is what the web gets, fixed at this moment; `web: false`: there is no web to tell. */
@@ -100,7 +133,8 @@ export function buildPayment(session, { method, received, branch, device, web = 
     ...(web ? { body: {
       token, branch: session.branchId || branch || "", booking: bill.booking?.id ?? null, service: session.addonsOnly ? null : session.serviceId || "photo-box", name: name ? String(name).slice(0, 100) : null,
       people: nonNegative(session.peopleCount), session: session.id, device: String(device || "").slice(0, 40) || null,
-      items: bill.booking ? bill.extras : [...bill.items, ...bill.extras], total: bill.total,
+      items: billItems(bill), total: bill.total,
+      ...(session.addonsOnly || session.extraOf ? {} : { ...(session.member?.state === "member" ? { member: session.member.code, discount: bonusOf(bill) } : {}), ...(session.customerPhone ? { phone: session.customerPhone } : {}) }),
       payments: paidWith ? { [paidWith]: bill.due } : {}, received: cash?.received ?? null, at: now.toISOString(),
     } } : {}),
   };
@@ -121,7 +155,7 @@ export function publicPayment(p) {
   return p ? { status: p.status, method: p.method, amount: p.amount, received: p.received ?? null, change: p.change ?? 0, paidAt: p.paidAt, number: p.number, error: p.error || null } : null;
 }
 
-const rupiah = (n) => `Rp ${nonNegative(n).toLocaleString("id-ID")}`;
+const rupiah = (n) => `${n < 0 ? "-" : ""}Rp ${nonNegative(Math.abs(n)).toLocaleString("id-ID")}`;
 export const METHOD_LABELS = { cash: "Cash", qris: "QRIS", transfer: "Transfer" };
 
 /** The receipt as a WhatsApp message. */
@@ -201,6 +235,24 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     throw new Error(text(reply.data?.error, 300) || `Web booking menjawab HTTP ${reply.status}.`);
   }
 
+  /**
+   * The member card of a session, with the bonus for its bill as it is now. Null: the web could not be asked.
+   * `answer`: { code } a card staff typed or confirmed, { new: true } somebody else than the web thought.
+   */
+  async function askMember(session, branch, answer = {}) {
+    if (session.addonsOnly || session.extraOf) return { state: "none" };
+    const bill = sessionBill({ ...session, member: undefined });
+    const known = session.member?.state === "member" ? { code: session.member.code } : {};
+    const name = session.customerName && session.customerName !== "Customer" ? session.customerName : null;
+    let reply;
+    try {
+      reply = await call("POST", "/api/kiosk/member", { branch: session.branchId || branch || "", booking: bill.booking?.id ?? null, name, phone: session.customerPhone || null,
+        service: session.serviceId || "photo-box", people: nonNegative(session.peopleCount), items: billItems(bill), ...(answer.code || answer.new ? answer : known) });
+    } catch { return null; }
+    if (answer.code && reply.status === 422) throw new Error(text(reply.data?.error, 200) || "Kode member tidak ditemukan.");
+    return reply.status === 200 && reply.data?.success ? cleanMember(reply.data) : null; // a web from before the member program answers 404
+  }
+
   /** Bookings that still need a payment, without the ones already paid on this computer. */
   function list() {
     const cache = read();
@@ -275,8 +327,8 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     const billOf = (s) => {
       if (s.payment) return { state: "paid", due: 0, paid: 0 };
       if (s.booking && cache.at && !cache.open.includes(s.booking.id)) return { state: "web", due: 0, paid: 0 };
-      const { due, paid, booking } = sessionBill(s);
-      return { state: due || booking ? "open" : "free", due, paid };
+      const { due, paid, booking, extras } = sessionBill(s);
+      return { state: due || booking || extras.some((i) => i.bonus) ? "open" : "free", due, paid };
     };
     return sessions.map((s) => (s.source === "kiosk" ? { ...s, bill: billOf(s) } : s));
   }
@@ -285,7 +337,7 @@ export function createWebBooking({ file, getLink, getBranch, getSessions, update
     connected: () => Boolean(getLink()),
     /** Did the web fail to answer the last time it was asked (every minute)? */
     offline: () => Boolean(getLink() && read().error),
-    refresh, list, flush, cancelPayment, withBills,
+    refresh, list, flush, cancelPayment, withBills, askMember,
     isOpen: (id) => read().open.includes(id),
     /** The newest version of a booking of today, also one that was settled meanwhile. */
     find: (id) => read().known[id] || null,
