@@ -267,6 +267,17 @@ test('Studio Cats applies from draft and retains its illustration pack after cus
   assert.equal(h.utils.normalizeTheme(legacy).assetPack, 'studio-cats');
 });
 
+test('a kiosk with the old orange Pocip Vector colours turns blue, colours chosen by the studio stay', () => {
+  const h = harness();
+  const blue = h.presets['pocip-vector'];
+  const orange = { ...blue, backgroundColor: '#fff5e7', cardBackgroundColor: '#fffcf5', primaryColor: '#1e1e1b', primaryTextColor: '#fffcf5',
+    textColor: '#24231f', accentColor: '#ff5000', borderColor: '#24231f', homeHeadline: 'Halo' };
+  assert.deepEqual({ ...h.utils.normalizeTheme(orange) }, { ...blue, homeHeadline: 'Halo' });
+  const own = { ...orange, accentColor: '#123456' };
+  assert.deepEqual({ ...h.utils.normalizeTheme(own) }, own);
+  assert.equal(h.utils.normalizeTheme({ ...orange, presetId: 'custom', assetPack: 'none' }).accentColor, '#ff5000');
+});
+
 test('Pocip Vector applies from draft, survives customization, and includes all illustrated scenes', async () => {
   const h = harness();
   h.fetch(async (_url, init) => init ? response(JSON.parse(init.body)) : { ok: true, json: async () => h.presets['neo-brutalism'] });
@@ -279,7 +290,7 @@ test('Pocip Vector applies from draft, survives customization, and includes all 
   const save = nodes(h.renderEditor()).find(node => node.type === 'button' && label(node).includes('Terapkan ke Kiosk'));
   await save.props.onClick();
   assert.equal(h.render().theme.presetId, 'pocip-vector');
-  assert.equal(h.render().theme.accentColor, '#ff5000');
+  assert.equal(h.render().theme.primaryColor, '#0366f4');
   await h.render().saveTheme({ ...h.render().theme, presetId: 'custom', homeHeadline: 'Kenangan studio kita' });
   const reloaded = h.utils.normalizeTheme(h.writes.at(-1));
   assert.equal(reloaded.assetPack, 'pocip-vector');
@@ -289,7 +300,8 @@ test('Pocip Vector applies from draft, survives customization, and includes all 
   for (const scene of ['welcome', 'studio', 'booth', 'friends', 'frames', 'keepsake', 'ready']) {
     const svg = fs.readFileSync(`public/themes/pocip-vector/${scene}.svg`, 'utf8');
     assert.match(svg, /<svg/);
-    assert.match(svg, /#ff5000/);
+    assert.match(svg, /#0366f4/i);
+    assert.doesNotMatch(svg, /#ff5000/i);
     assert.doesNotMatch(svg, /<script|<foreignObject/);
   }
 });

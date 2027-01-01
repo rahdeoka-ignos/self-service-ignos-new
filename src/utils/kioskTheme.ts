@@ -16,6 +16,11 @@ export function isValidTheme(theme: KioskThemeConfig) {
     && Object.hasOwn(fontMap, theme.fontFamily)
     && Object.hasOwn(getShadowMap('#000000'), theme.shadowStyle);
 }
+// Colours of the Pocip Vector preset up to 1.0.35, when its pictures were still orange.
+const ORANGE_POCIP: Record<(typeof colorKeys)[number], string> = {
+  backgroundColor: '#fff5e7', cardBackgroundColor: '#fffcf5', primaryColor: '#1e1e1b', primaryTextColor: '#fffcf5',
+  textColor: '#24231f', accentColor: '#ff5000', borderColor: '#24231f',
+};
 export function normalizeTheme(value: unknown): KioskThemeConfig {
   const base = THEME_PRESETS['neo-brutalism'];
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...base };
@@ -32,6 +37,10 @@ export function normalizeTheme(value: unknown): KioskThemeConfig {
   if (!Object.hasOwn(fontMap, result.fontFamily)) result.fontFamily = base.fontFamily;
   if (!Object.hasOwn(getShadowMap('#000000'), result.shadowStyle)) result.shadowStyle = base.shadowStyle;
   if (result.assetPack !== 'none' && result.assetPack !== 'woset-play' && result.assetPack !== 'riso-zine' && result.assetPack !== 'analog-archive' && result.assetPack !== 'studio-cats' && result.assetPack !== 'pocip-vector') result.assetPack = 'none';
+  // The pictures are blue now: a kiosk that still has the old preset colours follows, colours chosen by the studio stay.
+  if (result.assetPack === 'pocip-vector' && colorKeys.every(key => result[key].toLowerCase() === ORANGE_POCIP[key])) {
+    for (const key of colorKeys) result[key] = THEME_PRESETS['pocip-vector'][key];
+  }
   return result;
 }
 export function themeVariables(theme: KioskThemeConfig) {

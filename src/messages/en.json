@@ -73,6 +73,8 @@
     "gallery": "Photo Gallery",
     "preview": "Preview",
     "templateLayout": "Template Layout",
+    "slotPlace": "Click to place",
+    "slotEmpty": "Empty",
     "template": "Template {{number}}",
     "filter": "Filter",
 
@@ -129,7 +131,7 @@
     }
   },
   "addons": {
-    "title": "Additional Prints",
+    "title": "Anything to add?",
     "subtitle": "Would you like to add more prints?",
     "addButton": "Add",
     "skip": "No, continue →",
@@ -247,7 +249,7 @@
     },
 
     "story": {
-      "title": "Free Softcopy 🎉",
+      "title": "Free softcopy",
       "description": "Don't forget to post a story & mention us!"
     },
 

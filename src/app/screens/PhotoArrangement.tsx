@@ -2,7 +2,7 @@ import { notify } from "../../utils/notify";
 import { notifyPrintError, printOrKeep, waitForPrintNoticeClosed } from "../../utils/api";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ArrowLeftRight, Eye } from "lucide-react";
+import { ArrowLeftRight, Eye, RefreshCw } from "lucide-react";
 import { BrutalistCard } from "../components/BrutalistCard";
 import { BrutalistButton } from "../components/BrutalistButton";
 import { Navigation } from "../components/Navigation";
@@ -647,7 +647,7 @@ export function PhotoArrangement() {
             filter={FILTERS.find((f) => f.id === activeFilter)?.style || ""}
             onUserAdjust={tourOpen && !tourAdjusted ? () => setTourAdjusted(true) : undefined}
           />
-          <button data-kiosk-ui="control" data-kiosk-tone="danger"
+          <button data-kiosk-ui="control" data-slot-action data-kiosk-tone="danger"
             className="absolute top-1 right-1 z-50 bg-red-500 hover:bg-red-600 text-white rounded-full w-7 h-7 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity border-2 border-white shadow-lg cursor-pointer"
             onClick={(e) => {
               e.stopPropagation();
@@ -666,7 +666,7 @@ export function PhotoArrangement() {
             ✕
           </button>
           {totalSlots > 1 && swapFrom === null && (
-            <button data-kiosk-ui="control"
+            <button data-kiosk-ui="control" data-slot-action
               aria-label={t("photoArrange.swap.button")}
               title={t("photoArrange.swap.button")}
               className="absolute top-1 left-1 z-50 bg-black hover:bg-gray-800 text-white rounded-full w-8 h-8 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity border-2 border-white shadow-lg cursor-pointer"
@@ -687,7 +687,7 @@ export function PhotoArrangement() {
       <div className="relative h-full bg-gray-100 flex flex-col items-center justify-center text-gray-400">
         <div className="text-8xl font-bold mb-2">{slotNum}</div>
         <p className="text-xl font-bold">
-          {selectedPhoto ? "Click to place" : "Empty Slot"}
+          {t(selectedPhoto ? "photoArrange.slotPlace" : "photoArrange.slotEmpty")}
         </p>
         {renderSwapOverlay(slotNum)}
       </div>
@@ -703,6 +703,7 @@ export function PhotoArrangement() {
       <div
         role="button"
         data-kiosk-ui="control"
+        data-swap={isSource ? "source" : "target"}
         onClick={(e) => {
           e.stopPropagation();
           swapWith(slotNum);
@@ -786,9 +787,9 @@ export function PhotoArrangement() {
                           disabled={printing || !templates[activeTemplate]}
                           size="sm"
                           variant="outline"
-                          className="whitespace-nowrap"
+                          className="inline-flex items-center gap-2 whitespace-nowrap"
                         >
-                          🔄 {t("photoArrange.changeTemplate.button", { label: templateLabel(activeTemplate) })}
+                          <RefreshCw size={18} /> {t("photoArrange.changeTemplate.button", { label: templateLabel(activeTemplate) })}
                         </BrutalistButton>
                       )
                     )}
@@ -1395,7 +1396,7 @@ export function PhotoArrangement() {
               </button>
 
               {/* Preview Image */}
-              <div data-kiosk-ui="surface" className="overflow-hidden rounded-lg border-4 border-black aspect-[4/6] bg-black flex items-center justify-center max-h-[80vh] flex-1">
+              <div data-kiosk-ui="surface" className="overflow-hidden rounded-lg border-4 border-black aspect-[4/6] bg-black flex items-center justify-center max-h-[min(80vh,calc(100vh-380px))] flex-1">
                 <img
                   src={previewPhotoUrl}
                   className="w-full h-full object-contain transition-transform duration-300"
@@ -1505,7 +1506,7 @@ export function PhotoArrangement() {
             </h2>
             <img data-kiosk-ui="media"
               src={previewUrl}
-              className="w-full rounded-lg border-4 border-black"
+              className="mx-auto max-h-[calc(100vh-300px)] w-auto max-w-full rounded-lg border-4 border-black"
             />
             <div className="flex gap-4 mt-6">
               <BrutalistButton

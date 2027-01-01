@@ -171,8 +171,7 @@ export function TemplateSelection() {
             </h1>
             <p className="text-2xl text-center mb-8 text-gray-700">
               {t("templateSelection.selectingFor")}{" "}
-              <span className="font-bold">User {currentUser}</span> of{" "}
-              {totalSelections}
+              <span className="font-bold">{t("templateSelection.user", { current: currentUser, total: totalSelections })}</span>
             </p>
 
             <div className="woset-template-layout grid grid-cols-12 gap-6 flex-1 overflow-hidden">
@@ -422,7 +421,7 @@ export function TemplateSelection() {
                     className="w-full"
                     size="md"
                   >
-                    Continue
+                    {t("templateSelection.continue")}
                   </BrutalistButton>
                 </div>
               </div>

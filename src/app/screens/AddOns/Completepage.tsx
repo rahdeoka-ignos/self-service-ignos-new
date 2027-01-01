@@ -199,7 +199,7 @@ export function CompletePage() {
           <div className="text-center mb-6 [@media(max-height:950px)]:mb-4">
             {isIllustratedPack(theme?.assetPack) && <WosetArtwork scene="ready" className="mx-auto mb-2 h-[88px] w-[140px] [@media(max-height:950px)]:hidden" />}
             <h1 className="text-4xl font-black mb-1 text-[var(--kiosk-text,black)] tracking-tight">
-              Sesi Selesai! 🎉
+              Sesi selesai
             </h1>
             <p className="text-lg text-gray-600 font-medium max-w-4xl mx-auto">
               {booking
@@ -308,7 +308,7 @@ export function CompletePage() {
             {/* ── KOLOM 2: STRUK KASIR ── */}
             <div
               ref={receiptRef}
-              className="bg-white border-4 border-black rounded-3xl shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] overflow-hidden"
+              className="kiosk-receipt bg-white border-4 border-black rounded-3xl shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] overflow-hidden"
             >
             {/* Header */}
             <div className="bg-black text-white px-8 py-6 text-center">
@@ -316,7 +316,7 @@ export function CompletePage() {
                 {studioName}
               </p>
               <p className="text-base text-gray-400 mt-1 tracking-[0.3em] uppercase">
-                Session Summary
+                Rangkuman sesi
               </p>
             </div>
 
@@ -355,7 +355,7 @@ export function CompletePage() {
                 </>
               ) : (
               <Row
-                label={coupleMode ? "Couple Mode" : "Regular"}
+                label={coupleMode ? "Berdua" : "Jumlah orang"}
                 value={coupleMode ? "1 pasang" : `${peopleCount} orang`}
               />
               )}
@@ -465,7 +465,7 @@ export function CompletePage() {
               />
               <Row
                 label="Program bonus"
-                value={joinedBonus ? "✅ Ikut" : "❌ Tidak"}
+                value={joinedBonus ? "Ikut" : "Tidak"}
               />
 
               <Divider />
@@ -483,7 +483,7 @@ export function CompletePage() {
               />
               <Row
                 label="Instagram Story"
-                value={makeStory ? "✅ Ya (Gratis)" : `❌ Bayar (${softcopyPriceLabel})`}
+                value={makeStory ? "Gratis" : `Bayar (${softcopyPriceLabel})`}
               />
               {customerName && (
                 <Row

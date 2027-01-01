@@ -385,7 +385,7 @@ export function AdminKioskThemePage() {
                   <label htmlFor="kiosk-asset-pack" className="block text-[13px] font-medium">Paket ilustrasi</label>
                   <p className="mt-1 text-[12px] leading-5 text-[var(--admin-muted,#92989d)]">Paket aset tetap mengikuti tema saat warna dan teks dikustomisasi. Pilih Tanpa ilustrasi untuk kembali ke tampilan biasa.</p>
                   <select id="kiosk-asset-pack" value={theme.assetPack} onChange={event => updateThemeField("assetPack", event.target.value as KioskThemeConfig["assetPack"])} className="mt-3 w-full rounded-lg border border-[var(--admin-border-strong,#41474e)] bg-[var(--admin-canvas,#111114)] px-3 py-2 text-[13px]">
-                    <option value="pocip-vector">Pocip Vector — orange illustration</option><option value="none">Tanpa ilustrasi</option><option value="woset-play">Woset Play — illustrated studio</option><option value="riso-zine">Riso Zine — photo club</option><option value="analog-archive">Analog Archive — contact sheet</option><option value="studio-cats">Studio Cats — cat photo club</option>
+                    <option value="pocip-vector">Pocip Vector — karakter Pocip biru</option><option value="none">Tanpa ilustrasi</option><option value="woset-play">Woset Play — illustrated studio</option><option value="riso-zine">Riso Zine — photo club</option><option value="analog-archive">Analog Archive — contact sheet</option><option value="studio-cats">Studio Cats — cat photo club</option>
                   </select>
                 </div>
               </div>

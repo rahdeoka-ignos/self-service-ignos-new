@@ -213,15 +213,15 @@ export const THEME_PRESETS = {
   },
   "pocip-vector": {
       "presetId": "pocip-vector",
-      "name": "Pocip Vector (Orange Studio)",
+      "name": "Pocip Vector (Biru Pocip)",
       "assetPack": "pocip-vector",
-      "backgroundColor": "#fff5e7",
-      "cardBackgroundColor": "#fffcf5",
-      "primaryColor": "#1e1e1b",
-      "primaryTextColor": "#fffcf5",
-      "textColor": "#24231f",
-      "accentColor": "#ff5000",
-      "borderColor": "#24231f",
+      "backgroundColor": "#eef5ff",
+      "cardBackgroundColor": "#ffffff",
+      "primaryColor": "#0366f4",
+      "primaryTextColor": "#ffffff",
+      "textColor": "#12151c",
+      "accentColor": "#dceaff",
+      "borderColor": "#0b2f7a",
       "borderRadius": "full",
       "borderWidth": "thin",
       "shadowStyle": "soft",
@@ -322,8 +322,8 @@ export const PRESET_INFO = [
   {
     id: "pocip-vector",
     title: "Pocip Vector",
-    tag: "Orange illustration",
-    description: "Karakter vektor bergaris hitam, baju oranye Pocip, panel krem dan tombol hitam.",
+    tag: "Karakter Pocip",
+    description: "Karakter Pocip di langit biru, kartu putih bersih, dan tombol biru.",
     thumbnail: "/themes/pocip-vector/welcome.svg"
   }
 ];

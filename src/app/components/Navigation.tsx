@@ -22,7 +22,7 @@ export function Navigation({
   showBack = true,
 }: NavigationProps) {
   const navigate = useNavigate();
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [cameraImportOpen, setCameraImportOpen] = useState(false);
 
   let illustrated = false;
@@ -52,7 +52,7 @@ export function Navigation({
                 className="flex items-center gap-2"
               >
                 <ArrowLeft size={24} />
-                Back
+                {t("navigation.back")}
               </BrutalistButton>
             )}
           </div>

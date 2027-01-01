@@ -1912,7 +1912,7 @@ export function AdminTemplateEditorPage() {
                         : "hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] cursor-pointer text-[var(--admin-secondary,#c3c7ca)]"
                     }`}
                   >
-                    <AlignStartHorizontal size={14} />
+                    <AlignStartVertical size={14} />
                   </button>
                   <button
                     type="button"
@@ -1929,7 +1929,7 @@ export function AdminTemplateEditorPage() {
                         : "hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] cursor-pointer text-[var(--admin-secondary,#c3c7ca)]"
                     }`}
                   >
-                    <AlignCenterHorizontal size={14} />
+                    <AlignCenterVertical size={14} />
                   </button>
                   <button
                     type="button"
@@ -1946,7 +1946,7 @@ export function AdminTemplateEditorPage() {
                         : "hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] cursor-pointer text-[var(--admin-secondary,#c3c7ca)]"
                     }`}
                   >
-                    <AlignEndHorizontal size={14} />
+                    <AlignEndVertical size={14} />
                   </button>
 
                   <div className="w-[1px] h-3.5 bg-[var(--admin-raised,#292b2f)] mx-0.5" />
@@ -1966,7 +1966,7 @@ export function AdminTemplateEditorPage() {
                         : "hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] cursor-pointer text-[var(--admin-secondary,#c3c7ca)]"
                     }`}
                   >
-                    <AlignStartVertical size={14} />
+                    <AlignStartHorizontal size={14} />
                   </button>
                   <button
                     type="button"
@@ -1983,7 +1983,7 @@ export function AdminTemplateEditorPage() {
                         : "hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] cursor-pointer text-[var(--admin-secondary,#c3c7ca)]"
                     }`}
                   >
-                    <AlignCenterVertical size={14} />
+                    <AlignCenterHorizontal size={14} />
                   </button>
                   <button
                     type="button"
@@ -2000,7 +2000,7 @@ export function AdminTemplateEditorPage() {
                         : "hover:bg-[var(--admin-raised,#292b2f)] hover:text-[var(--admin-text,#f4f4f5)] cursor-pointer text-[var(--admin-secondary,#c3c7ca)]"
                     }`}
                   >
-                    <AlignEndVertical size={14} />
+                    <AlignEndHorizontal size={14} />
                   </button>
 
                   {selectedSlots.length >= 3 && (
@@ -2644,7 +2644,7 @@ export function AdminTemplateEditorPage() {
                           className="px-2 py-1 rounded hover:bg-[var(--admin-raised,#292b2f)] text-[var(--admin-muted,#92989d)] hover:text-white font-medium flex items-center gap-1 text-[12px] transition-colors cursor-pointer"
                           title="Rata Kiri"
                         >
-                          <AlignStartHorizontal size={13} />
+                          <AlignStartVertical size={13} />
                           <span>Kiri</span>
                         </button>
                         <button
@@ -2653,7 +2653,7 @@ export function AdminTemplateEditorPage() {
                           className="px-2 py-1 rounded hover:bg-[var(--admin-raised,#292b2f)] text-[var(--admin-muted,#92989d)] hover:text-white font-medium flex items-center gap-1 text-[12px] transition-colors cursor-pointer"
                           title="Rata Tengah Horizontal"
                         >
-                          <AlignCenterHorizontal size={13} />
+                          <AlignCenterVertical size={13} />
                           <span>Tengah H</span>
                         </button>
                         <button
@@ -2662,7 +2662,7 @@ export function AdminTemplateEditorPage() {
                           className="px-2 py-1 rounded hover:bg-[var(--admin-raised,#292b2f)] text-[var(--admin-muted,#92989d)] hover:text-white font-medium flex items-center gap-1 text-[12px] transition-colors cursor-pointer"
                           title="Rata Kanan"
                         >
-                          <AlignEndHorizontal size={13} />
+                          <AlignEndVertical size={13} />
                           <span>Kanan</span>
                         </button>
                         <div className="w-[1px] h-3.5 bg-[var(--admin-raised,#292b2f)] mx-0.5 hidden sm:block" />
@@ -2672,7 +2672,7 @@ export function AdminTemplateEditorPage() {
                           className="px-2 py-1 rounded hover:bg-[var(--admin-raised,#292b2f)] text-[var(--admin-muted,#92989d)] hover:text-white font-medium flex items-center gap-1 text-[12px] transition-colors cursor-pointer"
                           title="Rata Atas"
                         >
-                          <AlignStartVertical size={13} />
+                          <AlignStartHorizontal size={13} />
                           <span>Atas</span>
                         </button>
                         <button
@@ -2681,7 +2681,7 @@ export function AdminTemplateEditorPage() {
                           className="px-2 py-1 rounded hover:bg-[var(--admin-raised,#292b2f)] text-[var(--admin-muted,#92989d)] hover:text-white font-medium flex items-center gap-1 text-[12px] transition-colors cursor-pointer"
                           title="Rata Tengah Vertikal"
                         >
-                          <AlignCenterVertical size={13} />
+                          <AlignCenterHorizontal size={13} />
                           <span>Tengah V</span>
                         </button>
                         <button
@@ -2690,7 +2690,7 @@ export function AdminTemplateEditorPage() {
                           className="px-2 py-1 rounded hover:bg-[var(--admin-raised,#292b2f)] text-[var(--admin-muted,#92989d)] hover:text-white font-medium flex items-center gap-1 text-[12px] transition-colors cursor-pointer"
                           title="Rata Bawah"
                         >
-                          <AlignEndVertical size={13} />
+                          <AlignEndHorizontal size={13} />
                           <span>Bawah</span>
                         </button>
                         {selectedSlots.length >= 3 && (
